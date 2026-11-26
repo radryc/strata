@@ -63,15 +63,15 @@ if ! $SKIP_BUILD; then
   # which breaks router->node health probes. Pin the fix that scopes bearer
   # enforcement to KVStore RPCs until monofs bumps its default.
   kvs_ref="a33057cf2ba3c1055eda8fe44a9b5d771c7e857f"
-  docker build --target router --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-router:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
-  docker build --target server --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-server:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
-  docker build --target fetcher --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-fetcher:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
-  docker build -f "$ROOT/../monofs/Dockerfile.logquery" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-logquery:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
-  docker build -f "$ROOT/../monofs/Dockerfile.search" -t "$STRATA_IMAGE_PREFIX/monofs-search:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build --target router --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-router:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build --target server --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-server:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build --target fetcher --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-fetcher:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build -f "$ROOT/../monofs/Dockerfile.logquery" --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-logquery:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build -f "$ROOT/../monofs/Dockerfile.search" --build-context "sse=$ROOT/../sse" -t "$STRATA_IMAGE_PREFIX/monofs-search:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
 
   log "building MonoFS client image (Agent workspace)"
   monofs_client_image="$STRATA_IMAGE_PREFIX/monofs-client:$STRATA_IMAGE_TAG"
-  docker build --target client --build-arg "KVS_REF=$kvs_ref" -t "$monofs_client_image" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build --target client --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$monofs_client_image" "$ROOT/../monofs"
 
   log "building LB Edge image"
   docker build -t "$STRATA_IMAGE_PREFIX/lb-edge:$STRATA_IMAGE_TAG" "$ROOT/../lb"
