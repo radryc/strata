@@ -151,15 +151,36 @@ spec:
               value: "true"
             - name: DOCTOR_SENTINEL_HTTP_ADDR
               value: 0.0.0.0:18082
+            # Enable Sentinel rule/SLO evaluation against doctor-query.
+            - name: DOCTOR_SENTINEL_QUERY_URL
+              value: http://doctor-query.__NAMESPACE__.svc.cluster.local:18080
+            - name: DOCTOR_SENTINEL_SLO_AUTO_CREATE
+              value: "true"
+            - name: DOCTOR_SENTINEL_SLO_INTERVAL
+              value: 30s
             - name: DOCTOR_DEFAULT_TENANT
               value: default
             # The kind dev stack does not mint sentinel service tokens or
             # identity signatures; accept the doctor-query proxy as-is.
             - name: DOCTOR_SENTINEL_AUTH_ALLOW_ALL
               value: "true"
-            # No webhook/notification receivers are configured locally.
+            # FCB is the built-in default receiver. It is enabled when an
+            # fcm-bridge backend is configured; see scripts/bootstrap.sh.
+            - name: DOCTOR_SENTINEL_DEFAULT_RECEIVER
+              value: "__DOCTOR_SENTINEL_DEFAULT_RECEIVER__"
             - name: DOCTOR_SENTINEL_DELIVERY_ENABLED
-              value: "false"
+              value: "__DOCTOR_SENTINEL_DELIVERY_ENABLED__"
+            - name: DOCTOR_SENTINEL_FCB_ENABLED
+              value: "__DOCTOR_SENTINEL_FCB_ENABLED__"
+            - name: DOCTOR_SENTINEL_FCB_BACKEND_URL
+              value: "__DOCTOR_SENTINEL_FCB_BACKEND_URL__"
+            - name: DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC
+              value: "__DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC__"
+            - name: DOCTOR_SENTINEL_FCB_TIMEOUT
+              value: "__DOCTOR_SENTINEL_FCB_TIMEOUT__"
+            - name: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef: { name: strata-secrets, key: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET }
           ports:
             - { name: http, containerPort: 18082 }
           readinessProbe:

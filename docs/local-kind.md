@@ -412,7 +412,26 @@ views. It has no browser UI of its own; health and readiness are available
 in-cluster on `doctor-sentinel:18082/healthz` and `/ready`, and the Agent's
 Nightwatch worker reads alerts from it. Local development runs it with
 `DOCTOR_SENTINEL_AUTH_ALLOW_ALL=true` and delivery disabled because no
-notification receivers are configured.
+notification receivers are configured by default.
+
+FCB is the built-in default notification receiver. It activates when the
+bootstrap is given an fcm-bridge backend:
+
+```bash
+DOCTOR_SENTINEL_FCB_BACKEND_URL=http://fcm-bridge:8080/webhook \
+DOCTOR_SENTINEL_DELIVERY_ENABLED=true \
+./scripts/bootstrap.sh up
+```
+
+The bootstrap generates `DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET` in
+`.strata/dev.env` and mounts it in the Sentinel pod. Override or disable the
+built-in receiver with `--default-receiver NAME` after `up`/`k8s`, or by
+setting `DOCTOR_SENTINEL_DEFAULT_RECEIVER` (`--default-receiver=` disables it).
+
+The local Sentinel is also wired to `doctor-query` with
+`DOCTOR_SENTINEL_QUERY_URL`, so rule and SLO evaluation runs in the minimal
+kind stack. SLOs use the in-memory Sentinel store until MonoFS is configured;
+the **SLOs** tab and `doctor-slo` CLI work against it.
 
 ## Troubleshooting
 

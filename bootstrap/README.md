@@ -38,10 +38,16 @@ deployments. The manifests use the default `strata` namespace.
 
 The prepared partition only contains the `__APP_IMAGE__` placeholder. The
 platform manifests additionally use `__IMAGE_PREFIX__`, `__IMAGE_TAG__`,
-`__NAMESPACE__`, `__HOST_GATEWAY__`, `__LLM_BASE_URL__`, and `__LLM_MODEL__`.
-The bootstrap renders all of them into `.strata/`; the checked-in files are
-never modified. No private keys, account IDs, or registry credentials are
-stored here.
+`__NAMESPACE__`, `__HOST_GATEWAY__`, `__LLM_BASE_URL__`, `__LLM_MODEL__`, and
+the `__DOCTOR_SENTINEL_*__` receiver settings. The bootstrap renders all of them
+into `.strata/`; the checked-in files are never modified. No private keys,
+account IDs, or registry credentials are stored here.
+
+Doctor Sentinel uses FCB as its built-in default receiver. Pass
+`--default-receiver NAME` after `up` or `k8s` to override or disable it, or set
+`DOCTOR_SENTINEL_FCB_BACKEND_URL` (plus `DOCTOR_SENTINEL_DELIVERY_ENABLED=true`)
+to activate delivery through an fcm-bridge. The generated webhook secret is kept
+in `.strata/dev.env`.
 
 See:
 
