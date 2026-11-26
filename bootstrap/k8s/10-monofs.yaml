@@ -34,6 +34,8 @@ spec:
             - --node-id=node-a
             - --db-path=/data/db
             - --logengine-dir=/data/logengine
+            - --logengine-retention-policy
+            - --logengine-retention-interval=1h
             - --logquery-sidecar=127.0.0.1:9101
             - --git-cache=/data/git
             - --kvs-data-dir=/data/kvs
