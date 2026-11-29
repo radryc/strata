@@ -73,6 +73,14 @@ spec:
               value: "false"
             - name: LLM_HYBRID_ENABLED
               value: "false"
+            - name: PREFETCH_ENABLED
+              value: "__PREFETCH_ENABLED__"
+            - name: PREFETCH_MODE
+              value: "__PREFETCH_MODE__"
+            - name: PREFETCH_LLM_MODE
+              value: "__PREFETCH_LLM_MODE__"
+            - name: PREFETCH_STORE
+              value: auto
             - name: STEVE_ENGINE
               value: local
             - name: AGENT_FLOW_ENABLED

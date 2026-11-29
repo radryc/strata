@@ -52,9 +52,9 @@ if $BUILD; then
   DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-context "kvs=$ROOT/../kvs" \
     -f "$ROOT/../guardian/Dockerfile.pusher-k8s" \
     -t "$STRATA_IMAGE_PREFIX/guardian-pusher-k8s:$STRATA_IMAGE_TAG" "$ROOT/../guardian"
-  DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-arg DOCTOR_SERVICE=doctor-ingest \
+  DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-context "prefetcher=$ROOT/../prefetcher" --build-arg DOCTOR_SERVICE=doctor-ingest \
     -t "$STRATA_IMAGE_PREFIX/doctor-ingest:$STRATA_IMAGE_TAG" "$ROOT/../doctor"
-  DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-arg DOCTOR_SERVICE=doctor-query \
+  DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-context "prefetcher=$ROOT/../prefetcher" --build-arg DOCTOR_SERVICE=doctor-query \
     -t "$STRATA_IMAGE_PREFIX/doctor-query:$STRATA_IMAGE_TAG" "$ROOT/../doctor"
   docker build -t "$STRATA_APP_IMAGE" "$ROOT/examples/onboarding-app/app"
 fi
@@ -85,6 +85,12 @@ log "applying Guardian"
 apply_manifests "$ROOT/bootstrap/k8s/20-guardian.yaml"
 wait_rollout guardiand 300s
 wait_rollout guardian-pusher-k8s 300s
+
+if [[ "$STRATA_VALKEY_ENABLED" == "true" ]]; then
+  log "applying Valkey L2 cache"
+  apply_manifests "$ROOT/bootstrap/k8s/25-valkey.yaml"
+  wait_rollout valkey 180s
+fi
 
 log "applying Doctor"
 apply_manifests "$ROOT/bootstrap/k8s/30-doctor.yaml"

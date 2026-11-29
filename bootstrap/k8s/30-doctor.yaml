@@ -99,6 +99,15 @@ spec:
               value: http://doctor-sentinel.__NAMESPACE__.svc.cluster.local:18082
             - name: DOCTOR_DEFAULT_TENANT
               value: default
+            - name: PREFETCH_ENABLED
+              value: "__PREFETCH_ENABLED__"
+            - name: PREFETCH_MODE
+              value: "__PREFETCH_MODE__"
+            - name: PREFETCH_CACHE_L2_URL
+              value: "__PREFETCH_CACHE_L2_URL__"
+            - name: PREFETCH_CACHE_L2_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: strata-secrets, key: VALKEY_PASSWORD }
           ports:
             - { name: http, containerPort: 18080 }
           readinessProbe:

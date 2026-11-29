@@ -9,6 +9,11 @@
 #   ./scripts/bootstrap.sh onboard --repo DIR # register an app repository
 #   ./scripts/bootstrap.sh authentik           # re-apply local Authentik SSO
 #
+# Predictive metric cache & Valkey L2 flags (optional, can appear after command):
+#   --prefetch=off|shadow|active               (env: STRATA_PREFETCH_MODE, default off)
+#   --valkey=on|off                            (env: STRATA_VALKEY_ENABLED; auto-on when --prefetch=active)
+#   --prefetch-llm=local|external|hybrid       (env: STRATA_PREFETCH_LLM_MODE, default local)
+#
 # Doctor Sentinel uses FCB as its built-in default notification receiver.
 # Pass --default-receiver NAME after the command to override or disable it
 # (--default-receiver= disables it), or set the same DOCTOR_SENTINEL_DEFAULT_RECEIVER
@@ -36,6 +41,34 @@ while [[ $# -gt 0 ]]; do
       ;;
     --default-receiver=*)
       export DOCTOR_SENTINEL_DEFAULT_RECEIVER="${1#*=}"
+      shift
+      ;;
+    --prefetch)
+      [[ $# -ge 2 ]] || { printf 'error: --prefetch requires a value\n' >&2; exit 2; }
+      export STRATA_PREFETCH_MODE="$2"
+      shift 2
+      ;;
+    --prefetch=*)
+      export STRATA_PREFETCH_MODE="${1#*=}"
+      shift
+      ;;
+    --valkey)
+      [[ $# -ge 2 ]] || { printf 'error: --valkey requires a value\n' >&2; exit 2; }
+      [[ "$2" == "on" || "$2" == "true" ]] && export STRATA_VALKEY_ENABLED="true" || export STRATA_VALKEY_ENABLED="false"
+      shift 2
+      ;;
+    --valkey=*)
+      _v="${1#*=}"
+      [[ "$_v" == "on" || "$_v" == "true" ]] && export STRATA_VALKEY_ENABLED="true" || export STRATA_VALKEY_ENABLED="false"
+      shift
+      ;;
+    --prefetch-llm)
+      [[ $# -ge 2 ]] || { printf 'error: --prefetch-llm requires a value\n' >&2; exit 2; }
+      export STRATA_PREFETCH_LLM_MODE="$2"
+      shift 2
+      ;;
+    --prefetch-llm=*)
+      export STRATA_PREFETCH_LLM_MODE="${1#*=}"
       shift
       ;;
     *)
