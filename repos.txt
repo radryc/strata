@@ -8,6 +8,7 @@ kvs
 cfg
 packager
 prefetcher
+sse
 monofs
 guardian
 doctor
