@@ -12,6 +12,48 @@ STRATA_IMAGE_TAG="${STRATA_IMAGE_TAG:-dev}"
 STRATA_APP_IMAGE="${STRATA_APP_IMAGE:-$STRATA_IMAGE_PREFIX/onboarding-app:$STRATA_IMAGE_TAG}"
 STRATA_APP_PARTITION="${STRATA_APP_PARTITION:-onboarding-app}"
 
+# Doctor Sentinel notification defaults. FCB is the built-in receiver, but it
+# needs an fcm-bridge backend; when none is configured the built-in fallback is
+# left disabled so a plain `bootstrap up` stays self-contained. Set
+# DOCTOR_SENTINEL_FCB_BACKEND_URL (and optionally its secret) to enable it, or
+# set DOCTOR_SENTINEL_DEFAULT_RECEIVER explicitly to override or disable it.
+DOCTOR_SENTINEL_DELIVERY_ENABLED="${DOCTOR_SENTINEL_DELIVERY_ENABLED:-false}"
+DOCTOR_SENTINEL_FCB_BACKEND_URL="${DOCTOR_SENTINEL_FCB_BACKEND_URL:-}"
+DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC="${DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC:-}"
+DOCTOR_SENTINEL_FCB_TIMEOUT="${DOCTOR_SENTINEL_FCB_TIMEOUT:-10s}"
+if [[ -n "$DOCTOR_SENTINEL_FCB_BACKEND_URL" ]]; then
+  DOCTOR_SENTINEL_DEFAULT_RECEIVER="${DOCTOR_SENTINEL_DEFAULT_RECEIVER-fcb}"
+  DOCTOR_SENTINEL_FCB_ENABLED="${DOCTOR_SENTINEL_FCB_ENABLED:-true}"
+else
+  DOCTOR_SENTINEL_DEFAULT_RECEIVER="${DOCTOR_SENTINEL_DEFAULT_RECEIVER-}"
+  DOCTOR_SENTINEL_FCB_ENABLED="${DOCTOR_SENTINEL_FCB_ENABLED:-false}"
+fi
+export DOCTOR_SENTINEL_DELIVERY_ENABLED DOCTOR_SENTINEL_DEFAULT_RECEIVER \
+  DOCTOR_SENTINEL_FCB_ENABLED DOCTOR_SENTINEL_FCB_BACKEND_URL \
+  DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC DOCTOR_SENTINEL_FCB_TIMEOUT
+
+STRATA_PREFETCH_MODE="${STRATA_PREFETCH_MODE:-off}"
+STRATA_PREFETCH_LLM_MODE="${STRATA_PREFETCH_LLM_MODE:-local}"
+if [[ -z "${STRATA_VALKEY_ENABLED:-}" ]]; then
+  if [[ "$STRATA_PREFETCH_MODE" == "active" ]]; then
+    STRATA_VALKEY_ENABLED="true"
+  else
+    STRATA_VALKEY_ENABLED="false"
+  fi
+fi
+if [[ "$STRATA_PREFETCH_MODE" == "shadow" || "$STRATA_PREFETCH_MODE" == "active" ]]; then
+  PREFETCH_ENABLED="true"
+else
+  PREFETCH_ENABLED="false"
+fi
+if [[ "$STRATA_VALKEY_ENABLED" == "true" ]]; then
+  PREFETCH_CACHE_L2_URL="valkey://valkey.${STRATA_NAMESPACE}.svc.cluster.local:6379"
+else
+  PREFETCH_CACHE_L2_URL=""
+fi
+export STRATA_PREFETCH_MODE STRATA_PREFETCH_LLM_MODE STRATA_VALKEY_ENABLED \
+  PREFETCH_ENABLED PREFETCH_CACHE_L2_URL
+
 log()  { printf '==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
@@ -39,9 +81,11 @@ save_env() {
     printf 'MONOFS_ENCRYPTION_KEY=%s\n' "$MONOFS_ENCRYPTION_KEY"
     printf 'DOCTOR_INGEST_AUTH_TOKEN=%s\n' "$DOCTOR_INGEST_AUTH_TOKEN"
     printf 'DOCTOR_PRIVACY_HMAC_KEY=%s\n' "$DOCTOR_PRIVACY_HMAC_KEY"
+    printf 'DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET=%s\n' "${DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET:-}"
     printf 'AGENT_API_TOKEN=%s\n' "$AGENT_API_TOKEN"
     printf 'AGENT_SESSION_SECRET=%s\n' "$AGENT_SESSION_SECRET"
     printf 'NIGHTWATCH_PROXY_TOKEN=%s\n' "$NIGHTWATCH_PROXY_TOKEN"
+    printf 'VALKEY_PASSWORD=%s\n' "$VALKEY_PASSWORD"
     printf 'STRATA_NAMESPACE=%s\n' "$STRATA_NAMESPACE"
     printf 'STRATA_KIND_CLUSTER=%s\n' "$STRATA_KIND_CLUSTER"
     printf 'STRATA_IMAGE_PREFIX=%s\n' "$STRATA_IMAGE_PREFIX"
@@ -56,17 +100,20 @@ ensure_secrets() {
   [[ -n "${MONOFS_ENCRYPTION_KEY:-}" ]] || MONOFS_ENCRYPTION_KEY="$(openssl rand -hex 32)"
   [[ -n "${DOCTOR_INGEST_AUTH_TOKEN:-}" ]] || DOCTOR_INGEST_AUTH_TOKEN="$(openssl rand -hex 32)"
   [[ -n "${DOCTOR_PRIVACY_HMAC_KEY:-}" ]] || DOCTOR_PRIVACY_HMAC_KEY="$(openssl rand -hex 32)"
+  [[ -n "${DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET:-}" ]] || DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET="$(openssl rand -hex 32)"
   [[ -n "${AGENT_API_TOKEN:-}" ]] || AGENT_API_TOKEN="$(openssl rand -hex 32)"
   [[ -n "${AGENT_SESSION_SECRET:-}" ]] || AGENT_SESSION_SECRET="$(openssl rand -hex 32)"
   [[ -n "${NIGHTWATCH_PROXY_TOKEN:-}" ]] || NIGHTWATCH_PROXY_TOKEN="$(openssl rand -hex 32)"
+  [[ -n "${VALKEY_PASSWORD:-}" ]] || VALKEY_PASSWORD="$(openssl rand -hex 24)"
   save_env
   export MONOFS_TOKEN MONOFS_ENCRYPTION_KEY DOCTOR_INGEST_AUTH_TOKEN DOCTOR_PRIVACY_HMAC_KEY \
-    AGENT_API_TOKEN AGENT_SESSION_SECRET NIGHTWATCH_PROXY_TOKEN
+    DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET \
+    AGENT_API_TOKEN AGENT_SESSION_SECRET NIGHTWATCH_PROXY_TOKEN VALKEY_PASSWORD
 }
 
 ensure_siblings() {
   local missing=0
-  for repo in monofs guardian doctor kvs; do
+  for repo in monofs guardian doctor kvs prefetcher; do
     if [[ ! -d "$STRATA_ROOT/../$repo" ]]; then
       warn "missing sibling checkout: $STRATA_ROOT/../$repo"
       missing=1
@@ -79,21 +126,35 @@ ensure_siblings() {
 }
 
 require_siblings() {
-  for repo in monofs guardian doctor kvs; do
+  for repo in monofs guardian doctor kvs prefetcher; do
     [[ -d "$STRATA_ROOT/../$repo" ]] || die "missing $repo checkout next to $STRATA_ROOT (run scripts/clone.sh)"
   done
+}
+
+sed_replacement() {
+  printf '%s' "$1" | sed -e 's/[\\&|]/\\&/g'
 }
 
 render_template() {
   local source="$1" dest="$2"
   sed \
-    -e "s|__IMAGE_PREFIX__|$STRATA_IMAGE_PREFIX|g" \
-    -e "s|__IMAGE_TAG__|$STRATA_IMAGE_TAG|g" \
-    -e "s|__APP_IMAGE__|$STRATA_APP_IMAGE|g" \
-    -e "s|__NAMESPACE__|$STRATA_NAMESPACE|g" \
-    -e "s|__HOST_GATEWAY__|${STRATA_HOST_GATEWAY:-127.0.0.1}|g" \
-    -e "s|__LLM_BASE_URL__|${STRATA_LLM_BASE_URL:-http://127.0.0.1:11434}|g" \
-    -e "s|__LLM_MODEL__|${STRATA_LLM_MODEL:-gemma4:e4b}|g" \
+    -e "s|__IMAGE_PREFIX__|$(sed_replacement "$STRATA_IMAGE_PREFIX")|g" \
+    -e "s|__IMAGE_TAG__|$(sed_replacement "$STRATA_IMAGE_TAG")|g" \
+    -e "s|__APP_IMAGE__|$(sed_replacement "$STRATA_APP_IMAGE")|g" \
+    -e "s|__NAMESPACE__|$(sed_replacement "$STRATA_NAMESPACE")|g" \
+    -e "s|__HOST_GATEWAY__|$(sed_replacement "${STRATA_HOST_GATEWAY:-127.0.0.1}")|g" \
+    -e "s|__LLM_BASE_URL__|$(sed_replacement "${STRATA_LLM_BASE_URL:-http://127.0.0.1:11434}")|g" \
+    -e "s|__LLM_MODEL__|$(sed_replacement "${STRATA_LLM_MODEL:-gemma4:e4b}")|g" \
+    -e "s|__DOCTOR_SENTINEL_DEFAULT_RECEIVER__|$(sed_replacement "$DOCTOR_SENTINEL_DEFAULT_RECEIVER")|g" \
+    -e "s|__DOCTOR_SENTINEL_DELIVERY_ENABLED__|$(sed_replacement "$DOCTOR_SENTINEL_DELIVERY_ENABLED")|g" \
+    -e "s|__DOCTOR_SENTINEL_FCB_ENABLED__|$(sed_replacement "$DOCTOR_SENTINEL_FCB_ENABLED")|g" \
+    -e "s|__DOCTOR_SENTINEL_FCB_BACKEND_URL__|$(sed_replacement "$DOCTOR_SENTINEL_FCB_BACKEND_URL")|g" \
+    -e "s|__DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC__|$(sed_replacement "$DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC")|g" \
+    -e "s|__DOCTOR_SENTINEL_FCB_TIMEOUT__|$(sed_replacement "$DOCTOR_SENTINEL_FCB_TIMEOUT")|g" \
+    -e "s|__PREFETCH_ENABLED__|$(sed_replacement "$PREFETCH_ENABLED")|g" \
+    -e "s|__PREFETCH_MODE__|$(sed_replacement "$STRATA_PREFETCH_MODE")|g" \
+    -e "s|__PREFETCH_LLM_MODE__|$(sed_replacement "$STRATA_PREFETCH_LLM_MODE")|g" \
+    -e "s|__PREFETCH_CACHE_L2_URL__|$(sed_replacement "$PREFETCH_CACHE_L2_URL")|g" \
     "$source" >"$dest"
 }
 
@@ -115,9 +176,11 @@ apply_secrets() {
     --from-literal="MONOFS_ENCRYPTION_KEY=$MONOFS_ENCRYPTION_KEY" \
     --from-literal="DOCTOR_INGEST_AUTH_TOKEN=$DOCTOR_INGEST_AUTH_TOKEN" \
     --from-literal="DOCTOR_PRIVACY_HMAC_KEY=$DOCTOR_PRIVACY_HMAC_KEY" \
+    --from-literal="DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET=${DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET:-}" \
     --from-literal="AGENT_API_TOKEN=$AGENT_API_TOKEN" \
     --from-literal="AGENT_SESSION_SECRET=$AGENT_SESSION_SECRET" \
     --from-literal="NIGHTWATCH_PROXY_TOKEN=$NIGHTWATCH_PROXY_TOKEN" \
+    --from-literal="VALKEY_PASSWORD=$VALKEY_PASSWORD" \
     --dry-run=client -o yaml | kubectl apply -f -
 }
 

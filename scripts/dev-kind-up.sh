@@ -63,21 +63,22 @@ if ! $SKIP_BUILD; then
   # which breaks router->node health probes. Pin the fix that scopes bearer
   # enforcement to KVStore RPCs until monofs bumps its default.
   kvs_ref="a33057cf2ba3c1055eda8fe44a9b5d771c7e857f"
-  docker build --target router --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-router:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
-  docker build --target server --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-server:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
-  docker build --target fetcher --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-fetcher:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
-  docker build -f "$ROOT/../monofs/Dockerfile.logquery" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-logquery:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
-  docker build -f "$ROOT/../monofs/Dockerfile.search" -t "$STRATA_IMAGE_PREFIX/monofs-search:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build --target router --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-router:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build --target server --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-server:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build --target fetcher --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-fetcher:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build -f "$ROOT/../monofs/Dockerfile.logquery" --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$STRATA_IMAGE_PREFIX/monofs-logquery:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build -f "$ROOT/../monofs/Dockerfile.search" --build-context "sse=$ROOT/../sse" -t "$STRATA_IMAGE_PREFIX/monofs-search:$STRATA_IMAGE_TAG" "$ROOT/../monofs"
 
   log "building MonoFS client image (Agent workspace)"
   monofs_client_image="$STRATA_IMAGE_PREFIX/monofs-client:$STRATA_IMAGE_TAG"
-  docker build --target client --build-arg "KVS_REF=$kvs_ref" -t "$monofs_client_image" "$ROOT/../monofs"
+  DOCKER_BUILDKIT=1 docker build --target client --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$monofs_client_image" "$ROOT/../monofs"
 
   log "building LB Edge image"
   docker build -t "$STRATA_IMAGE_PREFIX/lb-edge:$STRATA_IMAGE_TAG" "$ROOT/../lb"
 
   log "building Agent images"
-  docker build \
+  DOCKER_BUILDKIT=1 docker build \
+    --build-context "prefetcher=$ROOT/../prefetcher" \
     --build-arg "MONOFS_CLIENT_IMAGE=$monofs_client_image" \
     -t "$STRATA_IMAGE_PREFIX/lagent-backend:$STRATA_IMAGE_TAG" \
     "$ROOT/../agent/backend"
@@ -101,16 +102,19 @@ if ! $SKIP_BUILD; then
   log "building Doctor images"
   DOCKER_BUILDKIT=1 docker build \
     --build-context "monofs=$ROOT/../monofs" \
+    --build-context "prefetcher=$ROOT/../prefetcher" \
     --build-arg DOCTOR_SERVICE=doctor-ingest \
     -t "$STRATA_IMAGE_PREFIX/doctor-ingest:$STRATA_IMAGE_TAG" \
     "$ROOT/../doctor"
   DOCKER_BUILDKIT=1 docker build \
     --build-context "monofs=$ROOT/../monofs" \
+    --build-context "prefetcher=$ROOT/../prefetcher" \
     --build-arg DOCTOR_SERVICE=doctor-query \
     -t "$STRATA_IMAGE_PREFIX/doctor-query:$STRATA_IMAGE_TAG" \
     "$ROOT/../doctor"
   DOCKER_BUILDKIT=1 docker build \
     --build-context "monofs=$ROOT/../monofs" \
+    --build-context "prefetcher=$ROOT/../prefetcher" \
     --build-arg DOCTOR_SERVICE=doctor-sentinel \
     -t "$STRATA_IMAGE_PREFIX/doctor-sentinel:$STRATA_IMAGE_TAG" \
     "$ROOT/../doctor"
@@ -159,6 +163,12 @@ log "starting Guardian"
 apply_manifests "$ROOT/bootstrap/k8s/20-guardian.yaml"
 wait_rollout guardiand 300s
 wait_rollout guardian-pusher-k8s 300s
+
+if [[ "$STRATA_VALKEY_ENABLED" == "true" ]]; then
+  log "starting Valkey L2 cache"
+  apply_manifests "$ROOT/bootstrap/k8s/25-valkey.yaml"
+  wait_rollout valkey 180s
+fi
 
 log "starting Doctor"
 apply_manifests "$ROOT/bootstrap/k8s/30-doctor.yaml"
