@@ -113,7 +113,7 @@ ensure_secrets() {
 
 ensure_siblings() {
   local missing=0
-  for repo in monofs guardian doctor kvs prefetcher; do
+  for repo in monofs guardian doctor kvs prefetcher sse; do
     if [[ ! -d "$STRATA_ROOT/../$repo" ]]; then
       warn "missing sibling checkout: $STRATA_ROOT/../$repo"
       missing=1
@@ -126,7 +126,7 @@ ensure_siblings() {
 }
 
 require_siblings() {
-  for repo in monofs guardian doctor kvs prefetcher; do
+  for repo in monofs guardian doctor kvs prefetcher sse; do
     [[ -d "$STRATA_ROOT/../$repo" ]] || die "missing $repo checkout next to $STRATA_ROOT (run scripts/clone.sh)"
   done
 }
