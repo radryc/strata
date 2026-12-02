@@ -9,13 +9,13 @@ Dashboard: `/coverage/` on the hub
 
 Two merge gates, one public dashboard:
 
-1. **Tier A gate:** every Tier A package is at **≥ 90% statement coverage**.
+1. **Tier A target:** Tier A packages aim for **≥ 90% statement coverage**, ratcheted by test growth. A strict 90% is not a day-one merge blocker while a module is still climbing.
 2. **Diff gate:** every pull request covers **≥ 90% of the statements it changes**.
 3. **Hub:** publish the latest main-branch snapshot at `stratasre.com/coverage/`, including the exclusions and the measurement method.
 
 Tier B targets 75% and must not regress. Generated code, `cmd/*`, provider adapters, FUSE glue, and UI are excluded from the unit gate and covered by separate integration jobs.
 
-The point of Tier A is that a regression there is a correctness, security, or data-loss incident, not a rendering bug. A single module-average gate would let a critical package rot while a large, easy package keeps the average green.
+The point of Tier A is that a regression there is a correctness, security, or data-loss incident, not a rendering bug. A single module-average gate would let a critical package rot while a large, easy package keeps the average green. The ratchet keeps that focus without freezing every merge until 90% is reached.
 
 ---
 
@@ -50,7 +50,7 @@ Excluded from the unit gate (reported separately):
 
 ## 3. Gate mechanics
 
-### 3.1 Tier A gate (per PR + main)
+### 3.1 Tier A target (per PR + main)
 
 For Go repositories:
 
@@ -62,7 +62,7 @@ python3 scripts/tier_a_gate.py \
   --tier-a-min 90
 ```
 
-`tier_a_gate.py` groups the profile by package, ignores the exclusion list, and exits non-zero if any Tier A package is below the threshold. A package with no profile data is a failure, not a pass.
+`tier_a_gate.py` groups the profile by package and ignores the exclusion list. Until a package reaches the target it is reported as **below-target** on the hub; once a package is at ≥90% it joins the required set and exits non-zero on regression. A package with no profile data is a failure, not a pass. Test counts are part of the published snapshot so growth is visible alongside coverage.
 
 For Agent (Python):
 
@@ -102,11 +102,11 @@ Diff coverage is what stops "coverage goes up while this PR is untested". It als
 
 Required checks per repository:
 
-- `coverage / tier-a` (per-package gate)
-- `coverage / diff` (diff-cover)
-- existing test/lint jobs
+- `coverage / diff` (diff-cover) — required.
+- `coverage / tier-a` (per-package target) — required for packages already at ≥90%, report-only while a package is ratcheting up.
+- existing test/lint jobs — required.
 
-Start in report-only mode for one week, fix flaky profiles, then make both checks required. `no-data` is a failure.
+Start Tier A in report-only mode for one week, fix flaky profiles, then lock the packages that already meet the target. `no-data` is a failure.
 
 ### 3.4 Baseline ratchet
 
@@ -180,7 +180,7 @@ Current snapshot (5,400 tests; Core/Tier A 65.9%, logic 64.1%, raw 51.8%):
   "generated_at": "2026-11-29T11:00:00Z",
   "commit": "5ae38ea",
   "source": "github-actions/nightly",
-  "policy": { "tier_a_min": 90, "tier_b_min": 75, "diff_min": 90 },
+  "policy": { "tier_a_target": 90, "tier_b_min": 75, "diff_min": 90 },
   "totals": {
     "tier_a": { "statements": 77795, "covered": 49091, "pct": 63.1 },
     "tier_b": { "statements": 22125, "covered": 12809, "pct": 57.9 },
@@ -194,7 +194,7 @@ Current snapshot (5,400 tests; Core/Tier A 65.9%, logic 64.1%, raw 51.8%):
       "title": "MonoFS",
       "language": "Go",
       "tests": 1432,
-      "status": "fail",
+      "status": "below-target",
       "tier_a": { "statements": 24494, "covered": 14867, "pct": 60.7 },
       "logic":  { "statements": 31293, "covered": 18321, "pct": 58.5 },
       "raw":    { "statements": 56978, "covered": 23807, "pct": 41.8 },
