@@ -93,6 +93,13 @@ spec:
               value: http://127.0.0.1:18090
             - name: GUARDIAN_PUSHERS
               value: k8s-main:/.queues/k8s-main
+            # lb-edge registry for the Traffic inventory. The token matches the
+            # edge's LB_INTERNAL_TOKEN in the local stack.
+            - name: LB_EDGE_URL
+              value: http://monofs-external.lb-edge.svc.cluster.local:18081
+            - name: LB_EDGE_TOKEN
+              valueFrom:
+                secretKeyRef: { name: strata-secrets, key: MONOFS_TOKEN }
             - name: GUARDIAN_REPO_IMPORT_ENABLED
               value: "true"
             - name: GUARDIAN_REPO_IMPORT_INTERVAL
