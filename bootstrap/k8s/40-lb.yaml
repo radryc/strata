@@ -24,6 +24,8 @@ spec:
           image: __IMAGE_PREFIX__/lb-edge:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: LB_BIND_ADDRESS
               value: 0.0.0.0
             - name: LB_REGISTRY_HTTP_ADDR
@@ -34,6 +36,41 @@ spec:
               value: :19090
             - name: LB_SYNC_EVERY
               value: 2s
+            - name: LB_DRAIN_STORE
+              value: "__LB_DRAIN_STORE__"
+            - name: LB_KVS_ADDR
+              value: "__LB_KVS_ADDR__"
+            - name: LB_KVS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: strata-secrets, key: MONOFS_TOKEN }
+            - name: LB_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef: { name: strata-secrets, key: MONOFS_TOKEN }
+            - name: LB_DRAIN_PREFIX
+              value: "__LB_DRAIN_PREFIX__"
+            - name: LB_DRAIN_TTL
+              value: "__LB_DRAIN_TTL__"
+            - name: LB_AUTH_REQUIRE
+              value: "__LB_AUTH_REQUIRE__"
+            - name: LB_OIDC_ISSUER
+              value: "__LB_OIDC_ISSUER__"
+            - name: LB_OIDC_AUDIENCE
+              value: "__LB_OIDC_AUDIENCE__"
+            - name: LB_OIDC_CLIENT_ID
+              value: "__LB_OIDC_CLIENT_ID__"
+            - name: LB_OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: { name: strata-secrets, key: LB_OIDC_CLIENT_SECRET }
+            - name: LB_OIDC_REDIRECT_URL
+              value: "__LB_OIDC_REDIRECT_URL__"
+            - name: LB_OIDC_AUTH_URL
+              value: "__LB_OIDC_AUTH_URL__"
+            - name: LB_OIDC_TOKEN_URL
+              value: "__LB_OIDC_TOKEN_URL__"
+            - name: LB_OIDC_END_SESSION_URL
+              value: "__LB_OIDC_END_SESSION_URL__"
+            - name: LB_CONTROL_GROUPS
+              value: "__LB_CONTROL_GROUPS__"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://doctor-ingest.__NAMESPACE__.svc.cluster.local:4317
             - name: DOCTOR_INGEST_AUTH_TOKEN
@@ -131,6 +168,8 @@ spec:
           args:
             - --registry-addr=lb-edge.__NAMESPACE__.svc.cluster.local:15051
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: http://doctor-ingest.__NAMESPACE__.svc.cluster.local:4317
             - name: DOCTOR_INGEST_AUTH_TOKEN

@@ -81,6 +81,8 @@ data:
             - matching_mode: strict
               url: "http://127.0.0.1:18081/auth/callback"
             - matching_mode: strict
+              url: "http://localhost:18081/auth/callback"
+            - matching_mode: strict
               url: "http://127.0.0.1:28090/auth/callback"
             - matching_mode: strict
               url: "http://127.0.0.1:28080/auth/callback"

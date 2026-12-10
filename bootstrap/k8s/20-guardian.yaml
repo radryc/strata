@@ -27,6 +27,12 @@ rules:
   - apiGroups: ["batch"]
     resources: ["jobs", "cronjobs"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways", "gatewayclasses", "httproutes", "grpcroutes", "referencegrants"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
   - apiGroups: ["networking.k8s.io"]
     resources: ["ingresses", "networkpolicies"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
@@ -72,6 +78,8 @@ spec:
           image: __IMAGE_PREFIX__/guardiand:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: GUARDIAN_MONOFS_ROUTER
@@ -108,6 +116,18 @@ spec:
               value: "1"
             - name: GUARDIAN_REPO_IMPORT_LEASE
               value: "false"
+            - name: GUARDIAN_ROLLOUT_ENABLED
+              value: "false"
+            - name: GUARDIAN_ROLLOUT_INTERVAL
+              value: "15s"
+            - name: GUARDIAN_ROLLOUT_LEASE
+              value: "true"
+            - name: GUARDIAN_ROLLOUT_LEASE_NAME
+              value: "guardian-rollout"
+            - name: GUARDIAN_ROLLOUT_DOCTOR_QUERY_URL
+              value: "http://k8s-svc-compute-k8s-main-doctor-doctor-query-query.doctor.svc.cluster.local:18080"
+            - name: GUARDIAN_ROLLOUT_API_TOKEN
+              value: ""
             - name: GUARDIAN_RECONCILE_INTERVAL
               value: 1m
             - name: GUARDIAN_COMPLIANCE_DISABLED
@@ -165,6 +185,8 @@ spec:
           image: __IMAGE_PREFIX__/guardian-pusher-k8s:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: GUARDIAN_PUSHER_NAME

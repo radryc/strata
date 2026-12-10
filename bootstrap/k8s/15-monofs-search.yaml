@@ -50,6 +50,8 @@ spec:
             - name: MONOFS_TOKEN
               valueFrom:
                 secretKeyRef: { name: strata-secrets, key: MONOFS_TOKEN }
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: MONOFS_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef: { name: strata-secrets, key: MONOFS_ENCRYPTION_KEY }

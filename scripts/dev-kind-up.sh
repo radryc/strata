@@ -74,7 +74,10 @@ if ! $SKIP_BUILD; then
   DOCKER_BUILDKIT=1 docker build --target client --build-context "sse=$ROOT/../sse" --build-arg "KVS_REF=$kvs_ref" -t "$monofs_client_image" "$ROOT/../monofs"
 
   log "building LB Edge image"
-  docker build -t "$STRATA_IMAGE_PREFIX/lb-edge:$STRATA_IMAGE_TAG" "$ROOT/../lb"
+  DOCKER_BUILDKIT=1 docker build \
+    --build-context "kvs=$ROOT/../kvs" \
+    --build-context "monofs=$ROOT/../monofs" \
+    -t "$STRATA_IMAGE_PREFIX/lb-edge:$STRATA_IMAGE_TAG" "$ROOT/../lb"
 
   log "building Agent images"
   DOCKER_BUILDKIT=1 docker build \
@@ -196,6 +199,18 @@ else
   "$ROOT/scripts/dev-kind-authentik.sh"
 fi
 export STRATA_AUTH_MODE=authentik
+export LB_OIDC_ISSUER="${LB_OIDC_ISSUER:-http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/}"
+export LB_OIDC_AUDIENCE="${LB_OIDC_AUDIENCE:-monofs}"
+export LB_OIDC_CLIENT_ID="${LB_OIDC_CLIENT_ID:-monofs}"
+export LB_OIDC_CLIENT_SECRET="${LB_OIDC_CLIENT_SECRET:-monofs-oidc-secret}"
+export LB_OIDC_REDIRECT_URL="${LB_OIDC_REDIRECT_URL:-http://localhost:18081/auth/callback}"
+export LB_OIDC_AUTH_URL="${LB_OIDC_AUTH_URL:-http://127.0.0.1:29020/application/o/authorize/}"
+export LB_OIDC_TOKEN_URL="${LB_OIDC_TOKEN_URL:-http://authentik.authentik.svc.cluster.local:9000/application/o/token/}"
+export LB_OIDC_END_SESSION_URL="${LB_OIDC_END_SESSION_URL:-http://127.0.0.1:29020/application/o/monofs/end-session/}"
+export LB_AUTH_REQUIRE="${LB_AUTH_REQUIRE:-true}"
+
+# Refresh strata-secrets now that the LB OIDC client secret is known.
+apply_secrets
 
 log "starting LB Edge"
 apply_manifests "$ROOT/bootstrap/k8s/40-lb.yaml"
