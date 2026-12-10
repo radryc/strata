@@ -12,6 +12,30 @@ STRATA_IMAGE_TAG="${STRATA_IMAGE_TAG:-dev}"
 STRATA_APP_IMAGE="${STRATA_APP_IMAGE:-$STRATA_IMAGE_PREFIX/onboarding-app:$STRATA_IMAGE_TAG}"
 STRATA_APP_PARTITION="${STRATA_APP_PARTITION:-onboarding-app}"
 
+# LB Edge operator drains + SSO. KVS is the preferred durable store.
+LB_DRAIN_STORE="${LB_DRAIN_STORE:-kvs}"
+LB_KVS_ADDR="${LB_KVS_ADDR:-monofs-server.${STRATA_NAMESPACE}.svc.cluster.local:9000}"
+LB_DRAIN_PREFIX="${LB_DRAIN_PREFIX:-/lb/operator-drains/v1}"
+LB_DRAIN_TTL="${LB_DRAIN_TTL:-24h}"
+LB_CONTROL_GROUPS="${LB_CONTROL_GROUPS:-platform-admins,sre,authentik Admins}"
+LB_OIDC_ISSUER="${LB_OIDC_ISSUER:-${MONOFS_OIDC_ISSUER:-}}"
+LB_OIDC_AUDIENCE="${LB_OIDC_AUDIENCE:-${MONOFS_OIDC_AUDIENCE:-}}"
+LB_OIDC_CLIENT_ID="${LB_OIDC_CLIENT_ID:-${MONOFS_OIDC_CLIENT_ID:-}}"
+LB_OIDC_CLIENT_SECRET="${LB_OIDC_CLIENT_SECRET:-${MONOFS_OIDC_CLIENT_SECRET:-}}"
+LB_OIDC_REDIRECT_URL="${LB_OIDC_REDIRECT_URL:-http://localhost:18081/auth/callback}"
+LB_OIDC_AUTH_URL="${LB_OIDC_AUTH_URL:-${MONOFS_OIDC_AUTH_URL:-}}"
+LB_OIDC_TOKEN_URL="${LB_OIDC_TOKEN_URL:-}"
+LB_OIDC_END_SESSION_URL="${LB_OIDC_END_SESSION_URL:-${MONOFS_OIDC_END_SESSION_URL:-}}"
+if [[ -n "$LB_OIDC_ISSUER" ]]; then
+  LB_AUTH_REQUIRE="${LB_AUTH_REQUIRE:-true}"
+else
+  LB_AUTH_REQUIRE="${LB_AUTH_REQUIRE:-false}"
+fi
+export LB_DRAIN_STORE LB_KVS_ADDR LB_DRAIN_PREFIX LB_DRAIN_TTL LB_CONTROL_GROUPS \
+  LB_OIDC_ISSUER LB_OIDC_AUDIENCE LB_OIDC_CLIENT_ID LB_OIDC_CLIENT_SECRET \
+  LB_OIDC_REDIRECT_URL LB_OIDC_AUTH_URL LB_OIDC_TOKEN_URL LB_OIDC_END_SESSION_URL \
+  LB_AUTH_REQUIRE
+
 # Doctor Sentinel notification defaults. FCB is the built-in receiver, but it
 # needs an fcm-bridge backend; when none is configured the built-in fallback is
 # left disabled so a plain `bootstrap up` stays self-contained. Set
@@ -79,6 +103,9 @@ save_env() {
   {
     printf 'MONOFS_TOKEN=%s\n' "$MONOFS_TOKEN"
     printf 'MONOFS_ENCRYPTION_KEY=%s\n' "$MONOFS_ENCRYPTION_KEY"
+    printf 'STRATA_TLS_PQC=%s\n' "${STRATA_TLS_PQC:-preferred}"
+    printf 'STRATA_PQ_DIR=%s\n' "${STRATA_PQ_DIR:-$STRATA_STATE_DIR/pq}"
+    printf 'MONOFS_PQ_REQUIRE_COMMIT_SIG=%s\n' "${MONOFS_PQ_REQUIRE_COMMIT_SIG:-false}"
     printf 'DOCTOR_INGEST_AUTH_TOKEN=%s\n' "$DOCTOR_INGEST_AUTH_TOKEN"
     printf 'DOCTOR_PRIVACY_HMAC_KEY=%s\n' "$DOCTOR_PRIVACY_HMAC_KEY"
     printf 'DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET=%s\n' "${DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET:-}"
@@ -105,10 +132,83 @@ ensure_secrets() {
   [[ -n "${AGENT_SESSION_SECRET:-}" ]] || AGENT_SESSION_SECRET="$(openssl rand -hex 32)"
   [[ -n "${NIGHTWATCH_PROXY_TOKEN:-}" ]] || NIGHTWATCH_PROXY_TOKEN="$(openssl rand -hex 32)"
   [[ -n "${VALKEY_PASSWORD:-}" ]] || VALKEY_PASSWORD="$(openssl rand -hex 24)"
+  [[ -n "${STRATA_TLS_PQC:-}" ]] || STRATA_TLS_PQC="preferred"
+  [[ -n "${MONOFS_PQ_REQUIRE_COMMIT_SIG:-}" ]] || MONOFS_PQ_REQUIRE_COMMIT_SIG="false"
+  STRATA_PQ_DIR="${STRATA_PQ_DIR:-$STRATA_STATE_DIR/pq}"
   save_env
   export MONOFS_TOKEN MONOFS_ENCRYPTION_KEY DOCTOR_INGEST_AUTH_TOKEN DOCTOR_PRIVACY_HMAC_KEY \
     DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET \
-    AGENT_API_TOKEN AGENT_SESSION_SECRET NIGHTWATCH_PROXY_TOKEN VALKEY_PASSWORD
+    AGENT_API_TOKEN AGENT_SESSION_SECRET NIGHTWATCH_PROXY_TOKEN VALKEY_PASSWORD \
+    STRATA_TLS_PQC MONOFS_PQ_REQUIRE_COMMIT_SIG STRATA_PQ_DIR
+  ensure_pq_secrets
+}
+
+# pq_helper runs the monofs-pqkey CLI from the host, the Go checkout, or the
+# monofs-router image (which bundles the binary). It never echoes secrets.
+pq_helper() {
+  if command -v monofs-pqkey >/dev/null 2>&1; then
+    monofs-pqkey "$@"
+    return
+  fi
+  if command -v go >/dev/null 2>&1 && [[ -d "$STRATA_ROOT/../monofs/cmd/monofs-pqkey" ]]; then
+    (cd "$STRATA_ROOT/../monofs" && go run ./cmd/monofs-pqkey "$@")
+    return
+  fi
+  if command -v docker >/dev/null 2>&1; then
+    local image="$STRATA_IMAGE_PREFIX/monofs-router:$STRATA_IMAGE_TAG"
+    if docker image inspect "$image" >/dev/null 2>&1; then
+      docker run --rm -v "$STRATA_PQ_DIR:/pq" "$image" monofs-pqkey "$@"
+      return
+    fi
+  fi
+  return 1
+}
+
+# ensure_pq_secrets generates the ML-KEM/ML-DSA bundle used by the bootstrap
+# manifests. Existing keys are reused so a restart cannot orphan wrapped data.
+ensure_pq_secrets() {
+  if [[ "${STRATA_PQ_DISABLE:-false}" == "true" ]]; then
+    warn "STRATA_PQ_DISABLE=true: at-rest keys stay plaintext (not post-quantum)"
+    return 0
+  fi
+  mkdir -p "$STRATA_PQ_DIR"
+  chmod 700 "$STRATA_PQ_DIR" 2>/dev/null || true
+  local kem="$STRATA_PQ_DIR/at-rest.kem.json"
+  local pub="$STRATA_PQ_DIR/at-rest.kem.pub.json"
+  local wrapped="$STRATA_PQ_DIR/at-rest.dek.wrapped"
+  local wrapped_b64="$STRATA_PQ_DIR/at-rest.dek.wrapped.b64"
+  local signing="$STRATA_PQ_DIR/client-signing.json"
+  local client_pub="$STRATA_PQ_DIR/client.pub.json"
+  local verifier="$STRATA_PQ_DIR/verifier.json"
+
+  if [[ ! -s "$kem" || ! -s "$pub" ]]; then
+    pq_helper gen-kem -id strata-at-rest -out "$kem" -pub-out "$pub" >/dev/null || {
+      die "could not generate post-quantum KEM keys; install Go/monofs-pqkey, or set STRATA_PQ_DISABLE=true to opt out"
+    }
+    chmod 600 "$kem"
+  fi
+  if [[ ! -s "$wrapped" ]]; then
+    pq_helper wrap-dek -pub "$pub" -dek-hex "$MONOFS_ENCRYPTION_KEY" -out "$wrapped" >/dev/null || {
+      die "could not wrap the at-rest DEK with ML-KEM; install Go/monofs-pqkey, or set STRATA_PQ_DISABLE=true to opt out"
+    }
+    chmod 600 "$wrapped"
+  fi
+  if [[ ! -s "$wrapped_b64" ]]; then
+    base64 -w0 "$wrapped" >"$wrapped_b64"
+    chmod 600 "$wrapped_b64"
+  fi
+  if [[ ! -s "$signing" || ! -s "$client_pub" ]]; then
+    pq_helper gen-signing -id strata-client -out "$signing" -pub-out "$client_pub" >/dev/null || {
+      die "could not generate post-quantum signing keys; install Go/monofs-pqkey, or set STRATA_PQ_DISABLE=true to opt out"
+    }
+    chmod 600 "$signing"
+  fi
+  if [[ ! -s "$verifier" ]]; then
+    pq_helper verifier -out "$verifier" "$client_pub" >/dev/null || {
+      die "could not build the post-quantum verifier set; install Go/monofs-pqkey, or set STRATA_PQ_DISABLE=true to opt out"
+    }
+    chmod 644 "$verifier"
+  fi
 }
 
 ensure_siblings() {
@@ -145,6 +245,8 @@ render_template() {
     -e "s|__HOST_GATEWAY__|$(sed_replacement "${STRATA_HOST_GATEWAY:-127.0.0.1}")|g" \
     -e "s|__LLM_BASE_URL__|$(sed_replacement "${STRATA_LLM_BASE_URL:-http://127.0.0.1:11434}")|g" \
     -e "s|__LLM_MODEL__|$(sed_replacement "${STRATA_LLM_MODEL:-gemma4:e4b}")|g" \
+    -e "s|__STRATA_TLS_PQC__|$(sed_replacement "${STRATA_TLS_PQC:-preferred}")|g" \
+    -e "s|__MONOFS_PQ_REQUIRE_COMMIT_SIG__|$(sed_replacement "${MONOFS_PQ_REQUIRE_COMMIT_SIG:-false}")|g" \
     -e "s|__DOCTOR_SENTINEL_DEFAULT_RECEIVER__|$(sed_replacement "$DOCTOR_SENTINEL_DEFAULT_RECEIVER")|g" \
     -e "s|__DOCTOR_SENTINEL_DELIVERY_ENABLED__|$(sed_replacement "$DOCTOR_SENTINEL_DELIVERY_ENABLED")|g" \
     -e "s|__DOCTOR_SENTINEL_FCB_ENABLED__|$(sed_replacement "$DOCTOR_SENTINEL_FCB_ENABLED")|g" \
@@ -155,6 +257,21 @@ render_template() {
     -e "s|__PREFETCH_MODE__|$(sed_replacement "$STRATA_PREFETCH_MODE")|g" \
     -e "s|__PREFETCH_LLM_MODE__|$(sed_replacement "$STRATA_PREFETCH_LLM_MODE")|g" \
     -e "s|__PREFETCH_CACHE_L2_URL__|$(sed_replacement "$PREFETCH_CACHE_L2_URL")|g" \
+    -e "s|__LB_DRAIN_STORE__|$(sed_replacement "$LB_DRAIN_STORE")|g" \
+    -e "s|__LB_KVS_ADDR__|$(sed_replacement "$LB_KVS_ADDR")|g" \
+    -e "s|__LB_KVS_TOKEN__|$(sed_replacement "${LB_KVS_TOKEN:-${MONOFS_TOKEN:-}}")|g" \
+    -e "s|__LB_DRAIN_PREFIX__|$(sed_replacement "$LB_DRAIN_PREFIX")|g" \
+    -e "s|__LB_DRAIN_TTL__|$(sed_replacement "$LB_DRAIN_TTL")|g" \
+    -e "s|__LB_AUTH_REQUIRE__|$(sed_replacement "$LB_AUTH_REQUIRE")|g" \
+    -e "s|__LB_OIDC_ISSUER__|$(sed_replacement "$LB_OIDC_ISSUER")|g" \
+    -e "s|__LB_OIDC_AUDIENCE__|$(sed_replacement "$LB_OIDC_AUDIENCE")|g" \
+    -e "s|__LB_OIDC_CLIENT_ID__|$(sed_replacement "$LB_OIDC_CLIENT_ID")|g" \
+    -e "s|__LB_OIDC_CLIENT_SECRET__|$(sed_replacement "$LB_OIDC_CLIENT_SECRET")|g" \
+    -e "s|__LB_OIDC_REDIRECT_URL__|$(sed_replacement "$LB_OIDC_REDIRECT_URL")|g" \
+    -e "s|__LB_OIDC_AUTH_URL__|$(sed_replacement "$LB_OIDC_AUTH_URL")|g" \
+    -e "s|__LB_OIDC_TOKEN_URL__|$(sed_replacement "$LB_OIDC_TOKEN_URL")|g" \
+    -e "s|__LB_OIDC_END_SESSION_URL__|$(sed_replacement "$LB_OIDC_END_SESSION_URL")|g" \
+    -e "s|__LB_CONTROL_GROUPS__|$(sed_replacement "$LB_CONTROL_GROUPS")|g" \
     "$source" >"$dest"
 }
 
@@ -181,7 +298,17 @@ apply_secrets() {
     --from-literal="AGENT_SESSION_SECRET=$AGENT_SESSION_SECRET" \
     --from-literal="NIGHTWATCH_PROXY_TOKEN=$NIGHTWATCH_PROXY_TOKEN" \
     --from-literal="VALKEY_PASSWORD=$VALKEY_PASSWORD" \
+    --from-literal="LB_OIDC_CLIENT_SECRET=${LB_OIDC_CLIENT_SECRET:-}" \
     --dry-run=client -o yaml | kubectl apply -f -
+
+  if [[ -s "${STRATA_PQ_DIR:-}/at-rest.kem.json" ]]; then
+    kubectl -n "$STRATA_NAMESPACE" create secret generic strata-pq \
+      --from-file="at-rest.kem.json=$STRATA_PQ_DIR/at-rest.kem.json" \
+      --from-file="at-rest.dek.wrapped.b64=$STRATA_PQ_DIR/at-rest.dek.wrapped.b64" \
+      --from-file="verifier.json=$STRATA_PQ_DIR/verifier.json" \
+      --from-file="client-signing.json=$STRATA_PQ_DIR/client-signing.json" \
+      --dry-run=client -o yaml | kubectl apply -f -
+  fi
 }
 
 apply_manifests() {

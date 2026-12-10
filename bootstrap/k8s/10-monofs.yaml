@@ -56,6 +56,8 @@ spec:
             - name: MONOFS_TOKEN
               valueFrom:
                 secretKeyRef: { name: strata-secrets, key: MONOFS_TOKEN }
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: KVS_AUTH_TOKEN
               valueFrom:
                 secretKeyRef: { name: strata-secrets, key: MONOFS_TOKEN }
@@ -178,6 +180,19 @@ spec:
             - name: MONOFS_TOKEN
               valueFrom:
                 secretKeyRef: { name: strata-secrets, key: MONOFS_TOKEN }
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
+            - name: MONOFS_PQ_KEM_KEY_JSON
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: at-rest.kem.json, optional: true }
+            - name: MONOFS_PQ_WRAPPED_DEK_B64
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: at-rest.dek.wrapped.b64, optional: true }
+            - name: MONOFS_PQ_VERIFY_KEYS_JSON
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: verifier.json, optional: true }
+            - name: MONOFS_PQ_REQUIRE_COMMIT_SIG
+              value: "__MONOFS_PQ_REQUIRE_COMMIT_SIG__"
           ports:
             - { name: grpc, containerPort: 9090 }
             - { name: http, containerPort: 8080 }

@@ -333,6 +333,7 @@ LB Edge is the traffic plane: an in-cluster registry plus a TCP proxy. The
 bootstrap deploys the all-in-one `lb-edge` binary and the Kubernetes endpoints
 agent (`lb-k8s-agent`).
 
+- Operator dashboard: <http://127.0.0.1:18081/>
 - Registry HTTP snapshot: <http://127.0.0.1:18081/services>
 - Registry health: <http://127.0.0.1:18081/healthz>
 - gRPC registry: `127.0.0.1:15051` (through a port-forward if needed)
@@ -354,14 +355,29 @@ kubectl -n <namespace> annotate svc <name> \
 Inspect the live routes and backends:
 
 ```bash
-curl -s http://127.0.0.1:18081/services | jq .
+curl -s http://127.0.0.1:18081/api/overview | jq .
 kubectl -n strata logs deploy/lb-k8s-agent -f
 kubectl -n strata logs deploy/lb-edge -f
 ```
 
-The local edge registry is intentionally unauthenticated so the endpoints agent
-and the Agent's read-only `lb_edge_services` tool can use it without another
-token. Set `LB_REGISTRY_TOKEN` for anything beyond an isolated kind cluster.
+The dashboard shows route health, backend state, active connections, and p95
+dial latency. It can drain or restore a route or one backend; drains are stored
+in MonoFS/KVS (`LB_DRAIN_STORE=kvs`) and survive an Edge restart. The default TTL
+is 24h. The same controls are available from `lbctl`:
+
+```bash
+lbctl --registry-url http://127.0.0.1:18081 status
+lbctl --registry-url http://127.0.0.1:18081 --reason "maintenance" --ttl 2h routes drain 443
+lbctl --registry-url http://127.0.0.1:18081 drains list
+lbctl --registry-url http://127.0.0.1:18081 routes restore 443
+```
+
+`dev-kind-up` enables Authentik SSO for the dashboard and `lbctl login`. The
+dashboard shell is public, but `/services`, `/api/*`, and control endpoints
+require a session cookie or bearer token; drain/restore additionally requires a
+member of `LB_CONTROL_GROUPS` (default `platform-admins,sre,authentik Admins`).
+For a plain bootstrap without OIDC, the registry stays open in an isolated kind
+cluster; set `LB_REGISTRY_TOKEN` for anything beyond it.
 
 ## Access the Agent
 

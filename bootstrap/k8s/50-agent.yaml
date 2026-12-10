@@ -60,6 +60,8 @@ spec:
           image: __IMAGE_PREFIX__/lagent-backend:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: LLM_MODE
               value: local
             - name: LLM_BASE_URL
@@ -104,6 +106,9 @@ spec:
                 secretKeyRef: { name: strata-secrets, key: NIGHTWATCH_PROXY_TOKEN }
             - name: MONOFS_ROUTER
               value: monofs-router.__NAMESPACE__.svc.cluster.local:9090
+            - name: MONOFS_PQ_SIGNING_KEY_JSON
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: client-signing.json, optional: true }
             - name: MONOFS_HEADLESS
               value: "true"
             - name: MONOFS_MOUNT
@@ -212,6 +217,8 @@ spec:
             - --port
             - "8091"
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: LLM_MODE
               value: local
             - name: LLM_BASE_URL
@@ -230,6 +237,9 @@ spec:
               value: http://doctor-query.__NAMESPACE__.svc.cluster.local:18080
             - name: MONOFS_ROUTER
               value: monofs-router.__NAMESPACE__.svc.cluster.local:9090
+            - name: MONOFS_PQ_SIGNING_KEY_JSON
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: client-signing.json, optional: true }
             - name: MONOFS_HEADLESS
               value: "true"
             - name: MONOFS_OVERLAY
@@ -315,6 +325,8 @@ spec:
           image: __IMAGE_PREFIX__/lagent-frontend:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: LAGENT_BACKEND_HOST
               value: lagent-backend
           ports:

@@ -17,6 +17,8 @@ spec:
           image: __IMAGE_PREFIX__/doctor-ingest:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: DOCTOR_MONOFS_LOGENGINE_ADDR
               value: monofs-router.__NAMESPACE__.svc.cluster.local:9090
             - name: DOCTOR_MONOFS_TOKEN
@@ -82,6 +84,8 @@ spec:
           image: __IMAGE_PREFIX__/doctor-query:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: DOCTOR_MONOFS_LOGENGINE_ADDR
               value: monofs-router.__NAMESPACE__.svc.cluster.local:9090
             - name: DOCTOR_MONOFS_TOKEN
@@ -156,6 +160,8 @@ spec:
           image: __IMAGE_PREFIX__/doctor-sentinel:__IMAGE_TAG__
           imagePullPolicy: IfNotPresent
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: DOCTOR_SENTINEL_HTTP_ADDR

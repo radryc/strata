@@ -22,11 +22,19 @@ spec:
             - --cache-dir=/data/cache
             - --log-level=info
           env:
+            - name: STRATA_TLS_PQC
+              value: "__STRATA_TLS_PQC__"
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: MONOFS_ENCRYPTION_KEY
               valueFrom:
                 secretKeyRef: { name: strata-secrets, key: MONOFS_ENCRYPTION_KEY }
+            - name: MONOFS_PQ_KEM_KEY_JSON
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: at-rest.kem.json, optional: true }
+            - name: MONOFS_PQ_WRAPPED_DEK_B64
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: at-rest.dek.wrapped.b64, optional: true }
           ports:
             - { name: http, containerPort: 9200 }
           readinessProbe:
