@@ -121,6 +121,18 @@ if ! $SKIP_BUILD; then
     --build-arg DOCTOR_SERVICE=doctor-sentinel \
     -t "$STRATA_IMAGE_PREFIX/doctor-sentinel:$STRATA_IMAGE_TAG" \
     "$ROOT/../doctor"
+  DOCKER_BUILDKIT=1 docker build \
+    --build-context "monofs=$ROOT/../monofs" \
+    --build-context "prefetcher=$ROOT/../prefetcher" \
+    --build-arg DOCTOR_SERVICE=doctor-oncall \
+    -t "$STRATA_IMAGE_PREFIX/doctor-oncall:$STRATA_IMAGE_TAG" \
+    "$ROOT/../doctor"
+  DOCKER_BUILDKIT=1 docker build \
+    --build-context "monofs=$ROOT/../monofs" \
+    --build-context "prefetcher=$ROOT/../prefetcher" \
+    --build-arg DOCTOR_SERVICE=doctor-status \
+    -t "$STRATA_IMAGE_PREFIX/doctor-status:$STRATA_IMAGE_TAG" \
+    "$ROOT/../doctor"
 
   log "building example application image"
   docker build -t "$STRATA_APP_IMAGE" "$ROOT/examples/onboarding-app/app"
@@ -138,6 +150,8 @@ for image in \
   "$STRATA_IMAGE_PREFIX/doctor-ingest:$STRATA_IMAGE_TAG" \
   "$STRATA_IMAGE_PREFIX/doctor-query:$STRATA_IMAGE_TAG" \
   "$STRATA_IMAGE_PREFIX/doctor-sentinel:$STRATA_IMAGE_TAG" \
+  "$STRATA_IMAGE_PREFIX/doctor-oncall:$STRATA_IMAGE_TAG" \
+  "$STRATA_IMAGE_PREFIX/doctor-status:$STRATA_IMAGE_TAG" \
   "$STRATA_IMAGE_PREFIX/lb-edge:$STRATA_IMAGE_TAG" \
   "$STRATA_IMAGE_PREFIX/lagent-backend:$STRATA_IMAGE_TAG" \
   "$STRATA_IMAGE_PREFIX/lagent-frontend:$STRATA_IMAGE_TAG" \
@@ -178,6 +192,8 @@ apply_manifests "$ROOT/bootstrap/k8s/30-doctor.yaml"
 wait_rollout doctor-ingest 300s
 wait_rollout doctor-query 300s
 wait_rollout doctor-sentinel 300s
+wait_rollout doctor-oncall 300s
+wait_rollout doctor-status 300s
 
 # The Agent's LLM runs on the host through Ollama by default. Pods reach the
 # host through the kind bridge gateway; override STRATA_LLM_BASE_URL/STRATA_LLM_MODEL
