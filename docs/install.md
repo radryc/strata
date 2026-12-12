@@ -82,6 +82,25 @@ kubectl -n strata get pods
 kubectl -n strata get ingress
 ```
 
+## CLI (optional)
+
+`strata` wraps the cluster + chart flow:
+
+```bash
+make strata            # or: go build -o bin/strata ./cmd/strata
+
+./bin/strata up                       # kind + ingress-nginx + chart
+./bin/strata up --cluster k3d         # k3s parity (Traefik + local-path)
+./bin/strata up --local               # build sibling images, load, install
+./bin/strata up --kubeconfig ~/.kube/hetzner.yaml --cluster existing
+./bin/strata status
+./bin/strata down --delete-cluster
+```
+
+Use `--dry-run` to print the commands. `--local` expects the sibling repos
+(`monofs`, `guardian`, `doctor`, `lb`, `agent`, `kestrel`, `k8s-top`, `sse`,
+`kvs`, `prefetcher`) next to this checkout, as in the workspace layout.
+
 ## Core SRE partition
 
 With `coreSre.enabled=true` (the default) the chart runs a post-install Job
