@@ -1,0 +1,171 @@
+# Install Strata with Helm
+
+Phase 0 installs the **control plane** on any Kubernetes cluster:
+
+- MonoFS (server, router, fetcher, search, DuckDB logquery)
+- Guardian (daemon + Kubernetes pusher)
+- Doctor (ingest, query, sentinel, oncall, status)
+- lb-edge
+- Agent (frontend + backend)
+- Valkey L2 (optional, on by default)
+
+Core SRE partitions, Authentik, and Kestrel are added in later phases. The
+manifests are portable: no `hostPath`, `hostNetwork`, Docker socket, or host
+port mappings.
+
+Images are published multi-arch (`linux/amd64`, `linux/arm64`) to
+`ghcr.io/radryc/strata/*` by `.github/workflows/release-images.yml`.
+
+## Prerequisites
+
+- Kubernetes 1.28+ (kind, k3d, k3s, DOKS, Civo, Scaleway, Vultr, OKE, …)
+- `kubectl` and Helm 3.12+
+- A default StorageClass (kind and k3s ship one)
+- An IngressClass (Traefik, nginx, or your cloud ingress)
+
+## Local: kind
+
+```bash
+kind create cluster --name strata-dev --config deploy/kind/cluster.yaml
+
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
+kubectl -n ingress-nginx wait --for=condition=ready pod \
+  --selector=app.kubernetes.io/component=controller --timeout=180s
+```
+
+## Local: k3d (k3s parity)
+
+```bash
+k3d cluster create --config deploy/k3d/cluster.yaml
+```
+
+Traefik, ServiceLB, and local-path are included.
+
+## Install
+
+From this repository:
+
+```bash
+helm install strata ./deploy/helm/strata \
+  -n strata --create-namespace \
+  --set ingress.className=nginx \
+  --set ingress.hosts[0].host=guardian.strata.local \
+  --set ingress.hosts[1].host=monofs.strata.local \
+  --set ingress.hosts[2].host=doctor.strata.local
+```
+
+Or from the published OCI chart:
+
+```bash
+helm install strata oci://ghcr.io/radryc/charts/strata \
+  --version 0.1.0 -n strata --create-namespace
+```
+
+On k3s/k3d the IngressClass is `traefik`; on kind with ingress-nginx it is
+`nginx`. Leave `ingress.className` empty to use the cluster default.
+
+Add the hosts to `/etc/hosts` for local access, or port-forward instead:
+
+```bash
+kubectl -n strata port-forward svc/guardiand 18090:8090
+kubectl -n strata port-forward svc/monofs-router 18081:8080
+kubectl -n strata port-forward svc/doctor-query 18080:18080
+```
+
+## Validate
+
+```bash
+helm lint deploy/helm/strata
+helm template strata deploy/helm/strata -n strata >/tmp/strata.yaml
+
+kubectl -n strata get pods
+kubectl -n strata get ingress
+```
+
+## Core SRE partition
+
+With `coreSre.enabled=true` (the default) the chart runs a post-install Job
+that pushes the `core-sre` partition through Guardian. Guardian then deploys:
+
+| Asset | What |
+|---|---|
+| `k8s-top` | Kubernetes metrics exporter, OTLP to Doctor |
+| `prometheus` | Scrapes Guardian, MonoFS router, Doctor, and annotated pods |
+| `grafana` | Prometheus datasource, `grafana.strata.local` |
+
+`k8s-top` needs the Kubernetes metrics API. Managed clusters normally provide
+it; kind does not. Install `metrics-server` once for local clusters:
+
+```bash
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+kubectl -n kube-system patch deploy metrics-server --type=json \
+  -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+```
+
+Verify:
+
+```bash
+kubectl -n strata get pods | grep -E 'k8s-top|prometheus|grafana'
+kubectl -n strata port-forward svc/grafana 3000:3000
+# open http://localhost:3000 (admin / GRAFANA_ADMIN_PASSWORD from strata-secrets)
+```
+
+`guardianctl partition list` shows `core-sre`; the Guardian UI shows its
+assets and health.
+
+The OpenTelemetry collector is deferred: the published
+`otel/opentelemetry-collector-contrib` images evaluated in the smoke test had a
+missing dynamic loader (`exec /otelcol-contrib: no such file or directory`).
+`k8s-top` exports directly to Doctor's OTLP endpoint until a working image is
+pinned.
+
+## Configuration
+
+See `deploy/helm/strata/values.yaml`. The important knobs:
+
+| Value | Meaning |
+|---|---|
+| `images.registry`, `images.tag` | GHCR prefix and release tag |
+| `images.pullSecrets` | Pull secret names for private GHCR packages |
+| `monofs.storageClassName`, `storageSize`, `searchStorageSize` | Storage class and sizes (`""` = cluster default) |
+| `monofs.logquery.enabled` | DuckDB sidecar; works on amd64 and arm64 |
+| `features.search`, `features.prefetch*`, `valkey.enabled` | Feature toggles (on by default) |
+| `lb.*` | lb-edge drain store, KVS address, OIDC |
+| `agent.llm.baseUrl`, `agent.llm.model` | OpenAI-compatible LLM endpoint |
+| `coreSre.enabled` | Push the Core SRE partition (k8s-top, Prometheus, Grafana) |
+| `ingress.*` | IngressClass, hosts, TLS |
+| `secrets.existingSecret`, `secrets.create` | Use your own Secret, or let the chart create `strata-secrets` |
+
+Secrets: the chart creates `strata-secrets` on first install and reuses the
+existing values on upgrade (so the MonoFS encryption key never rotates). In
+production, set `secrets.create=false` and `secrets.existingSecret=<name>`.
+
+Required keys: `MONOFS_TOKEN`, `MONOFS_ENCRYPTION_KEY`, `DOCTOR_INGEST_AUTH_TOKEN`,
+`DOCTOR_PRIVACY_HMAC_KEY`, `VALKEY_PASSWORD`, `LB_OIDC_CLIENT_SECRET`.
+
+If the GHCR packages are private, either make them public or attach a pull
+secret to the namespace's default ServiceAccount before installing:
+
+```bash
+kubectl create namespace strata
+kubectl -n strata create secret docker-registry ghcr \
+  --docker-server=ghcr.io --docker-username=<user> --docker-password=<token>
+kubectl -n strata patch serviceaccount default \
+  -p '{"imagePullSecrets":[{"name":"ghcr"}]}'
+```
+
+## Uninstall
+
+```bash
+helm uninstall strata -n strata
+kind delete cluster --name strata-dev   # or: k3d cluster delete strata-dev
+```
+
+PVCs are retained by Kubernetes by default; delete them explicitly if you want
+a clean slate.
+
+## Not included yet
+
+- Authentik + OIDC (Phase 2)
+- Kestrel (Phase 2)
+- Division tenants and Lollipop — onboarded through Guardian after install

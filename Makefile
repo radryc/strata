@@ -1,16 +1,21 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help up down k8s k8s-down aws onboard authentik
+.PHONY: help up down k8s k8s-down aws onboard authentik helm-lint helm-template helm-install helm-uninstall
 
 help:
 	@printf 'Strata public bootstrap\n\n'
-	@printf '  make up        local kind developer stack\n'
+	@printf '  make up        local kind developer stack (legacy)\n'
 	@printf '  make down      tear down the local kind stack\n'
 	@printf '  make k8s       deploy to the current kubeconfig (build/push with flags)\n'
 	@printf '  make k8s-down  remove Strata from the current cluster\n'
 	@printf '  make aws       deploy the AWS CDK stack\n'
 	@printf '  make onboard   onboard an application repo (REPO=../my-app)\n'
-	@printf '  make authentik  re-apply the local Authentik SSO setup\n'
+	@printf '  make authentik  re-apply the local Authentik SSO setup\n\n'
+	@printf 'Portable Helm chart (recommended):\n'
+	@printf '  make helm-lint     lint deploy/helm/strata\n'
+	@printf '  make helm-template render the chart\n'
+	@printf '  make helm-install  helm upgrade --install strata (ARGS="-f strata.yaml")\n'
+	@printf '  make helm-uninstall\n'
 
 up:
 	./scripts/dev-kind-up.sh
@@ -33,3 +38,15 @@ onboard:
 
 authentik:
 	./scripts/dev-kind-authentik.sh $(ARGS)
+
+helm-lint:
+	helm lint deploy/helm/strata
+
+helm-template:
+	helm template strata deploy/helm/strata -n strata $(ARGS)
+
+helm-install:
+	helm upgrade --install strata deploy/helm/strata -n strata --create-namespace $(ARGS)
+
+helm-uninstall:
+	helm uninstall strata -n strata

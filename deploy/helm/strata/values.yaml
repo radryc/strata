@@ -1,0 +1,125 @@
+# Strata Core SRE control plane values.
+#
+# Everything here is portable across kind, k3s, and managed Kubernetes:
+# no hostPath, hostNetwork, Docker socket, or host port mappings.
+
+images:
+  # Publish images with .github/workflows/release-images.yml (multi-arch).
+  registry: ghcr.io/radryc/strata
+  tag: latest
+  pullPolicy: IfNotPresent
+  pullSecrets: []
+
+tls:
+  # Post-quantum TLS preference for Strata components.
+  pqc: preferred
+
+monofs:
+  # Empty string uses the cluster's default StorageClass.
+  storageClassName: ""
+  storageSize: 5Gi
+  searchStorageSize: 10Gi
+  # Reject commits without a PQ signature (leave false for a first install).
+  pqRequireCommitSig: false
+  logquery:
+    # DuckDB sidecar. Supported on amd64 and arm64; disable only to save
+    # resources (MonoFS falls back to the native log engine).
+    enabled: true
+
+features:
+  search: true
+  # Predictive metric prefetch + Valkey L2 (on = active).
+  prefetchEnabled: "true"
+  prefetchMode: active
+  prefetchLlmMode: local
+
+valkey:
+  enabled: true
+
+doctor:
+  sentinel:
+    deliveryEnabled: "false"
+    defaultReceiver: ""
+    fcb:
+      enabled: "false"
+      backendUrl: ""
+      defaultTopic: ""
+      timeout: 10s
+
+lb:
+  enabled: true
+  drainStore: kvs
+  kvsAddr: monofs-server:9000
+  drainPrefix: /lb/operator-drains/v1
+  drainTtl: 24h
+  authRequire: "false"
+  controlGroups: platform-admins,sre,authentik Admins
+  oidc:
+    issuer: ""
+    audience: ""
+    clientId: ""
+    redirectUrl: http://localhost:18081/auth/callback
+    authUrl: ""
+    tokenUrl: ""
+    endSessionUrl: ""
+
+agent:
+  enabled: true
+  llm:
+    # Any OpenAI-compatible endpoint. The agent starts even if it is down.
+    baseUrl: http://host.docker.internal:11434
+    model: llama3.1
+
+ingress:
+  enabled: true
+  # Empty string uses the cluster default IngressClass (traefik, nginx, ...).
+  className: ""
+  annotations: {}
+  tls:
+    enabled: false
+    secretName: ""
+  hosts:
+    - name: guardian
+      host: guardian.strata.local
+      service: guardiand
+      port: 8090
+    - name: monofs
+      host: monofs.strata.local
+      service: monofs-router
+      port: 8080
+    - name: doctor
+      host: doctor.strata.local
+      service: doctor-query
+      port: 18080
+    - name: grafana
+      host: grafana.strata.local
+      service: grafana
+      port: 3000
+    - name: prometheus
+      host: prometheus.strata.local
+      service: prometheus
+      port: 9090
+
+coreSre:
+  # Pushes the Core SRE observability partition (OTEL collector, k8s-top,
+  # Prometheus, Grafana) through Guardian after install/upgrade.
+  enabled: true
+
+secrets:
+  # Set existingSecret to use a Secret you manage (recommended in production).
+  # When set, the chart does not create one.
+  existingSecret: ""
+  create: true
+  # Optional explicit values. Empty values are generated on first install and
+  # reused on upgrades via lookup, so the MonoFS encryption key never rotates.
+  monofsToken: ""
+  monofsEncryptionKey: ""
+  doctorIngestToken: ""
+  doctorPrivacyHmacKey: ""
+  valkeyPassword: ""
+  lbOidcClientSecret: ""
+  agentApiToken: ""
+  agentSessionSecret: ""
+  nightwatchProxyToken: ""
+  doctorSentinelFcbWebhookSecret: ""
+  grafanaAdminPassword: ""

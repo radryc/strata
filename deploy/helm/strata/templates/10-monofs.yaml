@@ -1,0 +1,232 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monofs-data
+  namespace: {{ .Release.Namespace }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.monofs.storageClassName }}
+  storageClassName: {{ .Values.monofs.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.monofs.storageSize }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monofs-server
+  namespace: {{ .Release.Namespace }}
+  labels: { app: monofs-server }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: monofs-server }
+  template:
+    metadata:
+      labels: { app: monofs-server }
+    spec:
+      containers:
+        - name: server
+          image: {{ .Values.images.registry }}/monofs-server:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - --addr=:9000
+            - --node-id=node-a
+            - --db-path=/data/db
+            - --logengine-dir=/data/logengine
+            - --logengine-retention-policy
+            - --logengine-retention-interval=1h
+{{- if .Values.monofs.logquery.enabled }}
+            - --logquery-sidecar=127.0.0.1:9101
+{{- end }}
+            - --git-cache=/data/git
+            - --kvs-data-dir=/data/kvs
+            - --kvs-api-addr=monofs-server:9000
+            - --fetcher=monofs-fetcher:9200
+            - --enable-prediction
+            - --kvs-raft-addr=0.0.0.0:7000
+            - --kvs-raft-advertise-addr=127.0.0.1:7000
+            - --kvs-bootstrap
+            - --db-sync=true
+            - --debug
+          env:
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            - name: MONOFS_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ENCRYPTION_KEY }
+            - name: MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: KVS_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+          ports:
+            - { name: api, containerPort: 9000 }
+            - { name: raft, containerPort: 7000 }
+          readinessProbe:
+            tcpSocket: { port: api }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: { port: api }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 3
+          startupProbe:
+            tcpSocket: { port: api }
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { cpu: "3", memory: 6Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+{{- if .Values.monofs.logquery.enabled }}
+        - name: logquery
+          image: {{ .Values.images.registry }}/monofs-logquery:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - --addr=:9101
+            - --logengine-dir=/data/logengine
+            - --duckdb-temp-dir=/tmp/duckdb
+            - --duckdb-memory-limit=512MB
+            - --duckdb-threads=1
+            - --duckdb-max-conns=2
+            - --duckdb-max-concurrent-queries=1
+            - --max-metric-series=200000
+            - --isolate-sql-queries=true
+            - --query-mode=auto
+            - --native-max-limit=500
+            - --native-max-range=6h
+            - --duckdb-queue-threshold=2
+          env:
+            - name: GOMEMLIMIT
+              value: 900MiB
+            - name: GOGC
+              value: "50"
+          ports:
+            - { name: duckdb, containerPort: 9101 }
+          readinessProbe:
+            tcpSocket: { port: duckdb }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket: { port: duckdb }
+            initialDelaySeconds: 60
+            periodSeconds: 20
+            failureThreshold: 3
+          startupProbe:
+            tcpSocket: { port: duckdb }
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { cpu: "1", memory: 3Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+{{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: monofs-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monofs-server
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: monofs-server }
+  ports:
+    - { name: api, port: 9000, targetPort: api }
+    - { name: raft, port: 7000, targetPort: raft }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monofs-router
+  namespace: {{ .Release.Namespace }}
+  labels: { app: monofs-router }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: monofs-router }
+  template:
+    metadata:
+      labels: { app: monofs-router }
+    spec:
+      containers:
+        - name: router
+          image: {{ .Values.images.registry }}/monofs-router:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - --port=9090
+            - --http-port=8080
+            - --router-name=router-a
+            - --search-addr=monofs-search.{{ .Release.Namespace }}.svc.cluster.local:9100
+            - --search-diagnostics-addr=monofs-search.{{ .Release.Namespace }}.svc.cluster.local:9101
+            - --cluster-id=strata-dev
+            - --nodes=node-a=monofs-server:9000
+            - --weights=node-a=100
+            - --external-addrs=node-a=monofs-server:9000
+            - --fetcher-addrs=monofs-fetcher:9200
+            # Keep pipeline configs, tasks, and worker heartbeats in the
+            # shared KVS store, matching the partition-based deployments.
+            - --guardian-version-backend=kvs
+            - --guardian-version-backend-fallback=local
+            - --guardian-allow-multi-writer
+            - --debug
+          env:
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            - name: MONOFS_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ENCRYPTION_KEY }
+            - name: MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: MONOFS_PQ_KEM_KEY_JSON
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: at-rest.kem.json, optional: true }
+            - name: MONOFS_PQ_WRAPPED_DEK_B64
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: at-rest.dek.wrapped.b64, optional: true }
+            - name: MONOFS_PQ_VERIFY_KEYS_JSON
+              valueFrom:
+                secretKeyRef: { name: strata-pq, key: verifier.json, optional: true }
+            - name: MONOFS_PQ_REQUIRE_COMMIT_SIG
+              value: "{{ .Values.monofs.pqRequireCommitSig }}"
+          ports:
+            - { name: grpc, containerPort: 9090 }
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            tcpSocket: { port: grpc }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: grpc }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 2Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monofs-router
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: monofs-router }
+  ports:
+    - { name: grpc, port: 9090, targetPort: grpc }
+    - { name: http, port: 8080, targetPort: http }

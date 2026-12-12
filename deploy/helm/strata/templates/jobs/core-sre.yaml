@@ -1,0 +1,45 @@
+{{- if .Values.coreSre.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: strata-core-sre
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: strata
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: push
+          image: {{ .Values.images.registry }}/strata-bootstrap:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: GUARDIAN_MONOFS_ROUTER
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: GUARDIAN_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: MONOFS_TOKEN
+            - name: GUARDIAN_MONOFS_ALLOW_PLAINTEXT
+              value: "true"
+            - name: STRATA_NAMESPACE
+              value: {{ .Release.Namespace }}
+            - name: STRATA_IMAGE_REGISTRY
+              value: {{ .Values.images.registry }}
+            - name: STRATA_IMAGE_TAG
+              value: {{ .Values.images.tag }}
+            - name: STRATA_SECRET_NAME
+              value: {{ include "strata.secretName" . }}
+{{- end }}

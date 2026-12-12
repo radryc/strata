@@ -1,0 +1,367 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: doctor-ingest
+  namespace: {{ .Release.Namespace }}
+  labels: { app: doctor-ingest }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: doctor-ingest }
+  template:
+    metadata:
+      labels: { app: doctor-ingest }
+    spec:
+      containers:
+        - name: ingest
+          image: {{ .Values.images.registry }}/doctor-ingest:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_MONOFS_LOGENGINE_ADDR
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: DOCTOR_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: DOCTOR_MONOFS_TLS_REQUIRE
+              value: "false"
+            - name: DOCTOR_INGEST_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_INGEST_AUTH_TOKEN }
+            - name: DOCTOR_PRIVACY_HMAC_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_PRIVACY_HMAC_KEY }
+            - name: DOCTOR_DEFAULT_TENANT
+              value: default
+          ports:
+            - { name: otlp-grpc, containerPort: 4317 }
+            - { name: otlp-http, containerPort: 4318 }
+          readinessProbe:
+            tcpSocket: { port: otlp-http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: otlp-http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 250m, memory: 256Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: doctor-ingest
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: doctor-ingest }
+  ports:
+    - { name: otlp-grpc, port: 4317, targetPort: otlp-grpc }
+    - { name: otlp-http, port: 4318, targetPort: otlp-http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: doctor-query
+  namespace: {{ .Release.Namespace }}
+  labels: { app: doctor-query }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: doctor-query }
+  template:
+    metadata:
+      labels: { app: doctor-query }
+    spec:
+      containers:
+        - name: query
+          image: {{ .Values.images.registry }}/doctor-query:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_MONOFS_LOGENGINE_ADDR
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: DOCTOR_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: DOCTOR_MONOFS_TLS_REQUIRE
+              value: "false"
+            - name: DOCTOR_QUERY_HTTP_ADDR
+              value: 0.0.0.0:18080
+            - name: DOCTOR_GUARDIAN_UI_URL
+              value: http://127.0.0.1:28090
+            - name: DOCTOR_GUARDIAN_API_URL
+              value: http://guardiand.{{ .Release.Namespace }}.svc.cluster.local:8090
+            - name: DOCTOR_SENTINEL_URL
+              value: http://doctor-sentinel.{{ .Release.Namespace }}.svc.cluster.local:18082
+            - name: DOCTOR_DEFAULT_TENANT
+              value: default
+            - name: PREFETCH_ENABLED
+              value: "{{ .Values.features.prefetchEnabled }}"
+            - name: PREFETCH_MODE
+              value: "{{ .Values.features.prefetchMode }}"
+            - name: PREFETCH_CACHE_L2_URL
+              value: "{{ ternary (printf "valkey://valkey.%s.svc.cluster.local:6379" .Release.Namespace) "" .Values.valkey.enabled }}"
+            - name: PREFETCH_CACHE_L2_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: VALKEY_PASSWORD }
+          ports:
+            - { name: http, containerPort: 18080 }
+          readinessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 200m, memory: 256Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: doctor-query
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: doctor-query }
+  ports:
+    - { name: http, port: 18080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: doctor-sentinel
+  namespace: {{ .Release.Namespace }}
+  labels: { app: doctor-sentinel }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: doctor-sentinel }
+  template:
+    metadata:
+      labels: { app: doctor-sentinel }
+    spec:
+      containers:
+        - name: sentinel
+          image: {{ .Values.images.registry }}/doctor-sentinel:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            - name: DOCTOR_SENTINEL_HTTP_ADDR
+              value: 0.0.0.0:18082
+            # Enable Sentinel rule/SLO evaluation against doctor-query.
+            - name: DOCTOR_SENTINEL_QUERY_URL
+              value: http://doctor-query.{{ .Release.Namespace }}.svc.cluster.local:18080
+            - name: DOCTOR_SENTINEL_SLO_AUTO_CREATE
+              value: "true"
+            - name: DOCTOR_SENTINEL_SLO_INTERVAL
+              value: 30s
+            - name: DOCTOR_DEFAULT_TENANT
+              value: default
+            # The kind dev stack does not mint sentinel service tokens or
+            # identity signatures; accept the doctor-query proxy as-is.
+            - name: DOCTOR_SENTINEL_AUTH_ALLOW_ALL
+              value: "true"
+            # FCB is the built-in default receiver. It is enabled when an
+            # fcm-bridge backend is configured; see scripts/bootstrap.sh.
+            - name: DOCTOR_SENTINEL_DEFAULT_RECEIVER
+              value: "{{ .Values.doctor.sentinel.defaultReceiver }}"
+            - name: DOCTOR_SENTINEL_DELIVERY_ENABLED
+              value: "{{ .Values.doctor.sentinel.deliveryEnabled }}"
+            - name: DOCTOR_SENTINEL_FCB_ENABLED
+              value: "{{ .Values.doctor.sentinel.fcb.enabled }}"
+            - name: DOCTOR_SENTINEL_FCB_BACKEND_URL
+              value: "{{ .Values.doctor.sentinel.fcb.backendUrl }}"
+            - name: DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC
+              value: "{{ .Values.doctor.sentinel.fcb.defaultTopic }}"
+            - name: DOCTOR_SENTINEL_FCB_TIMEOUT
+              value: "{{ .Values.doctor.sentinel.fcb.timeout }}"
+            - name: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET }
+          ports:
+            - { name: http, containerPort: 18082 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: doctor-sentinel
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: doctor-sentinel }
+  ports:
+    - { name: http, port: 18082, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: doctor-oncall
+  namespace: {{ .Release.Namespace }}
+  labels: { app: doctor-oncall }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: doctor-oncall }
+  template:
+    metadata:
+      labels: { app: doctor-oncall }
+    spec:
+      containers:
+        - name: oncall
+          image: {{ .Values.images.registry }}/doctor-oncall:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_MONOFS_TLS_REQUIRE
+              value: "false"
+            # Phase 0 is read-only. The resolver is anonymous internal
+            # read-only until a service token is provisioned.
+            - name: DOCTOR_ONCALL_ENABLED
+              value: "true"
+            - name: DOCTOR_ONCALL_PROVIDER
+              value: schedule
+            - name: DOCTOR_ONCALL_HTTP_ADDR
+              value: 0.0.0.0:18083
+            - name: DOCTOR_ONCALL_STORE_ROOT
+              value: /doctor/v1/oncall
+            - name: DOCTOR_ONCALL_DEFAULT_TENANT
+              value: default
+            - name: DOCTOR_MONOFS_LOGENGINE_ADDR
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: DOCTOR_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: DOCTOR_MONOFS_CLIENT_ID
+              value: doctor-oncall
+          ports:
+            - { name: http, containerPort: 18083 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: doctor-oncall
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: doctor-oncall }
+  ports:
+    - { name: http, port: 18083, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: doctor-status
+  namespace: {{ .Release.Namespace }}
+  labels: { app: doctor-status }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: doctor-status }
+  template:
+    metadata:
+      labels: { app: doctor-status }
+    spec:
+      containers:
+        - name: status
+          image: {{ .Values.images.registry }}/doctor-status:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_MONOFS_TLS_REQUIRE
+              value: "false"
+            - name: DOCTOR_STATUS_ENABLED
+              value: "true"
+            # Internal-only first release; public pages stay disabled.
+            - name: DOCTOR_STATUS_PUBLIC
+              value: "false"
+            - name: DOCTOR_STATUS_HTTP_ADDR
+              value: 0.0.0.0:18084
+            - name: DOCTOR_STATUS_STORE_ROOT
+              value: /doctor/v1/status
+            - name: DOCTOR_STATUS_DEFAULT_TENANT
+              value: default
+            - name: DOCTOR_MONOFS_LOGENGINE_ADDR
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: DOCTOR_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: DOCTOR_MONOFS_CLIENT_ID
+              value: doctor-status
+          ports:
+            - { name: http, containerPort: 18084 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: doctor-status
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: doctor-status }
+  ports:
+    - { name: http, port: 18084, targetPort: http }

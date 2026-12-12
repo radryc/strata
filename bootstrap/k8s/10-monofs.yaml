@@ -170,6 +170,11 @@ spec:
             - --weights=node-a=100
             - --external-addrs=node-a=monofs-server:9000
             - --fetcher-addrs=monofs-fetcher:9200
+            # Keep pipeline configs, tasks, and worker heartbeats in the
+            # shared KVS store, matching the partition-based deployments.
+            - --guardian-version-backend=kvs
+            - --guardian-version-backend-fallback=local
+            - --guardian-allow-multi-writer
             - --debug
           env:
             - name: OTEL_SDK_DISABLED

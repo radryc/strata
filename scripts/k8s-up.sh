@@ -56,13 +56,19 @@ if $BUILD; then
     -t "$STRATA_IMAGE_PREFIX/doctor-ingest:$STRATA_IMAGE_TAG" "$ROOT/../doctor"
   DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-context "prefetcher=$ROOT/../prefetcher" --build-arg DOCTOR_SERVICE=doctor-query \
     -t "$STRATA_IMAGE_PREFIX/doctor-query:$STRATA_IMAGE_TAG" "$ROOT/../doctor"
+  DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-context "prefetcher=$ROOT/../prefetcher" --build-arg DOCTOR_SERVICE=doctor-sentinel \
+    -t "$STRATA_IMAGE_PREFIX/doctor-sentinel:$STRATA_IMAGE_TAG" "$ROOT/../doctor"
+  DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-context "prefetcher=$ROOT/../prefetcher" --build-arg DOCTOR_SERVICE=doctor-oncall \
+    -t "$STRATA_IMAGE_PREFIX/doctor-oncall:$STRATA_IMAGE_TAG" "$ROOT/../doctor"
+  DOCKER_BUILDKIT=1 docker build --build-context "monofs=$ROOT/../monofs" --build-context "prefetcher=$ROOT/../prefetcher" --build-arg DOCTOR_SERVICE=doctor-status \
+    -t "$STRATA_IMAGE_PREFIX/doctor-status:$STRATA_IMAGE_TAG" "$ROOT/../doctor"
   docker build -t "$STRATA_APP_IMAGE" "$ROOT/examples/onboarding-app/app"
 fi
 
 if $PUSH; then
   require docker "install Docker"
   log "pushing images to $STRATA_IMAGE_PREFIX"
-  for image in monofs-router monofs-server monofs-fetcher monofs-logquery guardiand guardian-pusher-k8s doctor-ingest doctor-query; do
+  for image in monofs-router monofs-server monofs-fetcher monofs-logquery guardiand guardian-pusher-k8s doctor-ingest doctor-query doctor-sentinel doctor-oncall doctor-status; do
     docker push "$STRATA_IMAGE_PREFIX/$image:$STRATA_IMAGE_TAG"
   done
   docker push "$STRATA_APP_IMAGE"
@@ -96,6 +102,9 @@ log "applying Doctor"
 apply_manifests "$ROOT/bootstrap/k8s/30-doctor.yaml"
 wait_rollout doctor-ingest 300s
 wait_rollout doctor-query 300s
+wait_rollout doctor-sentinel 300s
+wait_rollout doctor-oncall 300s
+wait_rollout doctor-status 300s
 
 GUARDIANCTL="$(build_guardianctl)"
 if ! $NO_PORT_FORWARD; then

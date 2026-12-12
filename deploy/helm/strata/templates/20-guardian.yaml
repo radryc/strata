@@ -1,0 +1,207 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: guardian-pusher-k8s
+  namespace: {{ .Release.Namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: strata-guardian-pusher
+rules:
+  - apiGroups: [""]
+    resources:
+      - namespaces
+      - services
+      - configmaps
+      - secrets
+      - serviceaccounts
+      - persistentvolumeclaims
+      - pods
+      - pods/log
+      - events
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways", "gatewayclasses", "httproutes", "grpcroutes", "referencegrants"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses", "networkpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    resources: ["roles", "rolebindings", "clusterroles", "clusterrolebindings"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: strata-guardian-pusher
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: strata-guardian-pusher
+subjects:
+  - kind: ServiceAccount
+    name: guardian-pusher-k8s
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guardiand
+  namespace: {{ .Release.Namespace }}
+  labels: { app: guardiand }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: guardiand }
+  template:
+    metadata:
+      labels: { app: guardiand }
+    spec:
+      containers:
+        - name: guardiand
+          image: {{ .Values.images.registry }}/guardiand:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            - name: GUARDIAN_MONOFS_ROUTER
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: GUARDIAN_MONOFS_CLIENT_API_ENDPOINT
+              value: 127.0.0.1:19090
+            - name: GUARDIAN_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: GUARDIAN_MONOFS_ALLOW_PLAINTEXT
+              value: "true"
+            - name: GUARDIAN_MONOFS_PRINCIPAL
+              value: guardiand
+            - name: GUARDIAN_PRINCIPAL_ID
+              value: guardiand
+            - name: GUARDIAN_UI_LISTEN
+              value: 0.0.0.0:8090
+            - name: GUARDIAN_UI_BASE_URL
+              value: http://127.0.0.1:18090
+            - name: GUARDIAN_PUSHERS
+              value: k8s-main:/.queues/k8s-main
+            # lb-edge registry for the Traffic inventory. The token matches the
+            # edge's LB_INTERNAL_TOKEN in the local stack.
+            - name: LB_EDGE_URL
+              value: http://monofs-external.lb-edge.svc.cluster.local:18081
+            - name: LB_EDGE_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: GUARDIAN_REPO_IMPORT_ENABLED
+              value: "true"
+            - name: GUARDIAN_REPO_IMPORT_INTERVAL
+              value: 30s
+            - name: GUARDIAN_REPO_IMPORT_SHARDS
+              value: "1"
+            - name: GUARDIAN_REPO_IMPORT_LEASE
+              value: "false"
+            - name: GUARDIAN_ROLLOUT_ENABLED
+              value: "false"
+            - name: GUARDIAN_ROLLOUT_INTERVAL
+              value: "15s"
+            - name: GUARDIAN_ROLLOUT_LEASE
+              value: "true"
+            - name: GUARDIAN_ROLLOUT_LEASE_NAME
+              value: "guardian-rollout"
+            - name: GUARDIAN_ROLLOUT_DOCTOR_QUERY_URL
+              value: "http://k8s-svc-compute-k8s-main-doctor-doctor-query-query.doctor.svc.cluster.local:18080"
+            - name: GUARDIAN_ROLLOUT_API_TOKEN
+              value: ""
+            - name: GUARDIAN_RECONCILE_INTERVAL
+              value: 1m
+            - name: GUARDIAN_COMPLIANCE_DISABLED
+              value: "true"
+            - name: GUARDIAN_ALLOW_UNPOLICED_MUTATIONS
+              value: "true"
+            - name: GUARDIAN_ALLOW_UNKEYED_ARCHIVE
+              value: "true"
+          ports:
+            - { name: http, containerPort: 8090 }
+          readinessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /health, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 200m, memory: 256Mi }
+            limits: { cpu: "2", memory: 1Gi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: guardiand
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: guardiand }
+  ports:
+    - { name: http, port: 8090, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guardian-pusher-k8s
+  namespace: {{ .Release.Namespace }}
+  labels: { app: guardian-pusher-k8s }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: guardian-pusher-k8s }
+  template:
+    metadata:
+      labels: { app: guardian-pusher-k8s }
+    spec:
+      serviceAccountName: guardian-pusher-k8s
+      containers:
+        - name: pusher
+          image: {{ .Values.images.registry }}/guardian-pusher-k8s:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            - name: GUARDIAN_PUSHER_NAME
+              value: k8s-main
+            - name: GUARDIAN_CLUSTER
+              value: k8s-main
+            - name: GUARDIAN_MONOFS_ROUTER
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: GUARDIAN_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: GUARDIAN_MONOFS_ALLOW_PLAINTEXT
+              value: "true"
+            - name: GUARDIAN_MONOFS_USE_EXTERNAL_ADDRESSES
+              value: "false"
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }

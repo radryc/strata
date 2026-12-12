@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: k8s-top
+  namespace: strata
+  labels:
+    app: k8s-top
+    app.kubernetes.io/part-of: core-sre
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: k8s-top
+  template:
+    metadata:
+      labels:
+        app: k8s-top
+        app.kubernetes.io/part-of: core-sre
+    spec:
+      serviceAccountName: core-sre
+      containers:
+        - name: k8s-top
+          image: __IMAGE_REGISTRY__/k8s-top:__IMAGE_TAG__
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: K8S_TOP_CLUSTER_NAME
+              value: strata
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            - name: K8S_TOP_OTEL_ENDPOINT
+              value: doctor-ingest.strata.svc.cluster.local:4317
+            - name: K8S_TOP_OTEL_INSECURE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: doctor-ingest.strata.svc.cluster.local:4317
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_EXPORTER_OTLP_HEADERS
+              valueFrom:
+                secretKeyRef:
+                  name: __SECRET_NAME__
+                  key: DOCTOR_OTLP_HEADERS
+            - name: K8S_TOP_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: K8S_TOP_POLL_INTERVAL
+              value: 15s
+            - name: K8S_TOP_OTEL_SERVICE_NAME
+              value: core-sre.k8s-top
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
