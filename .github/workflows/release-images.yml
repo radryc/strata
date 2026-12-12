@@ -33,7 +33,9 @@ jobs:
         include:
           - { name: monofs-server,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: server,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
           - { name: monofs-router,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: router,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
-          - { name: monofs-fetcher,     repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: fetcher, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          # The Alpine/otelc arm64 build repeatedly hangs under QEMU. Publish
+          # amd64 here and rebuild arm64 on a native arm runner.
+          - { name: monofs-fetcher,     repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: fetcher, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f", platforms: "linux/amd64" }
           - { name: monofs-search,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile.search, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
           - { name: monofs-logquery,    repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile.logquery, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
           - { name: monofs-client,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: client,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
@@ -99,8 +101,10 @@ jobs:
           target: ${{ matrix.target }}
           build-args: ${{ matrix.build-args }}
           build-contexts: ${{ matrix.contexts }}
-          platforms: linux/amd64,linux/arm64
+          platforms: ${{ matrix.platforms || 'linux/amd64,linux/arm64' }}
           push: true
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
           tags: |
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/${{ matrix.name }}:${{ env.TAG }}
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/${{ matrix.name }}:latest
