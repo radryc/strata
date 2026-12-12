@@ -1,0 +1,111 @@
+{{- if .Values.kestrel.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kestrel-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.kestrel.storageClassName }}
+  storageClassName: {{ .Values.kestrel.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.kestrel.storageSize }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kestrel
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: kestrel
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: kestrel
+  template:
+    metadata:
+      labels:
+        app: kestrel
+        app.kubernetes.io/name: strata
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: kestrel
+          image: {{ .Values.images.registry }}/kestrel:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: KESTREL_LISTEN
+              value: ":8080"
+            - name: KESTREL_DB
+              value: /data/kestrel.db
+            - name: KESTREL_LEDGER_DIR
+              value: /data/ledger
+            - name: KESTREL_LEDGER_REQUIRED
+              value: "false"
+            - name: KESTREL_AUTH_MODE
+              value: {{ .Values.kestrel.authMode | quote }}
+            - name: KESTREL_OIDC_ISSUER
+              value: {{ .Values.kestrel.oidc.issuer | quote }}
+            - name: KESTREL_OIDC_CLIENT_ID
+              value: {{ .Values.kestrel.oidc.clientId | quote }}
+            - name: KESTREL_OIDC_CLIENT_SECRET
+              value: {{ .Values.kestrel.oidc.clientSecret | quote }}
+            - name: KESTREL_OIDC_REDIRECT_URL
+              value: {{ printf "http://%s/auth/callback" .Values.kestrel.host | quote }}
+            - name: KESTREL_OIDC_AUTH_URL
+              value: {{ .Values.kestrel.oidc.authUrl | quote }}
+            - name: KESTREL_OIDC_TOKEN_URL
+              value: {{ .Values.kestrel.oidc.tokenUrl | quote }}
+            - name: KESTREL_OIDC_SCOPES
+              value: "openid email profile"
+            - name: KESTREL_SESSION_TTL
+              value: 12h
+            - name: KESTREL_COOKIE_SECURE
+              value: "false"
+            - name: KESTREL_PUBLIC_URL
+              value: {{ printf "http://%s" .Values.kestrel.host | quote }}
+            - name: KESTREL_LOG_LEVEL
+              value: info
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: kestrel-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kestrel
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: kestrel
+spec:
+  selector:
+    app: kestrel
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+{{- end }}

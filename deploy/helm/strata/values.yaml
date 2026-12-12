@@ -99,6 +99,34 @@ ingress:
       host: prometheus.strata.local
       service: prometheus
       port: 9090
+    - name: kestrel
+      host: kestrel.strata.local
+      service: kestrel
+      port: 8080
+
+authentik:
+  enabled: true
+  host: authentik.strata.local
+  # Development defaults. Override or use a secret manager in production.
+  secretKey: dev-authentik-secret-key-change-me-0123456789abcdef
+  postgresPassword: authentik
+  bootstrapPassword: password
+  bootstrapEmail: admin@example.com
+  bootstrapToken: dev-authentik-bootstrap-token
+  oidcClientSecret: monofs-oidc-secret
+
+kestrel:
+  enabled: true
+  host: kestrel.strata.local
+  storageClassName: ""
+  storageSize: 5Gi
+  authMode: oidc
+  oidc:
+    issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
+    clientId: monofs
+    clientSecret: monofs-oidc-secret
+    authUrl: http://authentik.strata.local/application/o/authorize/
+    tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
 
 coreSre:
   # Pushes the Core SRE observability partition (OTEL collector, k8s-top,
