@@ -56,6 +56,9 @@ jobs:
         with:
           repository: radryc/${{ matrix.repo }}
           path: ${{ matrix.path }}
+      - if: matrix.repo != 'monofs'
+        uses: actions/checkout@v4
+        with: { repository: radryc/monofs, path: monofs }
       - uses: actions/checkout@v4
         with: { repository: radryc/sse, path: sse }
       - uses: actions/checkout@v4
