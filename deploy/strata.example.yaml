@@ -1,0 +1,60 @@
+# Example Strata Helm values.
+# Copy to strata.yaml and edit. Every field is documented in
+# deploy/helm/strata/values.yaml.
+#
+#   helm install strata oci://ghcr.io/radryc/charts/strata \
+#     -n strata --create-namespace -f strata.yaml
+
+images:
+  registry: ghcr.io/radryc/strata
+  tag: v0.1.0
+  pullPolicy: IfNotPresent
+
+monofs:
+  # Leave storageClassName empty to use the cluster's default StorageClass.
+  storageClassName: ""
+  storageSize: 5Gi
+  searchStorageSize: 10Gi
+  logquery:
+    enabled: true
+
+features:
+  search: true
+  prefetchEnabled: "true"
+  prefetchMode: active
+  prefetchLlmMode: local
+
+valkey:
+  enabled: true
+
+ingress:
+  enabled: true
+  # nginx on kind, traefik on k3s/k3d. Empty = cluster default.
+  className: nginx
+  hosts:
+    - name: guardian
+      host: guardian.strata.local
+      service: guardiand
+      port: 8090
+    - name: monofs
+      host: monofs.strata.local
+      service: monofs-router
+      port: 8080
+    - name: doctor
+      host: doctor.strata.local
+      service: doctor-query
+      port: 18080
+  tls:
+    enabled: false
+    secretName: ""
+
+agent:
+  llm:
+    baseUrl: http://host.docker.internal:11434
+    model: llama3.1
+
+secrets:
+  # Use existingSecret in production. The chart otherwise creates
+  # strata-secrets and preserves its values on upgrade.
+  existingSecret: ""
+  create: true

@@ -1,0 +1,18 @@
+apiVersion: v2
+name: strata
+description: Strata Core SRE control plane (MonoFS, Guardian, Doctor, lb-edge, Agent)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+icon: https://stratasre.com/favicon.png
+keywords:
+  - strata
+  - monofs
+  - guardian
+  - doctor
+  - sre
+home: https://stratasre.com
+sources:
+  - https://github.com/radryc/strata
+maintainers:
+  - name: radryc

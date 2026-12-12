@@ -77,6 +77,31 @@ flowchart TB
 
 ## Bootstrap
 
+### Portable install (Helm, recommended)
+
+CI publishes multi-arch (`linux/amd64` + `linux/arm64`) images to GHCR. The
+chart installs the Core SRE control plane (MonoFS, Guardian, Doctor, lb-edge,
+Agent, Valkey) on kind, k3d, k3s, or any managed cluster:
+
+```bash
+helm install strata oci://ghcr.io/radryc/charts/strata \
+  --version 0.1.0 -n strata --create-namespace
+```
+
+From a checkout:
+
+```bash
+helm install strata ./deploy/helm/strata -n strata --create-namespace
+```
+
+See [docs/install.md](docs/install.md) for kind/k3d setup, values, ingress,
+storage classes, and private-registry pulls.
+
+### Legacy local-only bootstrap
+
+The commands below build every image from source and are intended for
+contributors working on the platform, not for installing Strata.
+
 Prerequisites: Docker with BuildKit, `kind`, `kubectl`, `curl`, Go 1.26+, and
 OpenSSL. Node 22 is only needed if you rebuild the Guardian UI. The Agent uses
 a local Ollama model by default (`gemma4:e4b`, or the first model you override

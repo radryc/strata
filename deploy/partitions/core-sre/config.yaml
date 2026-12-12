@@ -1,0 +1,24 @@
+apiVersion: guardian/v1alpha1
+kind: Partition
+metadata:
+  name: core-sre
+  labels:
+    role: observability
+    scope: core
+spec:
+  # The chart owns the control plane. This partition adds the Guardian-managed
+  # Core SRE observability plane on top of it.
+  defaults:
+    observability:
+      enabled: false
+    probes:
+      enabled: false
+  deletionPolicy: orphan
+  reconciliation:
+    mode: auto
+    interval: 1m
+  labels:
+    stack: k8s
+    component: core-sre
+    topology: kubernetes
+    managedBy: guardian

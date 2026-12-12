@@ -1,0 +1,34 @@
+apiVersion: guardian/v1alpha1
+kind: Intent
+metadata:
+  name: core-sre
+spec:
+  intentType: standard
+  targetPusher: k8s-main
+  target:
+    cluster: k8s-main
+    # The Helm chart is installed here. The push script rewrites this when the
+    # release uses another namespace.
+    namespace: strata
+  locked: false
+  assets:
+    - type: K8sResource
+      name: k8s-top
+      payload:
+        k8s: /partitions/core-sre/payloads/k8s-top.yaml
+      properties:
+        namespace: strata
+
+    - type: K8sResource
+      name: prometheus
+      payload:
+        k8s: /partitions/core-sre/payloads/prometheus.yaml
+      properties:
+        namespace: strata
+
+    - type: K8sResource
+      name: grafana
+      payload:
+        k8s: /partitions/core-sre/payloads/grafana.yaml
+      properties:
+        namespace: strata

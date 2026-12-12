@@ -1,0 +1,24 @@
+Strata Core SRE control plane installed in namespace {{ .Release.Namespace }}.
+
+Images:
+  {{ .Values.images.registry }}:{{ .Values.images.tag }}
+
+Port-forward the UIs:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/guardiand 18090:8090
+  kubectl -n {{ .Release.Namespace }} port-forward svc/monofs-router 18081:8080
+  kubectl -n {{ .Release.Namespace }} port-forward svc/doctor-query 18080:18080
+
+Ingress:
+{{- if .Values.ingress.enabled }}
+{{- range .Values.ingress.hosts }}
+  http://{{ .host }} -> {{ .service }}:{{ .port }}
+{{- end }}
+{{- else }}
+  disabled (values.ingress.enabled=false)
+{{- end }}
+
+Check status:
+  kubectl -n {{ .Release.Namespace }} get pods
+
+The Core SRE partition (k8s-top, Prometheus, Grafana) is pushed through
+Guardian by the post-install Job when `coreSre.enabled=true`.

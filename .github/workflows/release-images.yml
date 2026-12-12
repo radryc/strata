@@ -1,0 +1,180 @@
+name: Release images
+
+# Publishes the multi-arch (linux/amd64 + linux/arm64) images used by the
+# Strata Helm chart. DuckDB/logquery is included: DuckDB supports linux_arm64
+# and duckdb-go ships arm64 bindings, so no component is amd64-only.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Image tag to publish
+        required: true
+        default: latest
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  REGISTRY: ghcr.io
+
+jobs:
+  images:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: monofs-server,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: server,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: monofs-router,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: router,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: monofs-fetcher,     repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: fetcher, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: monofs-search,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile.search, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: monofs-logquery,    repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile.logquery, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: monofs-client,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: client,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: monofs-registry,    repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: registry, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: monofs-pipeline-worker, repo: monofs, path: monofs, context: monofs, file: Dockerfile.pipeline-worker, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: guardiand,          repo: guardian, path: guardian, context: guardian, file: Dockerfile,       contexts: "monofs=monofs\nkvs=kvs" }
+          - { name: guardian-pusher-k8s, repo: guardian, path: guardian, context: guardian, file: Dockerfile.pusher-k8s, contexts: "monofs=monofs\nkvs=kvs" }
+          - { name: doctor-ingest,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-ingest",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
+          - { name: doctor-query,       repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-query",    contexts: "monofs=monofs\nprefetcher=prefetcher" }
+          - { name: doctor-sentinel,    repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-sentinel", contexts: "monofs=monofs\nprefetcher=prefetcher" }
+          - { name: doctor-oncall,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-oncall",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
+          - { name: doctor-status,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-status",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
+          - { name: lb-edge,            repo: lb,       path: lb,       context: lb,       file: Dockerfile,       contexts: "kvs=kvs\nmonofs=monofs" }
+          - { name: lagent-frontend,    repo: agent,    path: agent,    context: agent/frontend, file: Dockerfile }
+          - { name: kestrel,            repo: kestrel,  path: kestrel,  context: kestrel,  file: Dockerfile }
+          - { name: k8s-top,            repo: k8s-top,  path: k8s-top,  context: k8s-top,  file: Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: radryc/${{ matrix.repo }}
+          path: ${{ matrix.path }}
+      - uses: actions/checkout@v4
+        with: { repository: radryc/sse, path: sse }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/kvs, path: kvs }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/prefetcher, path: prefetcher }
+      - name: Ensure multi-arch build args
+        run: |
+          grep -rl 'GOARCH=amd64' . --include='Dockerfile*' 2>/dev/null | while read -r f; do
+            if ! grep -q 'ARG TARGETARCH' "$f"; then
+              awk 'BEGIN{done=0} /^RUN .*GOARCH=/{if(!done){print "ARG TARGETARCH=amd64"; done=1}} {print}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+            fi
+            sed -i 's/GOARCH=amd64/GOARCH=${TARGETARCH}/g' "$f"
+          done
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push ${{ matrix.name }}
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/${{ matrix.file }}
+          target: ${{ matrix.target }}
+          build-args: ${{ matrix.build-args }}
+          build-contexts: ${{ matrix.contexts }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/${{ matrix.name }}:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/${{ matrix.name }}:latest
+
+  agent:
+    name: lagent-backend
+    runs-on: ubuntu-latest
+    needs: images
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: radryc/agent, path: agent }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/prefetcher, path: prefetcher }
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push lagent-backend
+        uses: docker/build-push-action@v6
+        with:
+          context: agent/backend
+          file: agent/backend/Dockerfile
+          build-contexts: prefetcher=prefetcher
+          build-args: |
+            MONOFS_CLIENT_IMAGE=${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/monofs-client:${{ env.TAG }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/lagent-backend:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/lagent-backend:latest
+
+  bootstrap:
+    name: strata-bootstrap
+    runs-on: ubuntu-latest
+    needs: images
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: radryc/guardian, path: guardian }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/monofs, path: monofs }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/kvs, path: kvs }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/cfg, path: cfg }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/sqlagregator, path: sqlagregator }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/sse, path: sse }
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push strata-bootstrap
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/bootstrap/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/strata-bootstrap:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/strata-bootstrap:latest
+
+  chart:
+    name: helm chart
+    runs-on: ubuntu-latest
+    needs: images    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: Package chart
+        run: |
+          mkdir -p dist
+          VERSION="${TAG#v}"
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            VERSION="0.1.0"
+          fi
+          helm package deploy/helm/strata --version "$VERSION" --app-version "$TAG" -d dist
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login "${REGISTRY}" -u "${{ github.actor }}" --password-stdin
+      - name: Push chart
+        run: helm push dist/strata-*.tgz "oci://${REGISTRY}/${{ github.repository_owner }}/charts"
