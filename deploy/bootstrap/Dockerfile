@@ -4,7 +4,7 @@
 # Build context is the workspace root (the public strata checkout plus the
 # sibling source repos), e.g.:
 #   docker build -f strata/deploy/bootstrap/Dockerfile -t ghcr.io/radryc/strata/strata-bootstrap:dev .
-FROM golang:1.26.11 AS build
+FROM golang:1.26.12 AS build
 
 ARG TARGETARCH=amd64
 RUN apt-get update && apt-get install -y --no-install-recommends \
