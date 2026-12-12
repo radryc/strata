@@ -5,3 +5,6 @@ state/
 
 # Local bootstrap state (secrets, port-forward PIDs, rendered partitions)
 .strata/
+
+# Built CLI
+bin/

@@ -1,9 +1,12 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help up down k8s k8s-down aws onboard authentik helm-lint helm-template helm-install helm-uninstall
+.PHONY: help up down k8s k8s-down aws onboard authentik helm-lint helm-template helm-install helm-uninstall strata strata-up strata-status strata-down
 
 help:
 	@printf 'Strata public bootstrap\n\n'
+	@printf '  make strata      build the strata CLI (bin/strata)\n'
+	@printf '  make strata-up   strata up (kind + ingress + chart)\n'
+	@printf '  make strata-status / strata-down\n'
 	@printf '  make up        local kind developer stack (legacy)\n'
 	@printf '  make down      tear down the local kind stack\n'
 	@printf '  make k8s       deploy to the current kubeconfig (build/push with flags)\n'
@@ -50,3 +53,15 @@ helm-install:
 
 helm-uninstall:
 	helm uninstall strata -n strata
+
+strata:
+	go build -o bin/strata ./cmd/strata
+
+strata-up: strata
+	./bin/strata up $(ARGS)
+
+strata-status: strata
+	./bin/strata status $(ARGS)
+
+strata-down: strata
+	./bin/strata down $(ARGS)
