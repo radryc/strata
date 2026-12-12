@@ -53,6 +53,28 @@ agent:
     baseUrl: http://host.docker.internal:11434
     model: llama3.1
 
+authentik:
+  enabled: true
+  host: authentik.strata.local
+  # Override these before exposing the chart.
+  secretKey: dev-authentik-secret-key-change-me-0123456789abcdef
+  postgresPassword: authentik
+  bootstrapPassword: password
+  bootstrapEmail: admin@example.com
+  bootstrapToken: dev-authentik-bootstrap-token
+  oidcClientSecret: monofs-oidc-secret
+
+kestrel:
+  enabled: true
+  host: kestrel.strata.local
+  authMode: oidc
+  oidc:
+    issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
+    clientId: monofs
+    clientSecret: monofs-oidc-secret
+    authUrl: http://authentik.strata.local/application/o/authorize/
+    tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
+
 secrets:
   # Use existingSecret in production. The chart otherwise creates
   # strata-secrets and preserves its values on upgrade.

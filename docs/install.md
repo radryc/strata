@@ -119,6 +119,40 @@ missing dynamic loader (`exec /otelcol-contrib: no such file or directory`).
 `k8s-top` exports directly to Doctor's OTLP endpoint until a working image is
 pinned.
 
+## Authentik + Kestrel
+
+With `authentik.enabled=true` (default) the chart deploys Authentik
+(server/worker, Postgres, Redis) in the `authentik` namespace. The included
+blueprint provisions the `monofs` OAuth2 provider and the redirect URIs for
+the chart hosts.
+
+With `kestrel.enabled=true` (default) the chart deploys Kestrel with a 5 Gi
+PVC and OIDC login through Authentik.
+
+```bash
+echo "127.0.0.1 authentik.strata.local kestrel.strata.local" | sudo tee -a /etc/hosts
+# Authentik UI: http://authentik.strata.local  (akadmin / password by default)
+# Kestrel:      http://kestrel.strata.local
+```
+
+Override the development credentials before exposing the chart:
+
+```yaml
+authentik:
+  secretKey: <random>
+  postgresPassword: <random>
+  bootstrapPassword: <random>
+  bootstrapEmail: you@example.com
+  oidcClientSecret: <random>
+kestrel:
+  oidc:
+    clientSecret: <same as authentik.oidcClientSecret>
+```
+
+For a quick Kestrel smoke test without Authentik, set
+`authentik.enabled=false` and `kestrel.authMode=dev` (trusts
+`X-Kestrel-Principal`; never expose it publicly).
+
 ## Configuration
 
 See `deploy/helm/strata/values.yaml`. The important knobs:
@@ -133,6 +167,8 @@ See `deploy/helm/strata/values.yaml`. The important knobs:
 | `lb.*` | lb-edge drain store, KVS address, OIDC |
 | `agent.llm.baseUrl`, `agent.llm.model` | OpenAI-compatible LLM endpoint |
 | `coreSre.enabled` | Push the Core SRE partition (k8s-top, Prometheus, Grafana) |
+| `authentik.enabled`, `authentik.*` | Authentik + OIDC provider |
+| `kestrel.enabled`, `kestrel.authMode`, `kestrel.oidc.*` | Kestrel app + login |
 | `ingress.*` | IngressClass, hosts, TLS |
 | `secrets.existingSecret`, `secrets.create` | Use your own Secret, or let the chart create `strata-secrets` |
 
@@ -166,6 +202,4 @@ a clean slate.
 
 ## Not included yet
 
-- Authentik + OIDC (Phase 2)
-- Kestrel (Phase 2)
 - Division tenants and Lollipop — onboarded through Guardian after install

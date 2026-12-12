@@ -13,8 +13,12 @@ Ingress:
 {{- range .Values.ingress.hosts }}
   http://{{ .host }} -> {{ .service }}:{{ .port }}
 {{- end }}
-{{- else }}
-  disabled (values.ingress.enabled=false)
+{{- end }}
+{{- if .Values.authentik.enabled }}
+  http://{{ .Values.authentik.host }} -> Authentik (akadmin / password by default)
+{{- end }}
+{{- if .Values.kestrel.enabled }}
+  http://{{ .Values.kestrel.host }} -> Kestrel (OIDC via Authentik)
 {{- end }}
 
 Check status:
