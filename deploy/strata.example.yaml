@@ -75,6 +75,22 @@ kestrel:
     authUrl: http://authentik.strata.local/application/o/authorize/
     tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
 
+coreSre:
+  enabled: true
+
+auth:
+  oidc:
+    enabled: true
+    issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
+    audience: monofs
+    clientId: monofs
+    clientSecret: monofs-oidc-secret
+    monofsRedirectURL: http://monofs.strata.local/auth/callback
+    doctorRedirectURL: http://doctor.strata.local/auth/callback
+    authUrl: http://authentik.strata.local/application/o/authorize/
+    tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
+    endSessionUrl: http://authentik.strata.local/application/o/monofs/end-session/
+
 secrets:
   # Use existingSecret in production. The chart otherwise creates
   # strata-secrets and preserves its values on upgrade.

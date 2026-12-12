@@ -172,6 +172,46 @@ For a quick Kestrel smoke test without Authentik, set
 `authentik.enabled=false` and `kestrel.authMode=dev` (trusts
 `X-Kestrel-Principal`; never expose it publicly).
 
+## Access
+
+Add the hosts once:
+
+```bash
+echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
+  grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local" \
+  | sudo tee -a /etc/hosts
+```
+
+| URL | Login |
+|---|---|
+| <http://authentik.strata.local> | `akadmin` / `password` (chart defaults) |
+| <http://monofs.strata.local> | Authentik SSO |
+| <http://doctor.strata.local> | Authentik SSO |
+| <http://kestrel.strata.local> | Authentik SSO |
+| <http://grafana.strata.local> | `admin` / `GRAFANA_ADMIN_PASSWORD` |
+| <http://guardian.strata.local> | read-only UI |
+| <http://prometheus.strata.local> | none |
+
+Log in at Authentik first, then open MonoFS/Doctor/Kestrel; the redirects use
+the `monofs` OAuth2 client. Grafana's password:
+
+```bash
+kubectl -n strata get secret strata-secrets \
+  -o jsonpath='{.data.GRAFANA_ADMIN_PASSWORD}' | base64 -d
+```
+
+Services without an Ingress:
+
+```bash
+kubectl -n strata port-forward svc/lagent-frontend 3000:3000    # Agent UI
+kubectl -n strata port-forward svc/lb-edge 18081:18081          # LB Edge dashboard/registry
+kubectl -n strata port-forward svc/monofs-router 8080:8080      # MonoFS UI on localhost:8080
+kubectl -n strata port-forward svc/doctor-query 18080:18080     # Doctor on localhost:18080
+```
+
+`localhost:8080` only works after the MonoFS port-forward; the chart publishes
+the ingress on host port 80, not 8080.
+
 ## Configuration
 
 See `deploy/helm/strata/values.yaml`. The important knobs:
