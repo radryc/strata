@@ -75,95 +75,104 @@ flowchart TB
 | [aws](https://github.com/radryc/aws) | TypeScript | CDK project that deploys MonoFS and Guardian to ECS Fargate |
 | [k8s-top](https://github.com/radryc/k8s-top) | Go | Kubernetes metrics exporter for pods and containers, annotated with Guardian partition/intent/asset labels |
 
-## Bootstrap
+## Install
 
-### Portable install (Helm, recommended)
-
-CI publishes multi-arch (`linux/amd64` + `linux/arm64`) images to GHCR. The
-chart installs the Core SRE control plane (MonoFS, Guardian, Doctor, lb-edge,
-Agent, Valkey) on kind, k3d, k3s, or any managed cluster:
-
-```bash
-helm install strata oci://ghcr.io/radryc/charts/strata \
-  --version 0.1.0 -n strata --create-namespace
-```
-
-From a checkout:
-
-```bash
-helm install strata ./deploy/helm/strata -n strata --create-namespace
-```
-
-See [docs/install.md](docs/install.md) for kind/k3d setup, values, ingress,
-storage classes, and private-registry pulls.
-
-### Legacy local-only bootstrap
-
-The commands below build every image from source and are intended for
-contributors working on the platform, not for installing Strata.
-
-Prerequisites: Docker with BuildKit, `kind`, `kubectl`, `curl`, Go 1.26+, and
-OpenSSL. Node 22 is only needed if you rebuild the Guardian UI. The Agent uses
-a local Ollama model by default (`gemma4:e4b`, or the first model you override
-with `STRATA_LLM_MODEL`); any OpenAI-compatible endpoint works through
-`STRATA_LLM_BASE_URL`.
-
-All paths below start from the public `strata` checkout. `scripts/clone.sh` is
-idempotent, and `dev-kind-up.sh` calls it automatically if the sibling
-repositories are missing.
-
-### One command: local kind cluster
+### Quickstart: local kind
 
 ```bash
 git clone https://github.com/radryc/strata.git
 cd strata
-./scripts/bootstrap.sh up
+make strata            # builds ./bin/strata
+./bin/strata up
 ```
 
-Equivalent to `./scripts/dev-kind-up.sh`. It builds MonoFS (router, server,
-fetcher, logquery, search), Guardian, Doctor (ingest, query, sentinel), LB Edge,
-the Agent, and the sample application from the public checkouts, starts them in
-a local kind cluster, deploys Authentik for SSO, ingests and indexes the
-`monofs`, `guardian`, and `doctor` repositories, and onboards the example
-application partition.
+`strata up` creates the `strata-dev` kind cluster (ports 80/443), installs
+ingress-nginx, installs the Helm chart, and runs the Core SRE post-install Job.
+
+Add the local hosts:
+
+```bash
+echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
+  grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local" \
+  | sudo tee -a /etc/hosts
+```
 
 | URL | What |
-|---|---|
-| <http://127.0.0.1:28090> | Guardian UI (Authentik login) |
-| <http://127.0.0.1:28080> | Doctor UI (Authentik login) |
-| <http://127.0.0.1:28081> | MonoFS UI (Authentik login) |
-| <http://localhost:3000> | Agent UI |
-| <http://127.0.0.1:29020> | Authentik |
-| <http://127.0.0.1:18088> | Example application |
-| <http://127.0.0.1:28088> | Example application through LB Edge |
-| <http://127.0.0.1:18081> | LB Edge registry (`/services`) |
+| --- | --- |
+| <http://guardian.strata.local> | Guardian UI |
+| <http://monofs.strata.local> | MonoFS UI |
+| <http://doctor.strata.local> | Doctor |
+| <http://grafana.strata.local> | Grafana (`admin` / `GRAFANA_ADMIN_PASSWORD`) |
+| <http://prometheus.strata.local> | Prometheus |
+| <http://authentik.strata.local> | Authentik (`akadmin` / `password` by default) |
+| <http://kestrel.strata.local> | Kestrel (OIDC via Authentik) |
 
-Guardian, Doctor, and MonoFS all authenticate through Authentik and redirect
-anonymous browsers to its login page. The development Authentik admin is
-`akadmin` / `password` (`admin@example.com`), which the repo-managed access
-policy grants admin across the platform partitions once it is published. Create
-another user and set the password with:
+### Published chart (any Kubernetes cluster)
 
 ```bash
-./scripts/create-authentik-user.sh \
-  --username alice --email alice@example.com \
-  --password 'choose-a-password' \
-  --grant maintainer --partition onboarding-app
+helm registry login ghcr.io     # packages are private by default
+helm install strata oci://ghcr.io/radryc/charts/strata \
+  --version 0.1.4 -n strata --create-namespace \
+  --set ingress.className=nginx
 ```
 
-See [docs/access-and-login.md](docs/access-and-login.md) for Authentik on
-Kubernetes and **Amazon Cognito** on AWS.
+From a checkout: `helm install strata ./deploy/helm/strata -n strata --create-namespace`.
 
-See [docs/local-kind.md](docs/local-kind.md) for details and teardown.
+If the GHCR packages are private, attach a pull secret to the namespace's
+default ServiceAccount (or make the packages public). See
+[docs/install.md](docs/install.md) for storage class, features, auth, Core SRE,
+and ingress/TLS values.
 
-### Existing Kubernetes cluster
+### k3d (k3s parity)
 
 ```bash
-export STRATA_IMAGE_PREFIX=ghcr.io/your-org/strata
-./scripts/bootstrap.sh k8s --build --push
+./bin/strata up --cluster k3d
 ```
 
-See [docs/kubernetes.md](docs/kubernetes.md).
+### Existing cluster
+
+```bash
+./bin/strata up --cluster existing --kubeconfig ~/.kube/hetzner.yaml -f strata.yaml
+```
+
+or use `helm install` directly.
+
+### Contributor: build from source
+
+```bash
+./bin/strata up --local
+```
+
+`--local` builds the sibling checkouts, loads the images into kind/k3d, and
+installs with `images.tag=dev`. It expects the workspace layout described in
+[Build from source](#build-from-source). `--dry-run` prints the commands.
+
+### Status and teardown
+
+```bash
+./bin/strata status
+./bin/strata down
+./bin/strata down --delete-cluster
+```
+
+### What gets installed
+
+| Layer | Contents |
+| --- | --- |
+| Chart | MonoFS, Guardian, Doctor, lb-edge, Agent, Valkey |
+| Core SRE partition | `k8s-top`, Prometheus, Grafana (pushed by the post-install Job) |
+| Auth | Authentik (server, worker, Postgres, Redis) + `monofs` OAuth2 blueprint |
+| App | Kestrel with OIDC login |
+| Features | search, predictive prefetch, and Valkey L2 on by default |
+
+Values-gated: `coreSre.enabled`, `authentik.enabled`, `kestrel.enabled`,
+`valkey.enabled`, `features.*`.
+
+### Legacy bootstrap
+
+`scripts/bootstrap.sh`, the workspace `start.sh`, and
+`demo-divisions/demo.sh` remain for the old all-in-one local stack and the
+divisions demo. The Helm chart + `strata` CLI are the supported install path.
 
 ### AWS
 
