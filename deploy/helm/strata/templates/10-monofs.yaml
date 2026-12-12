@@ -205,6 +205,32 @@ spec:
                 secretKeyRef: { name: strata-pq, key: verifier.json, optional: true }
             - name: MONOFS_PQ_REQUIRE_COMMIT_SIG
               value: "{{ .Values.monofs.pqRequireCommitSig }}"
+{{- if .Values.auth.oidc.enabled }}
+            - name: MONOFS_OIDC_ISSUER
+              value: {{ .Values.auth.oidc.issuer | quote }}
+            - name: MONOFS_OIDC_AUDIENCE
+              value: {{ .Values.auth.oidc.audience | quote }}
+            - name: MONOFS_OIDC_CLIENT_ID
+              value: {{ .Values.auth.oidc.clientId | quote }}
+            - name: MONOFS_OIDC_CLIENT_SECRET
+              value: {{ .Values.auth.oidc.clientSecret | quote }}
+            - name: MONOFS_OIDC_REDIRECT_URL
+              value: {{ .Values.auth.oidc.monofsRedirectURL | quote }}
+            - name: MONOFS_ROUTER_OIDC_REDIRECT_URL
+              value: {{ .Values.auth.oidc.monofsRedirectURL | quote }}
+            - name: MONOFS_OIDC_AUTH_URL
+              value: {{ .Values.auth.oidc.authUrl | quote }}
+            - name: MONOFS_ROUTER_OIDC_AUTH_URL
+              value: {{ .Values.auth.oidc.authUrl | quote }}
+            - name: MONOFS_OIDC_TOKEN_URL
+              value: {{ .Values.auth.oidc.tokenUrl | quote }}
+            - name: MONOFS_OIDC_END_SESSION_URL
+              value: {{ .Values.auth.oidc.endSessionUrl | quote }}
+            - name: MONOFS_ROUTER_OIDC_END_SESSION_URL
+              value: {{ .Values.auth.oidc.endSessionUrl | quote }}
+            - name: MONOFS_OIDC_SCOPES
+              value: "openid email profile"
+{{- end }}
           ports:
             - { name: grpc, containerPort: 9090 }
             - { name: http, containerPort: 8080 }

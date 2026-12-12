@@ -103,6 +103,26 @@ spec:
               value: http://doctor-sentinel.{{ .Release.Namespace }}.svc.cluster.local:18082
             - name: DOCTOR_DEFAULT_TENANT
               value: default
+{{- if .Values.auth.oidc.enabled }}
+            - name: DOCTOR_OIDC_ISSUER
+              value: {{ .Values.auth.oidc.issuer | quote }}
+            - name: DOCTOR_OIDC_AUDIENCE
+              value: {{ .Values.auth.oidc.audience | quote }}
+            - name: DOCTOR_OIDC_CLIENT_ID
+              value: {{ .Values.auth.oidc.clientId | quote }}
+            - name: DOCTOR_OIDC_CLIENT_SECRET
+              value: {{ .Values.auth.oidc.clientSecret | quote }}
+            - name: DOCTOR_OIDC_REDIRECT_URL
+              value: {{ .Values.auth.oidc.doctorRedirectURL | quote }}
+            - name: DOCTOR_OIDC_AUTH_URL
+              value: {{ .Values.auth.oidc.authUrl | quote }}
+            - name: DOCTOR_OIDC_TOKEN_URL
+              value: {{ .Values.auth.oidc.tokenUrl | quote }}
+            - name: DOCTOR_OIDC_END_SESSION_URL
+              value: {{ .Values.auth.oidc.endSessionUrl | quote }}
+            - name: DOCTOR_OIDC_REQUIRE_LOGIN
+              value: "true"
+{{- end }}
             - name: PREFETCH_ENABLED
               value: "{{ .Values.features.prefetchEnabled }}"
             - name: PREFETCH_MODE

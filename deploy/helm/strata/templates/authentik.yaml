@@ -100,6 +100,8 @@ data:
             - matching_mode: strict
               url: "http://kestrel.strata.local/auth/callback"
             - matching_mode: strict
+              url: "http://monofs.strata.local/auth/callback"
+            - matching_mode: strict
               url: "http://guardian.strata.local/auth/callback"
             - matching_mode: strict
               url: "http://doctor.strata.local/auth/callback"

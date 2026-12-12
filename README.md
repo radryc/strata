@@ -100,12 +100,25 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 | URL | What |
 | --- | --- |
 | <http://guardian.strata.local> | Guardian UI |
-| <http://monofs.strata.local> | MonoFS UI |
-| <http://doctor.strata.local> | Doctor |
+| <http://monofs.strata.local> | MonoFS UI (Authentik SSO) |
+| <http://doctor.strata.local> | Doctor (Authentik SSO) |
 | <http://grafana.strata.local> | Grafana (`admin` / `GRAFANA_ADMIN_PASSWORD`) |
 | <http://prometheus.strata.local> | Prometheus |
 | <http://authentik.strata.local> | Authentik (`akadmin` / `password` by default) |
-| <http://kestrel.strata.local> | Kestrel (OIDC via Authentik) |
+| <http://kestrel.strata.local> | Kestrel (Authentik SSO) |
+
+Log in once at <http://authentik.strata.local> (`akadmin` / `password` by
+default), then open MonoFS, Doctor, or Kestrel — they redirect through
+Authentik and back. Grafana has its own admin password:
+
+```bash
+kubectl -n strata get secret strata-secrets \
+  -o jsonpath='{.data.GRAFANA_ADMIN_PASSWORD}' | base64 -d
+```
+
+`localhost:8080` is not published by the chart; use the ingress hosts above or
+a port-forward (for example `kubectl -n strata port-forward svc/monofs-router
+8080:8080`).
 
 ### Published chart (any Kubernetes cluster)
 

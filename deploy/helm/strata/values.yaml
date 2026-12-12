@@ -129,9 +129,23 @@ kestrel:
     tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
 
 coreSre:
-  # Pushes the Core SRE observability partition (OTEL collector, k8s-top,
-  # Prometheus, Grafana) through Guardian after install/upgrade.
+  # Pushes the Core SRE observability partition (k8s-top, Prometheus,
+  # Grafana) through Guardian after install/upgrade.
   enabled: true
+
+auth:
+  # Browser SSO for the MonoFS and Doctor UIs through Authentik.
+  oidc:
+    enabled: true
+    issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
+    audience: monofs
+    clientId: monofs
+    clientSecret: monofs-oidc-secret
+    monofsRedirectURL: http://monofs.strata.local/auth/callback
+    doctorRedirectURL: http://doctor.strata.local/auth/callback
+    authUrl: http://authentik.strata.local/application/o/authorize/
+    tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
+    endSessionUrl: http://authentik.strata.local/application/o/monofs/end-session/
 
 secrets:
   # Set existingSecret to use a Secret you manage (recommended in production).
