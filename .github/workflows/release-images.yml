@@ -38,7 +38,15 @@ jobs:
           - { name: monofs-logquery,    repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile.logquery, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
           - { name: monofs-client,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: client,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
           - { name: monofs-registry,    repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: registry, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
-          - { name: monofs-pipeline-worker, repo: monofs, path: monofs, context: monofs, file: Dockerfile.pipeline-worker, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - name: monofs-pipeline-worker
+            repo: monofs
+            path: monofs
+            context: monofs
+            file: Dockerfile.pipeline-worker
+            build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f"
+            contexts: |
+              sse=sse
+              guardian=guardian
           - { name: guardiand,          repo: guardian, path: guardian, context: guardian, file: Dockerfile,       contexts: "monofs=monofs\nkvs=kvs" }
           - { name: guardian-pusher-k8s, repo: guardian, path: guardian, context: guardian, file: Dockerfile.pusher-k8s, contexts: "monofs=monofs\nkvs=kvs" }
           - { name: doctor-ingest,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-ingest",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
@@ -59,6 +67,9 @@ jobs:
       - if: matrix.repo != 'monofs'
         uses: actions/checkout@v4
         with: { repository: radryc/monofs, path: monofs }
+      - if: matrix.repo != 'guardian'
+        uses: actions/checkout@v4
+        with: { repository: radryc/guardian, path: guardian }
       - uses: actions/checkout@v4
         with: { repository: radryc/sse, path: sse }
       - uses: actions/checkout@v4
