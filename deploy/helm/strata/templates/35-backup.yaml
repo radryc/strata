@@ -61,6 +61,22 @@ spec:
                     secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ADMIN_TOKEN }
               volumeMounts:
                 - { name: monofs-data, mountPath: /data }
+            - name: guardian-state-snapshot
+              image: {{ .Values.images.registry }}/monofs-backup:{{ .Values.images.tag }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  if [ ! -d /data/checkpoints/current ]; then
+                    echo "no metadata checkpoint; skipping Guardian state snapshot"
+                    exit 0
+                  fi
+                  monofs-backup guardian-snapshot \
+                    --checkpoint /data/checkpoints/current \
+                    --prefix guardian --prefix guardian-system \
+                    --out /data/checkpoints/guardian-state.json
+              volumeMounts:
+                - { name: monofs-data, mountPath: /data }
           {{- end }}
           containers:
             - name: backup
