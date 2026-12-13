@@ -111,6 +111,13 @@ spec:
             - name: DOCTOR_INGEST_AUTH_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_INGEST_AUTH_TOKEN }
+{{- if .Values.doctor.rules.enabled }}
+            - name: DOCTOR_RULES_URL
+              value: http://doctor-rules.{{ .Release.Namespace }}.svc.cluster.local:18081
+            - name: DOCTOR_RULES_API_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_RULES_API_TOKEN }
+{{- end }}
 {{- if .Values.auth.oidc.enabled }}
             - name: DOCTOR_OIDC_ISSUER
               value: {{ .Values.auth.oidc.issuer | quote }}
