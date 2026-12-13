@@ -1,0 +1,80 @@
+{{- if .Values.chaos.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: guardian-chaos
+  namespace: {{ .Release.Namespace }}
+  labels: { app.kubernetes.io/name: strata, app.kubernetes.io/component: chaos }
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: strata-guardian-chaos
+  labels: { app.kubernetes.io/name: strata, app.kubernetes.io/component: chaos }
+rules:
+  - apiGroups: ["chaos-mesh.org"]
+    resources: ["*"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: strata-guardian-chaos
+  labels: { app.kubernetes.io/name: strata, app.kubernetes.io/component: chaos }
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: strata-guardian-chaos
+subjects:
+  - kind: ServiceAccount
+    name: guardian-chaos
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guardian-chaos
+  namespace: {{ .Release.Namespace }}
+  labels: { app: guardian-chaos }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: guardian-chaos }
+  template:
+    metadata:
+      labels: { app: guardian-chaos }
+    spec:
+      serviceAccountName: guardian-chaos
+      containers:
+        - name: chaos
+          image: {{ .Values.images.registry }}/guardian-chaos:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - worker
+            - --dir=/experiments
+            - --report-dir=/runs
+            - --interval={{ .Values.chaos.interval }}
+            {{- if .Values.chaos.allowProduction }}
+            - --allow-production
+            {{- end }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+          volumeMounts:
+            - { name: chaos, mountPath: /experiments }
+            - { name: chaos, mountPath: /runs }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+      volumes:
+        - name: chaos
+          persistentVolumeClaim: { claimName: strata-chaos }
+{{- end }}

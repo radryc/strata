@@ -1,5 +1,11 @@
 # Strata repository architecture
 
+> **Legacy bootstrap docs.** The shell bootstrap (`scripts/bootstrap.sh`,
+> `dev-kind-up.sh`, `k8s-up.sh`, `bootstrap/`) has been retired and archived.
+> Use [install.md](install.md) and `strata up` for the supported path. Commands and
+> paths below are historical.
+
+
 This repository is the public entry point for the Strata platform. It does not
 contain the engines; it contains the bootstrap scripts, reference manifests,
 examples, and the documentation that ties the component repositories together.
@@ -17,29 +23,18 @@ examples, and the documentation that ties the component repositories together.
 ## Repository layout
 
 ```text
-bootstrap/
-  kind/cluster.yaml          kind cluster definition
-  k8s/                       reference control-plane manifests
-  partitions/                prepared application partitions
-    onboarding-app/          the only partition with content
-    aws-app/                 empty placeholder (no config or intents)
-  auth/                      development Authentik SSO reference (authentik.yaml)
+deploy/
+  helm/strata/               portable Helm chart (substrate + partition bundles)
+  bootstrap/                 bootstrap image and partition push scripts
+  partitions/core-sre/       Core SRE bundle baked into the image
 examples/
   aws-app/                   sample application for the AWS deployment
   multicloud-monitoring/     AWS + GCP + k8s deployment authored as GitOps state
   onboarding-app/            sample application for the onboarding flow
 scripts/
-  bootstrap.sh               dispatcher for up, down, k8s, k8s-down, aws, onboard, authentik
   clone.sh                   clone component repositories as siblings
-  dev-kind-up.sh             build images, create kind cluster, bootstrap
-  dev-kind-down.sh           stop port-forwards and delete the kind cluster
-  k8s-up.sh                  build/push images and deploy to a cluster
-  k8s-down.sh                remove the Strata namespaces from the current cluster
-  aws-up.sh                  deploy the AWS CDK stack
-  onboard-app.sh             onboard an application repository
-  dev-kind-authentik.sh      deploy Authentik and enable OIDC for the local UIs
-  create-authentik-user.sh   create an Authentik user and print an access-policy grant
-  lib/bootstrap-common.sh    shared helpers: secrets, rendering, port-forwards, guardianctl
+  local-images.sh            build sibling images for `strata up --local`
+  strata-demo.py             guided feature tour
 docs/                        operator guides and this architecture document
 repos.txt                    component repositories in build order
 ```
@@ -93,20 +88,17 @@ instead of creating duplicate deployments.
 1. `scripts/clone.sh` reads `repos.txt` and clones each component as a sibling
    directory. The Go `replace` directives in MonoFS, Guardian, Doctor, and CFG
    expect this layout; MonoFS additionally needs a `../sqlagregator` checkout.
-2. `scripts/dev-kind-up.sh` builds the images, creates the kind cluster, applies
-   `bootstrap/kind/cluster.yaml` and `bootstrap/k8s/`, then ingests the
-   component repositories and imports their partitions.
-3. `scripts/k8s-up.sh` repeats the deployment against the current kubeconfig;
-   `make k8s ARGS=...` forwards flags such as `--build`/`--push`, and image
-   prefixes, tags, and namespaces come from environment variables.
-4. `scripts/onboard-app.sh` pushes an application repository's
-   `guardian/partitions/<name>` bundle (or registers the repository with
-   `--register` so Guardian imports it) using `guardianctl`.
-5. `scripts/aws-up.sh` deploys the AWS CDK stack from the `aws` repository.
-
-The checked-in manifests use the `strata` namespace and the placeholders
-`__APP_IMAGE__`, `__IMAGE_PREFIX__`, `__IMAGE_TAG__`, and `__NAMESPACE__`.
-Scripts render them into `.strata/`; the checked-in files are not modified.
+2. `make strata` builds the installer; `./bin/strata up --local` builds the
+   sibling images, creates the kind cluster, installs ingress-nginx and
+   metrics-server, and installs the Helm chart with the local image tag.
+3. The chart keeps only the substrate (MonoFS, Guardian, secrets, ingress) and
+   ships per-component partition bundles. Its post-install Job pushes the
+   Core SRE, observe-only substrate, and Guardian-owned platform partitions.
+4. `./bin/strata up --cluster existing` repeats the chart install against an
+   existing kubeconfig.
+5. Applications are onboarded with `guardianctl repo import` (or the Guardian
+   UI); the AWS control plane is deployed with `./deploy.sh` in the `aws`
+   repository.
 
 ## Component responsibilities
 

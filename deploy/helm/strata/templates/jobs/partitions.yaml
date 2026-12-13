@@ -1,0 +1,83 @@
+{{- $platform := list "guardian" "monofs" -}}
+{{- if .Values.features.search }}{{ $platform = append $platform "monofs-search" }}{{ end -}}
+
+{{- $generated := list -}}
+{{- if .Values.valkey.enabled }}{{ $generated = append $generated "valkey" }}{{ end -}}
+{{- if .Values.authentik.enabled }}{{ $generated = append $generated "authentik" }}{{ end -}}
+{{- $generated = append $generated "doctor" -}}
+{{- if .Values.lb.enabled }}{{ $generated = append $generated "lb" }}{{ end -}}
+{{- if .Values.agent.enabled }}{{ $generated = append $generated "agent" }}{{ end -}}
+{{- if .Values.kestrel.enabled }}{{ $generated = append $generated "kestrel" }}{{ end -}}
+{{- if .Values.backup.enabled }}{{ $generated = append $generated "backup" }}{{ end -}}
+{{- if .Values.chaos.enabled }}{{ $generated = append $generated "chaos" }}{{ end -}}
+{{- if .Values.runbook.worker.enabled }}{{ $generated = append $generated "runbook" }}{{ end -}}
+
+{{- if or .Values.coreSre.enabled .Values.partitions.platform.enabled (gt (len $generated) 0) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: strata-partitions
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: strata
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: push
+          image: {{ .Values.images.registry }}/strata-bootstrap:{{ .Values.images.bootstrapTag | default .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: GUARDIAN_MONOFS_ROUTER
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: GUARDIAN_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: MONOFS_TOKEN
+            - name: GUARDIAN_MONOFS_ALLOW_PLAINTEXT
+              value: "true"
+            - name: STRATA_NAMESPACE
+              value: {{ .Release.Namespace }}
+            - name: STRATA_IMAGE_REGISTRY
+              value: {{ .Values.images.registry }}
+            - name: STRATA_IMAGE_TAG
+              value: {{ .Values.images.tag }}
+            - name: STRATA_SECRET_NAME
+              value: {{ include "strata.secretName" . }}
+            - name: STRATA_CORE_SRE
+              value: {{ .Values.coreSre.enabled | quote }}
+            - name: STRATA_PLATFORM_PARTITIONS
+              value: {{ if .Values.partitions.platform.enabled }}{{ join " " $platform | quote }}{{ else }}""{{ end }}
+            - name: STRATA_GENERATED_DIR
+              value: /partitions/generated
+            - name: STRATA_GENERATED_PARTITIONS
+              value: {{ join " " $generated | quote }}
+{{- if $generated }}
+          volumeMounts:
+{{- range $generated }}
+            - name: partition-{{ . }}
+              mountPath: /partitions/generated/{{ . }}
+              readOnly: true
+{{- end }}
+{{- end }}
+{{- if $generated }}
+      volumes:
+{{- range $generated }}
+        - name: partition-{{ . }}
+          configMap:
+            name: strata-partition-{{ . }}
+{{- end }}
+{{- end }}
+{{- end }}

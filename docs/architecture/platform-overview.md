@@ -1,5 +1,11 @@
 # Strata Platform Architecture — Overview
 
+> **Legacy bootstrap docs.** The shell bootstrap (`scripts/bootstrap.sh`,
+> `dev-kind-up.sh`, `k8s-up.sh`, `bootstrap/`) has been retired and archived.
+> Use [install.md](../install.md) and `strata up` for the supported path. Commands and
+> paths below are historical.
+
+
 > **Scope:** the whole `/home/rydzu/strata` checkout — five runtime planes plus the shared libraries, tooling, and cloud projects that support them.
 > **Audience:** engineers onboarding to the platform, reviewers of cross-component changes, and anyone who needs the system-level picture before diving into a component doc.
 

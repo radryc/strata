@@ -1,0 +1,72 @@
+{{/*
+Persistent storage stays in the Helm release so moving workloads into Guardian
+partitions never deletes application data. Guardian-owned Deployments and
+CronJobs reference these claims by name.
+*/}}
+{{- if .Values.kestrel.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kestrel-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.kestrel.storageClassName }}
+  storageClassName: {{ .Values.kestrel.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.kestrel.storageSize }}
+{{- end }}
+{{- if .Values.backup.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: strata-backup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: backup
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.backup.persistence.storageClassName }}
+  storageClassName: {{ .Values.backup.persistence.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.persistence.size }}
+{{- end }}
+{{- if .Values.chaos.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: strata-chaos
+  namespace: {{ .Release.Namespace }}
+  labels: { app.kubernetes.io/name: strata, app.kubernetes.io/component: chaos }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.chaos.storageSize }}
+{{- end }}
+{{- if .Values.runbook.worker.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: strata-runbook
+  namespace: {{ .Release.Namespace }}
+  labels: { app.kubernetes.io/name: strata, app.kubernetes.io/component: runbook }
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ .Values.runbook.worker.storageSize }}
+{{- end }}

@@ -1,5 +1,11 @@
 # Deploy Strata to an existing Kubernetes cluster
 
+> **Legacy bootstrap docs.** The shell bootstrap (`scripts/bootstrap.sh`,
+> `dev-kind-up.sh`, `k8s-up.sh`, `bootstrap/`) has been retired and archived.
+> Use [install.md](install.md) and `strata up` for the supported path. Commands and
+> paths below are historical.
+
+
 The same manifests used by the local kind quickstart work on a normal cluster.
 Images must be available to the cluster (pushed to a registry, or loaded into
 the nodes).

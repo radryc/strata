@@ -4,7 +4,7 @@ Phase 0 installs the **control plane** on any Kubernetes cluster:
 
 - MonoFS (server, router, fetcher, search, DuckDB logquery)
 - Guardian (daemon + Kubernetes pusher)
-- Doctor (ingest, query, sentinel, oncall, status)
+- Doctor (ingest, query, rules, sentinel, oncall, status)
 - lb-edge
 - Agent (frontend + backend)
 - Valkey L2 (optional, on by default)
@@ -101,6 +101,63 @@ Use `--dry-run` to print the commands. `--local` expects the sibling repos
 (`monofs`, `guardian`, `doctor`, `lb`, `agent`, `kestrel`, `k8s-top`, `sse`,
 `kvs`, `prefetcher`) next to this checkout, as in the workspace layout.
 
+## What Helm owns
+
+The chart is the bootstrap layer only:
+
+| Helm-managed | Why |
+|---|---|
+| MonoFS server/router/fetcher/search | storage substrate Guardian runs on |
+| Guardian daemon + k8s pusher | control plane |
+| `strata-secrets` | shared credentials |
+| Ingress resources + the `strata-partitions` Job | cluster wiring and partition push |
+
+Everything else is a Guardian partition. The chart still renders the Kubernetes
+manifests from `values.yaml` (images, env, OIDC, LLM settings), but stores them
+in `strata-partition-<name>` ConfigMaps. The post-install Job mounts those
+ConfigMaps and pushes them into Guardian; Guardian then applies and owns the
+Deployments, Services, ConfigMaps, PVCs, and CronJobs.
+
+| Partition | Owns | Pushed when |
+|---|---|---|
+| `valkey` | Valkey | `valkey.enabled=true` |
+| `authentik` | Authentik namespace, Postgres, Redis, server, worker, blueprint, ingress | `authentik.enabled=true` |
+| `doctor` | `doctor-ingest`, `doctor-query`, `doctor-sentinel`, `doctor-oncall`, `doctor-status`, plus `doctor-rules` when enabled | always |
+| `lb` | `lb-edge`, `lb-k8s-agent` | `lb.enabled=true` |
+| `agent` | `lagent-backend`, `lagent-nightwatch`, `lagent-frontend` | `agent.enabled=true` |
+| `kestrel` | `kestrel` + PVC | `kestrel.enabled=true` |
+| `backup`, `chaos`, `runbook` | opt-in backup/drill CronJobs, Chaos worker, runbook worker | their existing flags |
+
+The post-install Job pushes every partition and then force-applies it, so an
+upgrade that removes chart-managed workloads deterministically recreates them
+under Guardian instead of waiting for a hash-based diff. PersistentVolumeClaims
+stay in the Helm release so moving a component into a partition never deletes
+application data.
+
+With `partitions.platform.enabled=true` (the default) the same Job also pushes
+observe-only partitions for the Helm substrate: `guardian`, `monofs`, and
+`monofs-search`. They use `observeExisting` so they do not duplicate the
+chart-managed Deployments. Set `partitions.platform.enabled=false` to keep
+Guardian limited to `core-sre` and the owned partitions.
+
+## Guided feature tour
+
+After install, `scripts/strata-demo.py` walks every major feature with the real
+CLIs and APIs (Guardian partitions and drift, MonoFS storage, Doctor traces and
+SLOs, LB routes and drains, Agent/Nightwatch, backups). It manages its own
+port-forwards and cleans up the demo partition, SLO, rule group, and Job.
+
+```bash
+./scripts/strata-demo.py                # interactive menu
+./scripts/strata-demo.py --all --yes    # complete automated tour
+./scripts/strata-demo.py --list
+make demo
+```
+
+The tour writes only the ephemeral `strata-demo` partition, a tiny uploaded
+MonoFS repo, a demo SLO/rule group, and one backup Job. Use `--keep` to inspect
+the demo partition afterwards, then `--step cleanup` to remove it.
+
 ## Core SRE partition
 
 With `coreSre.enabled=true` (the default) the chart runs a post-install Job
@@ -113,7 +170,9 @@ that pushes the `core-sre` partition through Guardian. Guardian then deploys:
 | `grafana` | Prometheus datasource, `grafana.strata.local` |
 
 `k8s-top` needs the Kubernetes metrics API. Managed clusters normally provide
-it; kind does not. Install `metrics-server` once for local clusters:
+it; kind does not. `strata up` installs a pinned `metrics-server` on kind
+(skip it with `--skip-metrics-server`). When installing the chart directly,
+install `metrics-server` once for local clusters:
 
 ```bash
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
@@ -129,14 +188,47 @@ kubectl -n strata port-forward svc/grafana 3000:3000
 # open http://localhost:3000 (admin / GRAFANA_ADMIN_PASSWORD from strata-secrets)
 ```
 
-`guardianctl partition list` shows `core-sre`; the Guardian UI shows its
-assets and health.
+`guardianctl partition list` shows `core-sre` plus the platform partitions; the
+Guardian UI shows their assets and health.
 
 The OpenTelemetry collector is deferred: the published
 `otel/opentelemetry-collector-contrib` images evaluated in the smoke test had a
 missing dynamic loader (`exec /otelcol-contrib: no such file or directory`).
 `k8s-top` exports directly to Doctor's OTLP endpoint until a working image is
 pinned.
+
+### P0 backups (opt-in)
+
+`backup.enabled=true` adds the P0-10 pipeline to the chart:
+
+- `monofs-backup` CronJob (`backup.schedule`, daily by default) writes an
+  encrypted manifest with checksums.
+- `monofs-backup-drill` CronJob (`backup.drillSchedule`, weekly by default)
+  verifies the newest manifests and records measured RTO reports.
+- `strata-backup` PVC holds the backup and manifest directories.
+
+Mount the live component volumes read-only with `backup.sources.monofs=true`
+and/or `backup.sources.kestrel=true` on single-node clusters:
+
+```yaml
+backup:
+  enabled: true
+  sources:
+    monofs: true
+    kestrel: true
+```
+
+Extra paths can be passed as `name=/absolute/path` via `backup.units`.
+
+### Chaos engineering and the runbook worker (opt-in)
+
+`chaos.enabled=true` runs the P0-08 `guardian-chaos` worker against Chaos Mesh
+CRDs (Chaos Mesh must already be installed; staging only unless
+`chaos.allowProduction=true`).
+
+`runbook.worker.enabled=true` runs a separate P0-06 `guardian-runbook` worker
+alongside the in-process worker in `guardiand`; use it when you want queue
+polling isolated from the control plane.
 
 ## Authentik + Kestrel
 
@@ -219,13 +311,17 @@ See `deploy/helm/strata/values.yaml`. The important knobs:
 | Value | Meaning |
 |---|---|
 | `images.registry`, `images.tag` | GHCR prefix and release tag |
+| `images.bootstrapTag` | Tag for the one-shot `strata-bootstrap` Job image; empty reuses `images.tag` |
 | `images.pullSecrets` | Pull secret names for private GHCR packages |
 | `monofs.storageClassName`, `storageSize`, `searchStorageSize` | Storage class and sizes (`""` = cluster default) |
 | `monofs.logquery.enabled` | DuckDB sidecar; works on amd64 and arm64 |
 | `features.search`, `features.prefetch*`, `valkey.enabled` | Feature toggles (on by default) |
 | `lb.*` | lb-edge drain store, KVS address, OIDC |
+| `lb.registryUrl` | Registry URL for Guardian's Traffic inventory; empty uses the chart `lb-edge` Service |
+| `guardian.requireUiAuth` | Require Guardian UI/API authentication (default `false` for the local chart; set `true` with OIDC in production) |
 | `agent.llm.baseUrl`, `agent.llm.model` | OpenAI-compatible LLM endpoint |
 | `coreSre.enabled` | Push the Core SRE partition (k8s-top, Prometheus, Grafana) |
+| `partitions.platform.enabled` | Push observe-only partitions for the Helm substrate (`guardian`, `monofs`, `monofs-search`); owned component partitions are pushed regardless |
 | `authentik.enabled`, `authentik.*` | Authentik + OIDC provider |
 | `kestrel.enabled`, `kestrel.authMode`, `kestrel.oidc.*` | Kestrel app + login |
 | `ingress.*` | IngressClass, hosts, TLS |

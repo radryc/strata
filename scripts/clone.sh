@@ -63,9 +63,7 @@ done < "$ROOT/repos.txt"
 
 printf '\nDone.\n\n'
 printf 'Next:\n'
-printf '  cd %s/strata && ./scripts/dev-kind-up.sh\n' "$TARGET"
+printf '  cd %s/strata && make strata && ./bin/strata up --local\n'
 printf '\n'
 printf 'Other paths:\n'
-printf '  ./scripts/k8s-up.sh --build --push   # existing Kubernetes cluster\n'
-printf '  ./scripts/aws-up.sh                  # AWS CDK\n'
-printf '  ./scripts/onboard-app.sh --repo DIR  # onboard an application repo\n'
+printf '  ./bin/strata up --cluster existing   # existing Kubernetes cluster\n'

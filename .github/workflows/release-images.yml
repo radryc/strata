@@ -40,6 +40,7 @@ jobs:
           - { name: monofs-logquery,    repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile.logquery, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
           - { name: monofs-client,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: client,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
           - { name: monofs-registry,    repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: registry, contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
+          - { name: monofs-backup,      repo: monofs,   path: monofs,   context: monofs,   file: Dockerfile,       target: backup,  contexts: "sse=sse", build-args: "KVS_REF=a33057cf2ba3c1055eda8fe44a9b5d771c7e857f" }
           - name: monofs-pipeline-worker
             repo: monofs
             path: monofs
@@ -51,11 +52,15 @@ jobs:
               guardian=guardian
           - { name: guardiand,          repo: guardian, path: guardian, context: guardian, file: Dockerfile,       contexts: "monofs=monofs\nkvs=kvs" }
           - { name: guardian-pusher-k8s, repo: guardian, path: guardian, context: guardian, file: Dockerfile.pusher-k8s, contexts: "monofs=monofs\nkvs=kvs" }
+          - { name: guardian-chaos,     repo: guardian, path: guardian, context: guardian, file: Dockerfile,       target: chaos,   contexts: "monofs=monofs\nkvs=kvs" }
+          - { name: guardian-runbook,   repo: guardian, path: guardian, context: guardian, file: Dockerfile,       target: runbook, contexts: "monofs=monofs\nkvs=kvs" }
           - { name: doctor-ingest,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-ingest",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: doctor-query,       repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-query",    contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: doctor-sentinel,    repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-sentinel", contexts: "monofs=monofs\nprefetcher=prefetcher" }
+          - { name: doctor-rules,       repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-rules",    contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: doctor-oncall,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-oncall",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: doctor-status,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-status",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
+          - { name: doctor-cost,        repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-cost",     contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: lb-edge,            repo: lb,       path: lb,       context: lb,       file: Dockerfile,       contexts: "kvs=kvs\nmonofs=monofs" }
           - { name: lagent-frontend,    repo: agent,    path: agent,    context: agent/frontend, file: Dockerfile }
           - { name: kestrel,            repo: kestrel,  path: kestrel,  context: kestrel,  file: Dockerfile }

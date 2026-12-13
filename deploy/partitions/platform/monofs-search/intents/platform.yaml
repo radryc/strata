@@ -1,0 +1,38 @@
+apiVersion: guardian/v1alpha1
+kind: Intent
+metadata:
+  name: platform
+spec:
+  intentType: standard
+  targetPusher: k8s-main
+  target:
+    cluster: k8s-main
+    namespace: __NAMESPACE__
+  locked: false
+  assets:
+    - type: Compute
+      name: monofs-search
+      properties:
+        image: __IMAGE_REGISTRY__/monofs-search:__IMAGE_TAG__
+        imagePullPolicy: IfNotPresent
+        observeExisting: true
+        ports:
+          - name: grpc
+            containerPort: 9100
+            servicePort: 9100
+          - name: diagnostics
+            containerPort: 9101
+            servicePort: 9101
+
+    - type: Probe
+      name: monofs-search-health
+      dependsOn:
+        - monofs-search
+      properties:
+        target: monofs-search
+        type: tcp
+        address: monofs-search.__NAMESPACE__.svc.cluster.local
+        port: 9100
+        interval: 30s
+        timeout: 3s
+        retries: 2

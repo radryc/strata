@@ -8,6 +8,7 @@
 images:
   registry: ghcr.io/radryc/strata
   tag: v0.1.0
+  bootstrapTag: ""
   pullPolicy: IfNotPresent
 
 monofs:
@@ -77,6 +78,13 @@ kestrel:
 
 coreSre:
   enabled: true
+
+partitions:
+  platform:
+    # Observe-only partitions for the Helm substrate (guardian, monofs,
+    # monofs-search). Other components are Guardian-owned partitions and are
+    # pushed regardless of this flag.
+    enabled: true
 
 auth:
   oidc:

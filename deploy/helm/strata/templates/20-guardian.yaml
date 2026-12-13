@@ -99,12 +99,13 @@ spec:
               value: 0.0.0.0:8090
             - name: GUARDIAN_UI_BASE_URL
               value: http://127.0.0.1:18090
+            - name: GUARDIAN_REQUIRE_UI_AUTH
+              value: {{ (default dict .Values.guardian).requireUiAuth | default false | quote }}
             - name: GUARDIAN_PUSHERS
               value: k8s-main:/.queues/k8s-main
-            # lb-edge registry for the Traffic inventory. The token matches the
-            # edge's LB_INTERNAL_TOKEN in the local stack.
+            # lb-edge registry for the Traffic inventory.
             - name: LB_EDGE_URL
-              value: http://monofs-external.lb-edge.svc.cluster.local:18081
+              value: {{ default (printf "http://lb-edge.%s.svc.cluster.local:18081" .Release.Namespace) .Values.lb.registryUrl | quote }}
             - name: LB_EDGE_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }

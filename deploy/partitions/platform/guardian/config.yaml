@@ -1,0 +1,21 @@
+apiVersion: guardian/v1alpha1
+kind: Partition
+metadata:
+  name: guardian
+  labels:
+    role: platform
+spec:
+  # The Helm chart owns the control-plane workloads; this partition observes
+  # them so Guardian can report per-component health and drift.
+  defaults:
+    probes:
+      enabled: true
+  deletionPolicy: orphan
+  reconciliation:
+    mode: auto
+    interval: 1m
+  labels:
+    stack: k8s
+    component: guardian
+    topology: kubernetes
+    managedBy: guardian

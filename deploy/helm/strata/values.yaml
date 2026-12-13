@@ -7,12 +7,20 @@ images:
   # Publish images with .github/workflows/release-images.yml (multi-arch).
   registry: ghcr.io/radryc/strata
   tag: latest
+  # Tag for the one-shot strata-bootstrap image. Empty uses `tag`. Useful when
+  # rebuilding only the bootstrap image (partition push scripts) locally.
+  bootstrapTag: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
 
 tls:
   # Post-quantum TLS preference for Strata components.
   pqc: preferred
+
+guardian:
+  # Direct UI/API access in the local chart. Set true and configure OIDC in
+  # production to require authentication for UI/API reads and mutations.
+  requireUiAuth: false
 
 monofs:
   # Empty string uses the cluster's default StorageClass.
@@ -37,6 +45,9 @@ valkey:
   enabled: true
 
 doctor:
+  # doctor-rules: leader-elected recording-rule evaluator + rule API (P0-03).
+  rules:
+    enabled: true
   sentinel:
     deliveryEnabled: "false"
     defaultReceiver: ""
@@ -48,6 +59,9 @@ doctor:
 
 lb:
   enabled: true
+  # Guardian's Traffic inventory reads this registry. Empty uses the chart's
+  # lb-edge Service (http://lb-edge.<namespace>.svc.cluster.local:18081).
+  registryUrl: ""
   drainStore: kvs
   kvsAddr: monofs-server:9000
   drainPrefix: /lb/operator-drains/v1
@@ -62,6 +76,49 @@ lb:
     authUrl: ""
     tokenUrl: ""
     endSessionUrl: ""
+
+# P0-10 backup + disaster recovery. The CronJob runs `monofs-backup worker`
+# daily and a restore drill weekly against the manifests it produced. The
+# backup and manifest directories live on the `strata-backup` PVC. Enable
+# `sources.*` to mount the live component PVCs read-only into the backup pod
+# (single-node clusters; RWO volumes can block cross-node scheduling).
+backup:
+  enabled: false
+  schedule: "0 2 * * *"
+  drillSchedule: "0 3 * * 0"
+  # Quarterly isolated restore into a throw-away target, with a signed report.
+  gameDaySchedule: "0 4 1 */3 *"
+  encryption: age
+  keep: 10
+  # Extra `name=relative/path` units. Paths are relative to the backup root.
+  units: []
+  # Extra `name=/path/to.db` SQLite databases snapshotted with VACUUM INTO.
+  sqliteUnits: []
+  sources:
+    monofs: false
+    kestrel: false
+  persistence:
+    size: 10Gi
+    storageClassName: ""
+
+# P0-08 chaos engineering. Chaos Mesh must already be installed; the worker
+# only scans experiment manifests and drives the CRDs. Staging only by default.
+chaos:
+  enabled: false
+  interval: 5m
+  allowProduction: false
+  storageSize: 2Gi
+
+# P0-06 runbook worker. guardiand already runs the in-process worker; enable
+# this only when you want a separate, rate-isolated worker deployment.
+runbook:
+  worker:
+    enabled: false
+    interval: 5s
+    storageSize: 1Gi
+    allowWrites: false
+    allowScript: false
+    scriptImages: []
 
 agent:
   enabled: true
@@ -133,6 +190,15 @@ coreSre:
   # Grafana) through Guardian after install/upgrade.
   enabled: true
 
+partitions:
+  platform:
+    # Push observe-only partitions for the Helm substrate (`guardian`,
+    # `monofs`, and `monofs-search`). They use observeExisting assets, so they
+    # adopt the chart-managed Deployments. Note that Valkey, Authentik, Doctor,
+    # LB, Agent, and Kestrel are owned by their own Guardian partitions
+    # regardless of this flag.
+    enabled: true
+
 auth:
   # Browser SSO for the MonoFS and Doctor UIs through Authentik.
   oidc:
@@ -158,6 +224,8 @@ secrets:
   monofsEncryptionKey: ""
   doctorIngestToken: ""
   doctorPrivacyHmacKey: ""
+  doctorRulesApiToken: ""
+  doctorBreakGlassToken: ""
   valkeyPassword: ""
   lbOidcClientSecret: ""
   agentApiToken: ""
@@ -165,3 +233,7 @@ secrets:
   nightwatchProxyToken: ""
   doctorSentinelFcbWebhookSecret: ""
   grafanaAdminPassword: ""
+  # Generated when backup.enabled=true.
+  backupDrillSecret: ""
+  backupApprovalKey: ""
+  monofsAdminToken: ""

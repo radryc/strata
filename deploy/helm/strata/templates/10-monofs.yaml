@@ -51,6 +51,9 @@ spec:
             - --kvs-raft-advertise-addr=127.0.0.1:7000
             - --kvs-bootstrap
             - --db-sync=true
+{{- if .Values.backup.enabled }}
+            - --checkpoint-root=/data/checkpoints
+{{- end }}
             - --debug
           env:
             - name: OTEL_SDK_DISABLED
@@ -66,9 +69,17 @@ spec:
             - name: KVS_AUTH_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+{{- if .Values.backup.enabled }}
+            - name: MONOFS_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ADMIN_TOKEN }
+{{- end }}
           ports:
             - { name: api, containerPort: 9000 }
             - { name: raft, containerPort: 7000 }
+{{- if .Values.backup.enabled }}
+            - { name: admin, containerPort: 9100 }
+{{- end }}
           readinessProbe:
             tcpSocket: { port: api }
             initialDelaySeconds: 5
@@ -147,6 +158,9 @@ spec:
   ports:
     - { name: api, port: 9000, targetPort: api }
     - { name: raft, port: 7000, targetPort: raft }
+{{- if .Values.backup.enabled }}
+    - { name: admin, port: 9100, targetPort: admin }
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -1,5 +1,11 @@
 # Access and login
 
+> **Legacy bootstrap docs.** The shell bootstrap (`scripts/bootstrap.sh`,
+> `dev-kind-up.sh`, `k8s-up.sh`, `bootstrap/`) has been retired and archived.
+> Use [install.md](install.md) and `strata up` for the supported path. Commands and
+> paths below are historical.
+
+
 Strata has two access modes:
 
 | Mode | Where | How it works |
@@ -19,8 +25,9 @@ tokens keep working for CLI and API callers.
 
 ## Local kind login (Authentik)
 
-`./scripts/bootstrap.sh up` deploys Authentik and points Guardian, MonoFS, and
-Doctor at it. There is no separate local password to manage.
+`strata up` deploys the chart, including the Authentik Guardian partition, and
+points Guardian, MonoFS, and Doctor at it. There is no separate local password
+to manage.
 
 | Service | URL |
 |---|---|
@@ -56,12 +63,8 @@ the `access` checkout instead to use `access/...` paths.
 
 ### Create a user and set the password
 
-```bash
-./scripts/create-authentik-user.sh \
-  --username alice \
-  --email alice@example.com \
-  --password 'choose-a-password'
-```
+Create the user in the Authentik admin UI (Directory → Users → Create) or with
+the Authentik API. Use the user's email as the access-policy subject.
 
 Create the user first, then add the matching subject to the access policy
 (`../access/envs/<env>.yaml`) and publish it:
@@ -95,8 +98,8 @@ The example application remains at <http://127.0.0.1:18088>.
 ## Kubernetes with Authentik (example)
 
 The public reference deployment in
-[`bootstrap/auth/authentik.yaml`](../bootstrap/auth/authentik.yaml) provides a
-real OIDC provider for local or Kubernetes testing. It is a development
+[`deploy/helm/strata/files/partitions/authentik.yaml`](../deploy/helm/strata/files/partitions/authentik.yaml)
+provides a real OIDC provider for local or Kubernetes testing. It is a development
 deployment with fixed credentials; replace them before production.
 
 The redirect URLs below assume local port-forwards. Create them with:
@@ -111,8 +114,10 @@ With an ingress, use matching `https://.../auth/callback` URLs instead.
 
 ### 1. Deploy Authentik
 
+Authentik is deployed by the chart's `authentik` Guardian partition. Wait for it
+with:
+
 ```bash
-kubectl apply -f bootstrap/auth/authentik.yaml
 kubectl -n authentik rollout status deploy/authentik-server --timeout=360s
 kubectl -n authentik rollout status deploy/authentik-worker --timeout=180s
 kubectl -n authentik port-forward svc/authentik 29020:9000
@@ -136,17 +141,12 @@ issuer:        http://authentik.authentik.svc.cluster.local:9000/application/o/m
 
 ### 2. Create a user and set the password
 
-```bash
-./scripts/create-authentik-user.sh \
-  --username alice \
-  --email alice@example.com \
-  --password 'choose-a-password'
-```
+Create the user in the Authentik admin UI (Directory → Users → Create) or with
+the Authentik API. Use the user's email as the access-policy subject.
 
 Add the matching subject to `../access/envs/<env>.yaml` and publish it with
 `guardianctl access publish` (or run the user script with `--grant` to print the
-YAML entry). The email is the subject the access policy matches. The script can
-also add Authentik groups with `--groups`.
+YAML entry). The email is the subject the access policy matches. Add Authentik groups in the same UI if your access policy uses them.
 
 ### 3. Point Guardian at Authentik
 
@@ -175,8 +175,8 @@ default) so loopback requests get no extra mutation exemption.
 The MonoFS router accepts the issuer and audience as flags with environment
 fallbacks: `--oidc-issuer` / `MONOFS_OIDC_ISSUER` and `--oidc-audience` /
 `MONOFS_OIDC_AUDIENCE`. Both forms are equivalent; the local
-`scripts/dev-kind-authentik.sh` sets the environment variables and also patches
-the flags for existing deployments. On Kubernetes, set the environment:
+The chart's Authentik partition sets these environment variables and the
+corresponding flags for you. On Kubernetes, set the environment:
 
 ```bash
 kubectl -n strata set env deploy/monofs-router \
@@ -193,7 +193,7 @@ kubectl -n strata rollout status deploy/monofs-router --timeout=120s
 
 To use the flag form instead, append `--oidc-issuer=...` and
 `--oidc-audience=monofs` to the container `args` (as
-`scripts/dev-kind-authentik.sh` does for existing deployments).
+the chart does for existing deployments).
 
 Open <http://127.0.0.1:28081>; MonoFS redirects to Authentik, and after login
 returns to the UI.
