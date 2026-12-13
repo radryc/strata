@@ -79,7 +79,7 @@ backup:
   gameDaySchedule: "0 4 1 */3 *"
   encryption: age
   keep: 10
-  # Extra `name=/absolute/path` units. Paths must be mounted into the pod.
+  # Extra `name=relative/path` units. Paths are relative to the backup root.
   units: []
   # Extra `name=/path/to.db` SQLite databases snapshotted with VACUUM INTO.
   sqliteUnits: []
@@ -204,6 +204,8 @@ secrets:
   monofsEncryptionKey: ""
   doctorIngestToken: ""
   doctorPrivacyHmacKey: ""
+  doctorRulesApiToken: ""
+  doctorBreakGlassToken: ""
   valkeyPassword: ""
   lbOidcClientSecret: ""
   agentApiToken: ""

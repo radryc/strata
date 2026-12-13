@@ -34,14 +34,21 @@ build "monofs-search" -f "$WORKSPACE/monofs/Dockerfile.search" --build-arg "KVS_
   --build-context "sse=$WORKSPACE/sse" -t "$REGISTRY/monofs-search:$TAG" "$WORKSPACE/monofs"
 build "monofs-logquery" -f "$WORKSPACE/monofs/Dockerfile.logquery" --build-arg "KVS_REF=$KVS_REF" \
   --build-context "sse=$WORKSPACE/sse" -t "$REGISTRY/monofs-logquery:$TAG" "$WORKSPACE/monofs"
+build "monofs-backup" --target backup --build-arg "KVS_REF=$KVS_REF" \
+  --build-context "sse=$WORKSPACE/sse" -t "$REGISTRY/monofs-backup:$TAG" "$WORKSPACE/monofs"
 
 build "guardiand" --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
   -t "$REGISTRY/guardiand:$TAG" "$WORKSPACE/guardian"
 build "guardian-pusher-k8s" -f "$WORKSPACE/guardian/Dockerfile.pusher-k8s" \
   --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
   -t "$REGISTRY/guardian-pusher-k8s:$TAG" "$WORKSPACE/guardian"
+for t in chaos runbook; do
+  build "guardian-$t" --target "$t" \
+    --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
+    -t "$REGISTRY/guardian-$t:$TAG" "$WORKSPACE/guardian"
+done
 
-for svc in doctor-ingest doctor-query doctor-sentinel doctor-oncall doctor-status; do
+for svc in doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost; do
   build "$svc" --build-context "monofs=$WORKSPACE/monofs" --build-context "prefetcher=$WORKSPACE/prefetcher" \
     --build-arg "DOCTOR_SERVICE=$svc" -t "$REGISTRY/$svc:$TAG" "$WORKSPACE/doctor"
 done
@@ -65,9 +72,10 @@ sed 's|COPY deploy/|COPY strata/deploy/|g' "$ROOT/deploy/bootstrap/Dockerfile" >
 build "strata-bootstrap" -f "$TMP/Dockerfile" -t "$REGISTRY/strata-bootstrap:$TAG" "$WORKSPACE"
 
 IMAGES=(
-  monofs-server monofs-router monofs-fetcher monofs-search monofs-logquery monofs-client
-  guardiand guardian-pusher-k8s doctor-ingest doctor-query doctor-sentinel doctor-oncall
-  doctor-status lb-edge kestrel k8s-top lagent-frontend lagent-backend strata-bootstrap
+  monofs-server monofs-router monofs-fetcher monofs-search monofs-logquery monofs-client monofs-backup
+  guardiand guardian-pusher-k8s guardian-chaos guardian-runbook
+  doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost
+  lb-edge kestrel k8s-top lagent-frontend lagent-backend strata-bootstrap
 )
 
 case "$CLUSTER" in
