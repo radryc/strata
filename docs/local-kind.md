@@ -1,5 +1,11 @@
 # Local developer stack on kind
 
+> **Legacy bootstrap docs.** The shell bootstrap (`scripts/bootstrap.sh`,
+> `dev-kind-up.sh`, `k8s-up.sh`, `bootstrap/`) has been retired and archived.
+> Use [install.md](install.md) and `strata up` for the supported path. Commands and
+> paths below are historical.
+
+
 This is the fastest path from a fresh clone to a running Strata platform:
 Guardian, MonoFS (including code search), Doctor (ingest, query, and sentinel),
 LB Edge, the Agent, and a sample application.

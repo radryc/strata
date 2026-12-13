@@ -1,0 +1,41 @@
+apiVersion: guardian/v1alpha1
+kind: Intent
+metadata:
+  name: platform
+spec:
+  intentType: standard
+  targetPusher: k8s-main
+  target:
+    cluster: k8s-main
+    namespace: __NAMESPACE__
+  locked: false
+  assets:
+    - type: Compute
+      name: guardiand
+      properties:
+        image: __IMAGE_REGISTRY__/guardiand:__IMAGE_TAG__
+        imagePullPolicy: IfNotPresent
+        observeExisting: true
+        ports:
+          - name: http
+            containerPort: 8090
+            servicePort: 8090
+
+    - type: Compute
+      name: guardian-pusher-k8s
+      properties:
+        image: __IMAGE_REGISTRY__/guardian-pusher-k8s:__IMAGE_TAG__
+        imagePullPolicy: IfNotPresent
+        observeExisting: true
+
+    - type: Probe
+      name: guardiand-health
+      dependsOn:
+        - guardiand
+      properties:
+        target: guardiand
+        type: http
+        url: http://guardiand.__NAMESPACE__.svc.cluster.local:8090/health
+        interval: 30s
+        timeout: 3s
+        retries: 2

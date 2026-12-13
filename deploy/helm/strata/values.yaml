@@ -7,12 +7,20 @@ images:
   # Publish images with .github/workflows/release-images.yml (multi-arch).
   registry: ghcr.io/radryc/strata
   tag: latest
+  # Tag for the one-shot strata-bootstrap image. Empty uses `tag`. Useful when
+  # rebuilding only the bootstrap image (partition push scripts) locally.
+  bootstrapTag: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
 
 tls:
   # Post-quantum TLS preference for Strata components.
   pqc: preferred
+
+guardian:
+  # Direct UI/API access in the local chart. Set true and configure OIDC in
+  # production to require authentication for UI/API reads and mutations.
+  requireUiAuth: false
 
 monofs:
   # Empty string uses the cluster's default StorageClass.
@@ -51,6 +59,9 @@ doctor:
 
 lb:
   enabled: true
+  # Guardian's Traffic inventory reads this registry. Empty uses the chart's
+  # lb-edge Service (http://lb-edge.<namespace>.svc.cluster.local:18081).
+  registryUrl: ""
   drainStore: kvs
   kvsAddr: monofs-server:9000
   drainPrefix: /lb/operator-drains/v1
@@ -178,6 +189,15 @@ coreSre:
   # Pushes the Core SRE observability partition (k8s-top, Prometheus,
   # Grafana) through Guardian after install/upgrade.
   enabled: true
+
+partitions:
+  platform:
+    # Push observe-only partitions for the Helm substrate (`guardian`,
+    # `monofs`, and `monofs-search`). They use observeExisting assets, so they
+    # adopt the chart-managed Deployments. Note that Valkey, Authentik, Doctor,
+    # LB, Agent, and Kestrel are owned by their own Guardian partitions
+    # regardless of this flag.
+    enabled: true
 
 auth:
   # Browser SSO for the MonoFS and Doctor UIs through Authentik.

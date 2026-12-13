@@ -34,3 +34,97 @@ Usage: include "strata.secretValue" (list $root $existing $key $provided)
 {{- end -}}
 {{- $value | b64enc -}}
 {{- end -}}
+
+{{/*
+partitionBundle renders a ConfigMap that contains one Guardian partition bundle:
+config.yaml, intent.yaml, and payload.yaml. The payload is the chart-rendered
+Kubernetes manifest from files/partitions/<name>.yaml, so Helm stays the values
+renderer while Guardian owns the applied resources.
+
+Usage:
+  include "strata.partitionBundle" (dict
+    "name" "doctor"
+    "role" "observability"
+    "root" $
+    "namespace" .Release.Namespace
+    "payloadNamespace" .Release.Namespace   # "" for payloads with cluster-scoped objects
+    "probes" (list (dict "name" "doctor-query" "type" "http" "url" "..."))
+  )
+*/}}
+{{- define "strata.partitionBundle" -}}
+{{- $root := .root -}}
+{{- $name := .name -}}
+{{- $role := .role -}}
+{{- $namespace := .namespace -}}
+{{- $payloadNamespace := .payloadNamespace -}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: strata-partition-{{ $name }}
+  namespace: {{ $namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ $root.Release.Name }}
+    strata.io/partition-bundle: "true"
+data:
+  config.yaml: |
+    apiVersion: guardian/v1alpha1
+    kind: Partition
+    metadata:
+      name: {{ $name }}
+      labels:
+        role: {{ $role }}
+    spec:
+      defaults:
+        probes:
+          enabled: true
+          allowExternal: true
+      deletionPolicy: destroy
+      reconciliation:
+        mode: auto
+        interval: 1m
+      labels:
+        stack: k8s
+        component: {{ $name }}
+        topology: kubernetes
+        managedBy: guardian
+  intent.yaml: |
+    apiVersion: guardian/v1alpha1
+    kind: Intent
+    metadata:
+      name: platform
+    spec:
+      intentType: standard
+      targetPusher: k8s-main
+      target:
+        cluster: k8s-main
+        namespace: {{ $namespace }}
+      locked: false
+      assets:
+        - type: K8sResource
+          name: payload
+          payload:
+            k8s: /partitions/{{ $name }}/payloads/platform.yaml
+          properties:
+            namespace: {{ $payloadNamespace | quote }}
+    {{- range $probe := .probes }}
+        - type: Probe
+          name: {{ $probe.name }}-health
+          dependsOn:
+            - payload
+          properties:
+            type: {{ $probe.type }}
+    {{- if eq $probe.type "http" }}
+            url: {{ $probe.url }}
+    {{- else }}
+            address: {{ $probe.address }}
+            port: {{ $probe.port }}
+    {{- end }}
+            interval: 30s
+            timeout: 3s
+            retries: 2
+    {{- end }}
+  payload.yaml: |
+{{ tpl ($root.Files.Get (printf "files/partitions/%s.yaml" $name)) $root | indent 4 }}
+{{- end -}}

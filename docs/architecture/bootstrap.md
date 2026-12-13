@@ -1,5 +1,11 @@
 # Bootstrap and Deployment Entry Point
 
+> **Legacy bootstrap docs.** The shell bootstrap (`scripts/bootstrap.sh`,
+> `dev-kind-up.sh`, `k8s-up.sh`, `bootstrap/`) has been retired and archived.
+> Use [install.md](../install.md) and `strata up` for the supported path. Commands and
+> paths below are historical.
+
+
 > **Scope:** `strata/` — the public umbrella repository that clones, builds, and bootstraps the platform.
 > **Deep references:** [`docs/architecture.md`](../architecture.md), [`docs/local-kind.md`](../local-kind.md), [`docs/kubernetes.md`](../kubernetes.md), [`docs/aws.md`](../aws.md).
 

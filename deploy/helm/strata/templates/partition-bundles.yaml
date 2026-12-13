@@ -1,0 +1,128 @@
+{{/*
+Guardian-owned workload bundles.
+
+These ConfigMaps carry the chart-rendered Kubernetes manifests for components
+that Guardian owns at runtime. The bootstrap Job mounts each ConfigMap and
+pushes it as a partition; Helm itself only creates the substrate (MonoFS,
+Guardian, secrets, ingress).
+*/}}
+{{- $ns := .Release.Namespace -}}
+
+{{- if .Values.valkey.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "valkey"
+  "role" "infrastructure"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" $ns
+  "probes" (list
+    (dict "name" "valkey" "type" "tcp" "address" (printf "valkey.%s.svc.cluster.local" $ns) "port" 6379)
+  )
+) }}
+{{- end }}
+
+{{- if .Values.authentik.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "authentik"
+  "role" "identity"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" ""
+  "probes" (list
+    (dict "name" "authentik-server" "type" "tcp" "address" "authentik.authentik.svc.cluster.local" "port" 9000)
+  )
+) }}
+{{- end }}
+
+{{- $doctorProbes := list
+  (dict "name" "doctor-query" "type" "tcp" "address" (printf "doctor-query.%s.svc.cluster.local" $ns) "port" 18080)
+  (dict "name" "doctor-ingest" "type" "tcp" "address" (printf "doctor-ingest.%s.svc.cluster.local" $ns) "port" 4318)
+  (dict "name" "doctor-sentinel" "type" "http" "url" (printf "http://doctor-sentinel.%s.svc.cluster.local:18082/healthz" $ns))
+  (dict "name" "doctor-oncall" "type" "http" "url" (printf "http://doctor-oncall.%s.svc.cluster.local:18083/healthz" $ns))
+  (dict "name" "doctor-status" "type" "http" "url" (printf "http://doctor-status.%s.svc.cluster.local:18084/healthz" $ns))
+-}}
+{{- if .Values.doctor.rules.enabled }}
+{{- $doctorProbes = append $doctorProbes (dict "name" "doctor-rules" "type" "http" "url" (printf "http://doctor-rules.%s.svc.cluster.local:18081/healthz" $ns)) -}}
+{{- end }}
+{{ include "strata.partitionBundle" (dict
+  "name" "doctor"
+  "role" "observability"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" $ns
+  "probes" $doctorProbes
+) }}
+
+{{- if .Values.lb.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "lb"
+  "role" "traffic"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" ""
+  "probes" (list
+    (dict "name" "lb-edge" "type" "http" "url" (printf "http://lb-edge.%s.svc.cluster.local:18081/healthz" $ns))
+  )
+) }}
+{{- end }}
+
+{{- if .Values.agent.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "agent"
+  "role" "assistance"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" $ns
+  "probes" (list
+    (dict "name" "lagent-backend" "type" "http" "url" (printf "http://lagent-backend.%s.svc.cluster.local:8090/api/health" $ns))
+    (dict "name" "lagent-nightwatch" "type" "tcp" "address" (printf "lagent-nightwatch.%s.svc.cluster.local" $ns) "port" 8091)
+    (dict "name" "lagent-frontend" "type" "http" "url" (printf "http://lagent-frontend.%s.svc.cluster.local:3000/" $ns))
+  )
+) }}
+{{- end }}
+
+{{- if .Values.kestrel.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "kestrel"
+  "role" "collaboration"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" $ns
+  "probes" (list
+    (dict "name" "kestrel" "type" "http" "url" (printf "http://kestrel.%s.svc.cluster.local:8080/healthz" $ns))
+  )
+) }}
+{{- end }}
+
+{{- if .Values.backup.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "backup"
+  "role" "resilience"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" $ns
+  "probes" (list)
+) }}
+{{- end }}
+
+{{- if .Values.chaos.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "chaos"
+  "role" "resilience"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" ""
+  "probes" (list)
+) }}
+{{- end }}
+
+{{- if .Values.runbook.worker.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "runbook"
+  "role" "automation"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" ""
+  "probes" (list)
+) }}
+{{- end }}

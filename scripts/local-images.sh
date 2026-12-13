@@ -63,7 +63,7 @@ build "lagent-backend" --build-context "prefetcher=$WORKSPACE/prefetcher" \
   --build-arg "MONOFS_CLIENT_IMAGE=$REGISTRY/monofs-client:$TAG" \
   -t "$REGISTRY/lagent-backend:$TAG" "$WORKSPACE/agent/backend"
 
-# The bootstrap image ships guardianctl + the Core SRE partition. The repo
+# The bootstrap image ships guardianctl + the Core SRE and platform partition bundles. The repo
 # Dockerfile expects the public checkout at the build-context root; adapt the
 # COPY paths for the workspace layout.
 TMP="$(mktemp -d)"

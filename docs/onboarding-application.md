@@ -1,5 +1,11 @@
 # Onboard an application from its own repository
 
+> **Legacy bootstrap docs.** The shell bootstrap (`scripts/bootstrap.sh`,
+> `dev-kind-up.sh`, `k8s-up.sh`, `bootstrap/`) has been retired and archived.
+> Use [install.md](install.md) and `strata up` for the supported path. Commands and
+> paths below are historical.
+
+
 Strata expects each application to own a **dedicated partition** inside its
 repository. Guardian reads that partition, compiles it, and reconciles it to the
 target pusher (Kubernetes or AWS).
@@ -130,26 +136,21 @@ pushing the partition.
 
 ## 4. Onboard the repository
 
-### Local kind
+### Local kind / existing cluster
+
+Point `guardianctl` at MonoFS, then import the app's partition bundle:
 
 ```bash
-cd ../strata
-./scripts/onboard-app.sh --repo ../my-app
+export GUARDIAN_MONOFS_ROUTER=127.0.0.1:19090
+export GUARDIAN_MONOFS_TOKEN="$(kubectl -n strata get secret strata-secrets \
+  -o jsonpath='{.data.MONOFS_TOKEN}' | base64 -d)"
+export GUARDIAN_MONOFS_ALLOW_PLAINTEXT=true
+
+guardianctl repo import --name my-app --source ../my-app --partition my-app
 ```
 
-For the sample app, this is already done by `dev-kind-up.sh`.
-
-### Existing Kubernetes cluster
-
-```bash
-export GUARDIAN_URL=http://guardian.example.com
-./scripts/onboard-app.sh --repo ../my-app
-```
-
-The script reads `.guardian/config.yaml` and pushes
-`guardian/partitions/<name>` directly. Pass `--register` to also record the
-repository in Guardian (`repo add` + `repo import`) for repo-driven syncs; the
-pusher must already be registered for that mode.
+Use the equivalent router/token for a remote cluster (or the Guardian UI). The
+sample app lives under `examples/onboarding-app`; import it the same way.
 
 For an AWS pusher, set the pusher name in `.guardian/config.yaml` and the
 account/region in the intent. `--pusher` is only needed with `--register`.
@@ -215,10 +216,9 @@ Guardian exposes drift and apply failures in the UI and through `intent status`.
 
 ## What the bootstrap prepared for you
 
-`bootstrap/partitions/onboarding-app/` is a ready-to-render partition. The only
-placeholder is `__APP_IMAGE__`, which the local bootstrap replaces with the
-image it just built. It contains no private keys or account IDs, so it is safe
-to commit and easy for `dev-kind-up.sh` to modify.
+`examples/onboarding-app/` is a ready-to-render example repository with a
+`.guardian/config.yaml`. It contains no private keys or account IDs, so it is
+safe to copy and commit.
 
 The sample application under `examples/onboarding-app/` is the same layout as a
 real application repository and can be copied as a starting point.

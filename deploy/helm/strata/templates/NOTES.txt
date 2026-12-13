@@ -24,5 +24,8 @@ Ingress:
 Check status:
   kubectl -n {{ .Release.Namespace }} get pods
 
-The Core SRE partition (k8s-top, Prometheus, Grafana) is pushed through
-Guardian by the post-install Job when `coreSre.enabled=true`.
+The Helm release owns only the substrate: MonoFS, Guardian, the shared Secret,
+and ingress. Guardian owns the rest through partitions pushed by the
+post-install Job: Valkey, Authentik, Doctor, LB, Agent, Kestrel, and Core SRE.
+Observe-only partitions for the substrate (`guardian`, `monofs`,
+`monofs-search`) are pushed when `partitions.platform.enabled=true`.

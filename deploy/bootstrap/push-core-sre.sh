@@ -33,6 +33,6 @@ guardianctl --monofs-router "$GUARDIAN_MONOFS_ROUTER" --monofs-token "$GUARDIAN_
 
 echo "==> reconciling core-sre"
 guardianctl --monofs-router "$GUARDIAN_MONOFS_ROUTER" --monofs-token "$GUARDIAN_MONOFS_TOKEN" \
-  partition reconcile --partition core-sre || true
+  partition reconcile --partition core-sre --force-apply || true
 
 echo "==> core-sre partition pushed"

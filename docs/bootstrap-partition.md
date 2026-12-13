@@ -1,25 +1,23 @@
 # Prepared bootstrap partition
 
-The public bootstrap ships a ready-to-render partition at:
+> **Legacy bootstrap docs.** The shell bootstrap (`scripts/bootstrap.sh`,
+> `dev-kind-up.sh`, `k8s-up.sh`, `bootstrap/`) has been retired and archived.
+> Use [install.md](install.md) and `strata up` for the supported path. Commands and
+> paths below are historical.
+
+
+The public repository ships a prepared example app at:
 
 ```text
-bootstrap/partitions/onboarding-app/
-├── config.yaml
-└── intents/app.yaml
+examples/onboarding-app/
+├── .guardian/config.yaml
+├── app/
+└── README.md
 ```
 
 It is deliberately free of private keys, account IDs, and registry credentials.
-The only dynamic values are placeholders:
-
-| Placeholder | Replaced by | Value in the local quickstart |
-|---|---|---|
-| `__APP_IMAGE__` | `dev-kind-up.sh` / `render_template` | `strata/onboarding-app:dev` |
-
-The same renderer also handles `__IMAGE_PREFIX__`, `__IMAGE_TAG__`, and
-`__NAMESPACE__` in the platform manifests under `bootstrap/k8s/`.
-
-`dev-kind-up.sh` renders the partition into `.strata/partitions/` and pushes it
-with `guardianctl partition push`. The checked-in files are never modified.
+The chart owns the platform workloads; this example shows the application-owned
+partition layout imported with `guardianctl repo import`.
 
 ## Customize it
 
@@ -27,7 +25,7 @@ Copy the directory into your application repository:
 
 ```bash
 mkdir -p ../my-app/guardian/partitions
-cp -R bootstrap/partitions/onboarding-app ../my-app/guardian/partitions/my-app
+cp -R examples/onboarding-app ../my-app
 ```
 
 Then:
@@ -36,7 +34,7 @@ Then:
 2. set the image reference in `intents/app.yaml`;
 3. adjust the namespace and resources;
 4. add the matching `.guardian/config.yaml` (see the sample application);
-5. push it with `./scripts/onboard-app.sh --repo ../my-app` (or register the
+5. push it with `guardianctl repo import --name my-app --source ../my-app` (or register the
    repository with `guardianctl repo add` + `repo import`).
 
 ## Secrets

@@ -1,0 +1,21 @@
+apiVersion: guardian/v1alpha1
+kind: Partition
+metadata:
+  name: monofs
+  labels:
+    role: platform
+spec:
+  # Single-node MonoFS. The chart owns the Deployment and PVC; the partition
+  # observes the server/router/fetcher so Guardian reports their health.
+  defaults:
+    probes:
+      enabled: true
+  deletionPolicy: orphan
+  reconciliation:
+    mode: auto
+    interval: 1m
+  labels:
+    stack: k8s
+    component: monofs
+    topology: kubernetes
+    managedBy: guardian
