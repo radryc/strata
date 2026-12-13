@@ -37,6 +37,9 @@ valkey:
   enabled: true
 
 doctor:
+  # doctor-rules: leader-elected recording-rule evaluator + rule API (P0-03).
+  rules:
+    enabled: true
   sentinel:
     deliveryEnabled: "false"
     defaultReceiver: ""
@@ -62,6 +65,49 @@ lb:
     authUrl: ""
     tokenUrl: ""
     endSessionUrl: ""
+
+# P0-10 backup + disaster recovery. The CronJob runs `monofs-backup worker`
+# daily and a restore drill weekly against the manifests it produced. The
+# backup and manifest directories live on the `strata-backup` PVC. Enable
+# `sources.*` to mount the live component PVCs read-only into the backup pod
+# (single-node clusters; RWO volumes can block cross-node scheduling).
+backup:
+  enabled: false
+  schedule: "0 2 * * *"
+  drillSchedule: "0 3 * * 0"
+  # Quarterly isolated restore into a throw-away target, with a signed report.
+  gameDaySchedule: "0 4 1 */3 *"
+  encryption: age
+  keep: 10
+  # Extra `name=/absolute/path` units. Paths must be mounted into the pod.
+  units: []
+  # Extra `name=/path/to.db` SQLite databases snapshotted with VACUUM INTO.
+  sqliteUnits: []
+  sources:
+    monofs: false
+    kestrel: false
+  persistence:
+    size: 10Gi
+    storageClassName: ""
+
+# P0-08 chaos engineering. Chaos Mesh must already be installed; the worker
+# only scans experiment manifests and drives the CRDs. Staging only by default.
+chaos:
+  enabled: false
+  interval: 5m
+  allowProduction: false
+  storageSize: 2Gi
+
+# P0-06 runbook worker. guardiand already runs the in-process worker; enable
+# this only when you want a separate, rate-isolated worker deployment.
+runbook:
+  worker:
+    enabled: false
+    interval: 5s
+    storageSize: 1Gi
+    allowWrites: false
+    allowScript: false
+    scriptImages: []
 
 agent:
   enabled: true
@@ -165,3 +211,7 @@ secrets:
   nightwatchProxyToken: ""
   doctorSentinelFcbWebhookSecret: ""
   grafanaAdminPassword: ""
+  # Generated when backup.enabled=true.
+  backupDrillSecret: ""
+  backupApprovalKey: ""
+  monofsAdminToken: ""

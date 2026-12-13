@@ -1,0 +1,208 @@
+{{- if .Values.backup.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: strata-backup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: backup
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.backup.persistence.storageClassName }}
+  storageClassName: {{ .Values.backup.persistence.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.persistence.size }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: monofs-backup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: monofs-backup
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: { app: monofs-backup }
+        spec:
+          restartPolicy: OnFailure
+          {{- if .Values.backup.sources.monofs }}
+          initContainers:
+            - name: monofs-metadata-checkpoint
+              image: {{ .Values.images.registry }}/monofs-backup:{{ .Values.images.tag }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  if [ -z "${MONOFS_ADMIN_TOKEN:-}" ]; then
+                    echo "MONOFS_ADMIN_TOKEN is empty; skipping metadata checkpoint"
+                    exit 0
+                  fi
+                  stop="$(date -u +%Y%m%dT%H%M%SZ)"
+                  curl -fsS -X POST \
+                    -H "Authorization: Bearer ${MONOFS_ADMIN_TOKEN}" \
+                    -H "Content-Type: application/json" \
+                    -d "{\"dir\":\"/data/checkpoints/current\"}" \
+                    "http://monofs-server:9100/admin/checkpoint"
+              env:
+                - name: MONOFS_ADMIN_TOKEN
+                  valueFrom:
+                    secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ADMIN_TOKEN }
+              volumeMounts:
+                - { name: monofs-data, mountPath: /data }
+          {{- end }}
+          containers:
+            - name: backup
+              image: {{ .Values.images.registry }}/monofs-backup:{{ .Values.images.tag }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              args:
+                - worker
+                - --dir=/backup
+                - --out=/backup/manifests
+                - --once
+                - --keep={{ .Values.backup.keep }}
+                - --encryption={{ .Values.backup.encryption }}
+                - --id-prefix={{ .Release.Name }}-backup
+                {{- range $unit := .Values.backup.units }}
+                - --unit={{ $unit }}
+                {{- end }}
+                {{- if .Values.backup.sources.monofs }}
+                - --unit=monofs=/backup/sources/monofs
+                - --unit=monofs-meta=/backup/sources/monofs/checkpoints
+                {{- end }}
+                {{- if .Values.backup.sources.kestrel }}
+                - --sqlite-unit=kestrel=/backup/sources/kestrel/kestrel.db
+                {{- end }}
+                {{- range $unit := .Values.backup.sqliteUnits }}
+                - --sqlite-unit={{ $unit }}
+                {{- end }}
+              env:
+                - name: STRATA_TLS_PQC
+                  value: "{{ .Values.tls.pqc }}"
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+                {{- if .Values.backup.sources.monofs }}
+                - { name: monofs-data, mountPath: /backup/sources/monofs, readOnly: true }
+                {{- end }}
+                {{- if .Values.backup.sources.kestrel }}
+                - { name: kestrel-data, mountPath: /backup/sources/kestrel, readOnly: true }
+                {{- end }}
+          volumes:
+            - name: backup
+              persistentVolumeClaim: { claimName: strata-backup }
+            {{- if .Values.backup.sources.monofs }}
+            - name: monofs-data
+              persistentVolumeClaim: { claimName: monofs-data, readOnly: true }
+            {{- end }}
+            {{- if .Values.backup.sources.kestrel }}
+            - name: kestrel-data
+              persistentVolumeClaim: { claimName: kestrel-data, readOnly: true }
+            {{- end }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: monofs-backup-drill
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: monofs-backup-drill
+spec:
+  schedule: {{ .Values.backup.drillSchedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels: { app: monofs-backup-drill }
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: drill
+              image: {{ .Values.images.registry }}/monofs-backup:{{ .Values.images.tag }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  set -eu
+                  mkdir -p /backup/drills
+                  [ -d /backup/manifests ] || exit 0
+                  found=0
+                  for manifest in /backup/manifests/*.json; do
+                    [ -f "$manifest" ] || continue
+                    found=1
+                    monofs-backup drill --manifest "$manifest" --dir /backup \
+                      --secret "$STRATA_BACKUP_DRILL_SECRET" \
+                      --out "/backup/drills/$(basename "$manifest" .json)-drill.json"
+                  done
+                  [ "$found" = 1 ] || echo "no backup manifests yet"
+              env:
+                - name: STRATA_TLS_PQC
+                  value: "{{ .Values.tls.pqc }}"
+                - name: STRATA_BACKUP_DRILL_SECRET
+                  valueFrom:
+                    secretKeyRef: { name: {{ include "strata.secretName" . }}, key: STRATA_BACKUP_DRILL_SECRET }
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+          volumes:
+            - name: backup
+              persistentVolumeClaim: { claimName: strata-backup }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: monofs-backup-game-day
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: monofs-backup-game-day
+spec:
+  schedule: {{ .Values.backup.gameDaySchedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        metadata:
+          labels: { app: monofs-backup-game-day }
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: game-day
+              image: {{ .Values.images.registry }}/monofs-backup:{{ .Values.images.tag }}
+              imagePullPolicy: {{ .Values.images.pullPolicy }}
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  set -eu
+                  mkdir -p /backup/game-day
+                  manifest="$(ls -1 /backup/manifests/*.json 2>/dev/null | tail -n1 || true)"
+                  if [ -z "$manifest" ]; then echo "no backup manifests yet"; exit 0; fi
+                  report="/backup/game-day/report-$(date -u +%Y%m%dT%H%M%SZ).json"
+                  monofs-backup restore --manifest "$manifest" --dir /backup \
+                    --target /backup/game-day/current --force --out "$report"
+                  rm -rf /backup/game-day/current
+                  echo "game-day restore report: $report"
+              env:
+                - name: STRATA_TLS_PQC
+                  value: "{{ .Values.tls.pqc }}"
+              volumeMounts:
+                - { name: backup, mountPath: /backup }
+          volumes:
+            - name: backup
+              persistentVolumeClaim: { claimName: strata-backup }
+{{- end }}

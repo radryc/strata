@@ -385,3 +385,80 @@ spec:
   selector: { app: doctor-status }
   ports:
     - { name: http, port: 18084, targetPort: http }
+{{- if .Values.doctor.rules.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: doctor-rules
+  namespace: {{ .Release.Namespace }}
+  labels: { app: doctor-rules }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: doctor-rules }
+  template:
+    metadata:
+      labels: { app: doctor-rules }
+    spec:
+      containers:
+        - name: rules
+          image: {{ .Values.images.registry }}/doctor-rules:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_RULES_ENABLED
+              value: "true"
+            - name: DOCTOR_RULES_HTTP_ADDR
+              value: 0.0.0.0:18081
+            # The ruler evaluates recording rules against doctor-query and
+            # stores rule groups/leases under the MonoFS rule root.
+            - name: DOCTOR_RULES_QUERY_URL
+              value: http://doctor-query.{{ .Release.Namespace }}.svc.cluster.local:18080
+            - name: DOCTOR_RULES_STORE_ROOT
+              value: /doctor/v1/rules
+            - name: DOCTOR_RULES_LEASE_TTL
+              value: 30s
+            - name: DOCTOR_RULES_LEASE_RENEW
+              value: 10s
+            - name: DOCTOR_DEFAULT_TENANT
+              value: default
+            - name: DOCTOR_MONOFS_LOGENGINE_ADDR
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: DOCTOR_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: DOCTOR_MONOFS_TLS_REQUIRE
+              value: "false"
+            - name: DOCTOR_MONOFS_CLIENT_ID
+              value: doctor-rules
+          ports:
+            - { name: http, containerPort: 18081 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: doctor-rules
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: doctor-rules }
+  ports:
+    - { name: http, port: 18081, targetPort: http }
+{{- end }}

@@ -4,7 +4,7 @@ Phase 0 installs the **control plane** on any Kubernetes cluster:
 
 - MonoFS (server, router, fetcher, search, DuckDB logquery)
 - Guardian (daemon + Kubernetes pusher)
-- Doctor (ingest, query, sentinel, oncall, status)
+- Doctor (ingest, query, rules, sentinel, oncall, status)
 - lb-edge
 - Agent (frontend + backend)
 - Valkey L2 (optional, on by default)
@@ -113,7 +113,9 @@ that pushes the `core-sre` partition through Guardian. Guardian then deploys:
 | `grafana` | Prometheus datasource, `grafana.strata.local` |
 
 `k8s-top` needs the Kubernetes metrics API. Managed clusters normally provide
-it; kind does not. Install `metrics-server` once for local clusters:
+it; kind does not. `strata up` installs a pinned `metrics-server` on kind
+(skip it with `--skip-metrics-server`). When installing the chart directly,
+install `metrics-server` once for local clusters:
 
 ```bash
 kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
@@ -137,6 +139,39 @@ The OpenTelemetry collector is deferred: the published
 missing dynamic loader (`exec /otelcol-contrib: no such file or directory`).
 `k8s-top` exports directly to Doctor's OTLP endpoint until a working image is
 pinned.
+
+### P0 backups (opt-in)
+
+`backup.enabled=true` adds the P0-10 pipeline to the chart:
+
+- `monofs-backup` CronJob (`backup.schedule`, daily by default) writes an
+  encrypted manifest with checksums.
+- `monofs-backup-drill` CronJob (`backup.drillSchedule`, weekly by default)
+  verifies the newest manifests and records measured RTO reports.
+- `strata-backup` PVC holds the backup and manifest directories.
+
+Mount the live component volumes read-only with `backup.sources.monofs=true`
+and/or `backup.sources.kestrel=true` on single-node clusters:
+
+```yaml
+backup:
+  enabled: true
+  sources:
+    monofs: true
+    kestrel: true
+```
+
+Extra paths can be passed as `name=/absolute/path` via `backup.units`.
+
+### Chaos engineering and the runbook worker (opt-in)
+
+`chaos.enabled=true` runs the P0-08 `guardian-chaos` worker against Chaos Mesh
+CRDs (Chaos Mesh must already be installed; staging only unless
+`chaos.allowProduction=true`).
+
+`runbook.worker.enabled=true` runs a separate P0-06 `guardian-runbook` worker
+alongside the in-process worker in `guardiand`; use it when you want queue
+polling isolated from the control plane.
 
 ## Authentik + Kestrel
 

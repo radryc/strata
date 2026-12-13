@@ -75,6 +75,7 @@ Up flags:
   --ingress-class string  ingress class (default nginx for kind, traefik for k3d)
   --local                 build sibling images and load them before installing
   --skip-cluster          do not create the kind/k3d cluster
+  --skip-metrics-server   do not install metrics-server on kind
   --no-wait               do not wait for the release to become ready
 
 Down flags:
@@ -155,6 +156,7 @@ func cmdUp(args []string) error {
 	ingressClass := fs.String("ingress-class", "", "ingress class")
 	local := fs.Bool("local", false, "build and load local images")
 	skipCluster := fs.Bool("skip-cluster", false, "do not create the cluster")
+	skipMetricsServer := fs.Bool("skip-metrics-server", false, "do not install metrics-server on kind")
 	noWait := fs.Bool("no-wait", false, "do not wait for readiness")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -184,6 +186,15 @@ func cmdUp(args []string) error {
 			}
 			if class == "nginx" {
 				if err := ensureIngressNginx(t, c.dryRun); err != nil {
+					return err
+				}
+			}
+			// k8s-top (core-sre) and the cost/coverage dashboards read the
+			// metrics API. Kind does not ship metrics-server; install it and
+			// accept the self-signed kubelet certificate before the Helm
+			// post-install job reconciles the partition.
+			if !*skipMetricsServer {
+				if err := ensureMetricsServer(t, c.dryRun); err != nil {
 					return err
 				}
 			}
@@ -326,6 +337,20 @@ func ensureIngressNginx(t target, dryRun bool) error {
 	}
 	return run(dryRun, "kubectl", append([]string{"-n", "ingress-nginx", "wait", "--for=condition=ready", "pod",
 		"--selector=app.kubernetes.io/component=controller", "--timeout=180s"}, t.kubectlFlags()...)...)
+}
+
+func ensureMetricsServer(t target, dryRun bool) error {
+	const manifest = "https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml"
+	if err := run(dryRun, "kubectl", append([]string{"apply", "-f", manifest}, t.kubectlFlags()...)...); err != nil {
+		return err
+	}
+	// kind kubelets present self-signed certificates.
+	_ = run(dryRun, "kubectl", append([]string{"-n", "kube-system", "patch", "deploy", "metrics-server",
+		"--type=json", "-p",
+		`[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]`},
+		t.kubectlFlags()...)...)
+	return run(dryRun, "kubectl", append([]string{"-n", "kube-system", "rollout", "status",
+		"deploy/metrics-server", "--timeout=180s"}, t.kubectlFlags()...)...)
 }
 
 func buildLocalImages(registry, tag, cluster, name string, dryRun bool) error {
