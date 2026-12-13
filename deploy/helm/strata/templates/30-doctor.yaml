@@ -207,6 +207,11 @@ spec:
             # identity signatures; accept the doctor-query proxy as-is.
             - name: DOCTOR_SENTINEL_AUTH_ALLOW_ALL
               value: "true"
+            # Incident board: the dashboard panel and /incidents page call
+            # /v1/incidents through doctor-query. Without this the Sentinel
+            # routes are not registered and the panel shows a 404.
+            - name: DOCTOR_SENTINEL_INCIDENTS_ENABLED
+              value: "true"
             # FCB is the built-in default receiver. It is enabled when an
             # fcm-bridge backend is configured; see scripts/bootstrap.sh.
             - name: DOCTOR_SENTINEL_DEFAULT_RECEIVER
