@@ -1,0 +1,211 @@
+{{- if .Values.atlas.enabled }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: atlas-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: atlas
+    app.kubernetes.io/component: agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: strata-atlas-agent
+  labels:
+    app.kubernetes.io/name: atlas
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "pods", "events", "configmaps", "services", "namespaces"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale", "replicasets"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["karpenter.sh"]
+    resources: ["nodeclaims", "nodepools"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["httproutes", "backendtlspolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["gateway.envoyproxy.io"]
+    resources: ["backends"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: strata-atlas-agent
+  labels:
+    app.kubernetes.io/name: atlas
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: strata-atlas-agent
+subjects:
+  - kind: ServiceAccount
+    name: atlas-agent
+    namespace: {{ .Release.Namespace }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: atlas-state
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: atlas
+spec:
+  accessModes: ["ReadWriteOnce"]
+  {{- if .Values.atlas.storageClassName }}
+  storageClassName: {{ .Values.atlas.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.atlas.storageSize | default "1Gi" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlasd
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: atlas
+    app.kubernetes.io/component: control-plane
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: atlas
+      app.kubernetes.io/component: control-plane
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: atlas
+        app.kubernetes.io/component: control-plane
+    spec:
+      containers:
+        - name: atlasd
+          image: {{ .Values.images.registry }}/atlasd:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: ATLAS_HTTP_LISTEN
+              value: ":{{ .Values.atlas.httpPort | default 8088 }}"
+            - name: ATLAS_GRPC_LISTEN
+              value: ":{{ .Values.atlas.grpcPort | default 8089 }}"
+            - name: ATLAS_STORE_DIR
+              value: /var/lib/atlas
+            - name: ATLAS_MODE
+              value: {{ .Values.atlas.mode | default "observe" | quote }}
+            - name: ATLAS_RECONCILE_INTERVAL
+              value: {{ .Values.atlas.reconcileInterval | default "5s" | quote }}
+            - name: ATLAS_ENABLED
+              value: "true"
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: ATLAS_TOKEN
+            - name: ATLAS_OTEL_ENDPOINT
+              value: {{ printf "http://otel-collector.otel.svc.cluster.local:4317" | quote }}
+          ports:
+            - { name: http, containerPort: {{ .Values.atlas.httpPort | default 8088 }} }
+            - { name: grpc, containerPort: {{ .Values.atlas.grpcPort | default 8089 }} }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          volumeMounts:
+            - { name: atlas-state, mountPath: /var/lib/atlas }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+      volumes:
+        - name: atlas-state
+          persistentVolumeClaim:
+            claimName: atlas-state
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlasd
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: atlas
+spec:
+  selector:
+    app.kubernetes.io/name: atlas
+    app.kubernetes.io/component: control-plane
+  ports:
+    - { name: http, port: {{ .Values.atlas.httpPort | default 8088 }}, targetPort: http }
+    - { name: grpc, port: {{ .Values.atlas.grpcPort | default 8089 }}, targetPort: grpc }
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: atlas-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: atlas
+    app.kubernetes.io/component: agent
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: atlas
+      app.kubernetes.io/component: agent
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: atlas
+        app.kubernetes.io/component: agent
+    spec:
+      serviceAccountName: atlas-agent
+      containers:
+        - name: atlas-agent
+          image: {{ .Values.images.registry }}/atlas-agent:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: ATLAS_POOL
+              value: {{ .Values.atlas.pool | default "aws-eu" | quote }}
+            - name: ATLAS_CLUSTER_NAME
+              value: {{ .Values.atlas.clusterName | quote }}
+            - name: ATLAS_OWNED_POOLS
+              value: {{ .Values.atlas.ownedPools | quote }}
+            - name: ATLAS_ATLASD_ADDR
+              value: {{ printf "atlasd.%s.svc.cluster.local:%v" .Release.Namespace (.Values.atlas.grpcPort | default 8089) | quote }}
+            - name: ATLAS_STORE_DIR
+              value: /var/lib/atlas
+            - name: ATLAS_HOME_POOL
+              value: {{ .Values.atlas.homePool | quote }}
+            - name: ATLAS_GATEWAY_NAME
+              value: {{ .Values.atlas.gatewayName | quote }}
+            - name: ATLAS_GATEWAY_NAMESPACE
+              value: {{ .Values.atlas.gatewayNamespace | quote }}
+            - name: ATLAS_LOCAL_TIER2_SERVICE
+              value: {{ .Values.atlas.localTier2Service | quote }}
+            - name: ATLAS_CA_CONFIGMAP
+              value: {{ .Values.atlas.caConfigMap | quote }}
+            - name: ATLAS_POOL_ENDPOINTS
+              value: {{ .Values.atlas.poolEndpoints | quote }}
+            - name: ATLAS_SUPPLY_INTERVAL
+              value: {{ .Values.atlas.supplyInterval | default "5s" | quote }}
+          ports:
+            - { name: health, containerPort: 8091 }
+          readinessProbe:
+            httpGet: { path: /readyz, port: health }
+          livenessProbe:
+            httpGet: { path: /healthz, port: health }
+          volumeMounts:
+            - { name: atlas-state, mountPath: /var/lib/atlas }
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+      volumes:
+        - name: atlas-state
+          emptyDir: {}
+{{- end }}

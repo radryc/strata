@@ -161,6 +161,30 @@ runbook:
     allowScript: false
     scriptImages: []
 
+# P0-32 Atlas active multi-cloud capacity management. Dark-shipped by default:
+# Phase 1 deploys atlasd + atlas-agent when enabled=false -> flip to true after
+# validating observe-mode traces.
+atlas:
+  enabled: false
+  mode: observe
+  host: atlas.strata.local
+  httpPort: 8088
+  grpcPort: 8089
+  pool: aws-eu
+  clusterName: prod-aws-eu-1
+  ownedPools: aws-eu
+  homePool: ""
+  gatewayName: ""
+  gatewayNamespace: ""
+  localTier2Service: ""
+  caConfigMap: strata-tlsx-ca
+  poolEndpoints: "{}"
+  reconcileInterval: 5s
+  supplyInterval: 5s
+  storageSize: 1Gi
+  storageClassName: ""
+  token: ""
+
 agent:
   enabled: true
   llm:
@@ -278,3 +302,4 @@ secrets:
   backupDrillSecret: ""
   backupApprovalKey: ""
   monofsAdminToken: ""
+  atlasToken: ""
