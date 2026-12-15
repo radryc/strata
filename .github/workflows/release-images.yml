@@ -65,9 +65,11 @@ jobs:
           - { name: lagent-frontend,    repo: agent,    path: agent,    context: agent/frontend, file: Dockerfile }
           - { name: kestrel,            repo: kestrel,  path: kestrel,  context: kestrel,  file: Dockerfile }
           - { name: k8s-top,            repo: k8s-top,  path: k8s-top,  context: k8s-top,  file: Dockerfile }
+          - { name: s3-emulator,        repo: strata,   path: strata,   context: .,         file: deploy/s3-emulator/Dockerfile }
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - if: matrix.repo != 'strata'
+        uses: actions/checkout@v4
         with:
           repository: radryc/${{ matrix.repo }}
           path: ${{ matrix.path }}

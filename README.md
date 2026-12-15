@@ -122,6 +122,12 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 Log in once at <http://authentik.strata.local>, then open MonoFS, Doctor, or
 Kestrel — they redirect through Authentik and back.
 
+> On first boot Authentik runs its database migrations, which can take 1–2
+> minutes on kind. During that window `authentik.strata.local` returns `503`
+> (no Ready endpoint yet). `strata up --local` waits for the migration and
+> server readiness before returning; if you installed the chart with raw
+> `helm`, wait with `kubectl -n authentik rollout status deploy/authentik-server`.
+
 Retrieve the generated Grafana admin password:
 
 ```bash
@@ -206,35 +212,68 @@ management.
 
 ## Guided feature tour
 
-Once `strata up` is running, the repository ships an interactive walkthrough
-that exercises the real CLIs and APIs one feature at a time:
+Once `strata up` is running, the repository ships an interactive tour that
+exercises the real CLIs and APIs one feature at a time. With no arguments it
+starts a small local browser dashboard (stdlib HTTP server) where you can pick
+steps, watch live output, and see the same UI checklists:
 
 ```bash
-./scripts/strata-demo.py          # menu
-./scripts/strata-demo.py --all --yes
+./scripts/strata-demo.py                    # browser dashboard (opens :19099)
+./scripts/strata-demo.py --cli              # terminal menu
+./scripts/strata-demo.py --all --yes        # complete automated CLI tour
+./scripts/strata-demo.py --step control     # one feature (repeatable)
+./scripts/strata-demo.py --web --port 19099 --no-open
 ./scripts/strata-demo.py --list
 make demo
 ```
 
-The tour walks `RUN → CHECK → PUSH → SEE` for:
+Every step prints concrete **CHECK IN UI** blocks (URL + what to verify) next
+to the CLI/API output, and the web dashboard embeds the same checklists and
+live log. The tour covers all components and P0 SRE features:
 
-| Step | What you see |
+| Step | What you see / verify |
 |---|---|
-| Overview | cluster, Helm release, every partition, MonoFS health, UIs |
+| Overview | cluster, Helm release, every partition, distributed MonoFS (3 nodes, 2 routers, 2 fetchers, S3 emulator), UIs |
 | Desired state | partition → intent → assets → MonoFS files |
-| Control loop | push a Compute partition, probe it, drift it, watch Guardian heal, LB route + drain/restore |
-| MonoFS | storage nodes, repositories, fetchers, monorepo view, upload/read |
-| Doctor | OTLP ingest, trace/log discovery, Guardian probes, recording rules, SLOs |
-| Agent | personas, tool catalog, model profiles, Nightwatch |
-| Backup | trigger the backup CronJob and read the verified manifest |
-| More | asset catalog, assignments, tags, rollouts, LB inventory, drains |
-| Cleanup | remove the ephemeral demo partition, SLO, and rule group |
+| Control loop | push a Compute partition + probe, drift/delete it, watch Guardian heal, **fail (scale 0), observe probe down, heal**, LB route + drain/restore |
+| MonoFS | nodes/KVS/fetchers, monorepo view, code search, upload repo via API, edit + re-ingest, verify v2 content |
+| Doctor | OTLP ingest, trace/log discovery, privacy redaction, Guardian probes, recording rules, SLOs |
+| App depth (P0-07) | RUM SDK/ingest + summary, pprof/OTLP profiles, error issues + status lifecycle |
+| On-call (P0-01) | schedules, overrides, escalation policies |
+| Status page (P0-02) | internal page, observations/hysteresis, incident update, feed/API |
+| Alerting (P0-03) | Sentinel log + trace count/rate rules, preview/test, silence, alert lifecycle |
+| Metrics ACL (P0-04) | preview, rejected-series log, query behavior; enforce via `DOCTOR_METRICS_ACL=enforce` |
+| Supply chain (P0-05) | policy + waivers, attestation put/show/verify (pass + blocked), Kyverno admission policy |
+| Runbooks (P0-06) | validate, dry-run with approval, standalone worker status |
+| Chaos (P0-08) | guards/plan/dry-run, real Chaos Mesh CRD run when installed, otherwise real `kubectl delete pod` fault + recovery |
+| FinOps (P0-09) | rightsize, EWMA forecast, anomaly scan, publish batch to Doctor cost API |
+| FCB | partition receiver routing (FCB + Kestrel split), page creation, signed ack/nack callback, resolve |
+| Kestrel | project, issue workflow, comments, evidence links, review/check/decision, inbox, events |
+| Agent | personas, tool catalog, model profiles, Nightwatch overview/assignments |
+| Backup / DR (P0-10) | catalog via CLI + Doctor API, run backup, restore drill, and game-day isolated restore as one-off Jobs |
+| More | inventory, assignments, tags, rollouts, LB inventory, drains, security surface |
+| Roadmap | honest list of design-only capabilities and their boundaries |
+| Cleanup | remove demo partition, SLO, rule/alert groups |
 
-The only writes are the `strata-demo` partition, a tiny demo MonoFS upload, a
-demo SLO/rule group, and one backup Job. Port-forwards are created and cleaned
-up automatically. Run it from the workspace checkout: it uses the sibling
-repos' CLIs (`guardianctl`, `monofs-admin`, `lbctl`, `doctor-slo`) and builds
-missing ones into a temporary directory.
+`strata up --local` enables the demo add-ons automatically (`backup.*`,
+`chaos.enabled`, `runbook.worker.enabled`, Sentinel delivery); production chart
+defaults remain opt-in. On an existing release enable them with
+`helm upgrade strata <chart> --reuse-values --set backup.enabled=true
+--set backup.sources.monofs=true --set backup.sources.kestrel=true
+--set chaos.enabled=true --set runbook.worker.enabled=true`. RUM server support
+is enabled by default via `doctor.rum.enabled=true`.
+
+Writes are limited to the ephemeral `strata-demo` partition, tiny demo MonoFS
+repos, demo SLO/rule/alert groups, one backup/drill/game-day Job, on-call
+objects, a status page, FCB receiver config/test alert, a cost batch, and
+sample profile/RUM/error records. Use `--keep` to inspect the demo partition
+afterwards; the status page, cost batch, and demo MonoFS repos are additive and
+have no delete endpoint. Port-forwards are managed automatically. Run it from
+the workspace checkout: it uses sibling repos' CLIs (`guardianctl`,
+`monofs-admin`, `lbctl`, `doctor-slo`) and builds missing ones into a temporary
+directory. MonoFS steps go through `monofs-admin` (`status`, `repos`, `upload`,
+`cat`, `ls`, `search`, `fetchers`, `guardian`) rather than raw router HTTP
+calls.
 
 ---
 
@@ -242,13 +281,13 @@ missing ones into a temporary directory.
 
 | Layer | Components | Values toggle |
 | --- | --- | --- |
-| Bootstrap substrate (Helm) | MonoFS (server, router, fetcher, search, DuckDB logquery), Guardian (daemon + k8s pusher), shared Secret, ingress | `monofs.*`, `ingress.*` |
+| Bootstrap substrate (Helm) | Distributed MonoFS (3 storage nodes, 2 routers, 2 fetchers, bundled S3 emulator, search, DuckDB logquery), Guardian (daemon + k8s pusher), shared Secret, ingress | `monofs.*`, `ingress.*` |
 | Guardian-owned partitions | Valkey, Authentik, Doctor (ingest, query, sentinel, rules, oncall, status), LB-Edge, Agent (frontend + backend), Kestrel | `valkey.enabled`, `authentik.enabled`, `doctor.rules.enabled`, `lb.enabled`, `agent.enabled`, `kestrel.enabled` |
 | Observe-only partitions | `guardian`, `monofs`, `monofs-search` (adopt the Helm substrate workloads) | `partitions.platform.enabled` (on by default) |
 | Core SRE partition | `k8s-top`, Prometheus, Grafana (pushed through Guardian by the post-install Job) | `coreSre.enabled` (on by default) |
 | Identity & SSO | Authentik (server, worker, Postgres, Redis) + `monofs` OAuth2 blueprint | `authentik.enabled`, `auth.oidc.enabled` (on by default) |
 | Workspace app | Kestrel with OIDC login | `kestrel.enabled` (on by default) |
-| Production add-ons | Scheduled `age`-encrypted backups + restore drills (`monofs-backup`), Chaos Mesh worker (`guardian-chaos`), standalone runbook worker (`guardian-runbook`) | `backup.enabled`, `chaos.enabled`, `runbook.worker.enabled` (off by default) |
+| Production add-ons | Scheduled `age`-encrypted backups + restore drills + game-day restore (`monofs-backup`), Chaos Mesh worker (`guardian-chaos`), standalone runbook worker (`guardian-runbook`), Sentinel log/trace rules + delivery, RUM/errors | `backup.enabled`, `chaos.enabled`, `runbook.worker.enabled` (off by default; enabled by `strata up --local`), `doctor.rum.enabled` (on by default) |
 
 ---
 

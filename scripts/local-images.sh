@@ -21,9 +21,25 @@ need() { [ -e "$WORKSPACE/$1" ] || { echo "missing sibling checkout: $WORKSPACE/
 for d in monofs guardian doctor lb agent kestrel k8s-top sse kvs prefetcher cfg sqlagregator; do need "$d"; done
 
 build() {
-  echo "==> building $1"
+  local name="$1"
   shift
+  local image="$REGISTRY/$name:$TAG"
+  if [ "${STRATA_SKIP_BUILD:-0}" = "1" ]; then
+    if docker image inspect "$image" >/dev/null 2>&1; then
+      echo "==> using existing $image (skip build)"
+      return 0
+    fi
+    echo "missing local image: $image" >&2
+    echo "build it first or drop --skip-build" >&2
+    exit 1
+  fi
+  echo "==> building $name"
   docker build "$@"
+}
+
+stage_exists() {
+  local dockerfile="$1" stage="$2"
+  [ -f "$dockerfile" ] && grep -Eq "^FROM[[:space:]].*[[:space:]]AS[[:space:]]${stage}[[:space:]]*$" "$dockerfile"
 }
 
 for t in server router fetcher client; do
@@ -37,15 +53,30 @@ build "monofs-logquery" -f "$WORKSPACE/monofs/Dockerfile.logquery" --build-arg "
 build "monofs-backup" --target backup --build-arg "KVS_REF=$KVS_REF" \
   --build-context "sse=$WORKSPACE/sse" -t "$REGISTRY/monofs-backup:$TAG" "$WORKSPACE/monofs"
 
-build "guardiand" --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
-  -t "$REGISTRY/guardiand:$TAG" "$WORKSPACE/guardian"
+GUARDIAN_DOCKERFILE="$WORKSPACE/guardian/Dockerfile"
+if stage_exists "$GUARDIAN_DOCKERFILE" guardiand; then
+  build "guardiand" --target guardiand \
+    --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
+    -t "$REGISTRY/guardiand:$TAG" "$WORKSPACE/guardian"
+else
+  # Older guardian Dockerfiles put the guardiand stage last; build the default.
+  build "guardiand" \
+    --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
+    -t "$REGISTRY/guardiand:$TAG" "$WORKSPACE/guardian"
+fi
 build "guardian-pusher-k8s" -f "$WORKSPACE/guardian/Dockerfile.pusher-k8s" \
   --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
   -t "$REGISTRY/guardian-pusher-k8s:$TAG" "$WORKSPACE/guardian"
 for t in chaos runbook; do
-  build "guardian-$t" --target "$t" \
-    --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
-    -t "$REGISTRY/guardian-$t:$TAG" "$WORKSPACE/guardian"
+  if stage_exists "$GUARDIAN_DOCKERFILE" "$t"; then
+    build "guardian-$t" --target "$t" \
+      --build-context "monofs=$WORKSPACE/monofs" --build-context "kvs=$WORKSPACE/kvs" \
+      -t "$REGISTRY/guardian-$t:$TAG" "$WORKSPACE/guardian"
+  elif docker image inspect "$REGISTRY/guardian-$t:$TAG" >/dev/null 2>&1; then
+    echo "==> guardian Dockerfile has no '$t' stage; using existing $REGISTRY/guardian-$t:$TAG" >&2
+  else
+    echo "warning: guardian Dockerfile has no '$t' stage and $REGISTRY/guardian-$t:$TAG is missing; skipping" >&2
+  fi
 done
 
 for svc in doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost; do
@@ -57,6 +88,8 @@ build "lb-edge" --build-context "kvs=$WORKSPACE/kvs" --build-context "monofs=$WO
   -t "$REGISTRY/lb-edge:$TAG" "$WORKSPACE/lb"
 build "kestrel" -t "$REGISTRY/kestrel:$TAG" "$WORKSPACE/kestrel"
 build "k8s-top" -t "$REGISTRY/k8s-top:$TAG" "$WORKSPACE/k8s-top"
+build "s3-emulator" -f "$ROOT/deploy/s3-emulator/Dockerfile" \
+  -t "$REGISTRY/s3-emulator:$TAG" "$ROOT"
 
 build "lagent-frontend" -t "$REGISTRY/lagent-frontend:$TAG" "$WORKSPACE/agent/frontend"
 build "lagent-backend" --build-context "prefetcher=$WORKSPACE/prefetcher" \
@@ -75,18 +108,31 @@ IMAGES=(
   monofs-server monofs-router monofs-fetcher monofs-search monofs-logquery monofs-client monofs-backup
   guardiand guardian-pusher-k8s guardian-chaos guardian-runbook
   doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost
-  lb-edge kestrel k8s-top lagent-frontend lagent-backend strata-bootstrap
+  lb-edge kestrel k8s-top s3-emulator lagent-frontend lagent-backend strata-bootstrap
 )
+
+LOAD_IMAGES=()
+for img in "${IMAGES[@]}"; do
+  if docker image inspect "$REGISTRY/$img:$TAG" >/dev/null 2>&1; then
+    LOAD_IMAGES+=("$img")
+  else
+    echo "warning: image not present, skipping load: $REGISTRY/$img:$TAG" >&2
+  fi
+done
 
 case "$CLUSTER" in
   kind)
-    for img in "${IMAGES[@]}"; do
+    for img in "${LOAD_IMAGES[@]}"; do
       kind load docker-image "$REGISTRY/$img:$TAG" --name "$CLUSTER_NAME"
     done
     ;;
   k3d)
+    if [ ${#LOAD_IMAGES[@]} -eq 0 ]; then
+      echo "no images to import" >&2
+      exit 1
+    fi
     args=()
-    for img in "${IMAGES[@]}"; do args+=("$REGISTRY/$img:$TAG"); done
+    for img in "${LOAD_IMAGES[@]}"; do args+=("$REGISTRY/$img:$TAG"); done
     k3d image import -c "$CLUSTER_NAME" "${args[@]}"
     ;;
   existing)

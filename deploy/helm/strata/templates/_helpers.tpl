@@ -11,6 +11,19 @@ strata-secrets
 {{- end -}}
 
 {{/*
+S3 endpoint used by the MonoFS fetchers. Defaults to the bundled path-style
+s3-emulator Service; set monofs.objectStorage.endpoint to use an external
+S3-compatible store (MinIO, Ceph RGW, cloud S3, ...).
+*/}}
+{{- define "strata.s3Endpoint" -}}
+{{- if .Values.monofs.objectStorage.endpoint -}}
+{{- .Values.monofs.objectStorage.endpoint -}}
+{{- else -}}
+{{- printf "http://monofs-s3.%s.svc.cluster.local:9000" .Release.Namespace -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 secretValue renders a base64 value, preferring an explicit value, then the
 value already present in the cluster (so upgrades do not rotate secrets), then
 a generated value.

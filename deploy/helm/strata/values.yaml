@@ -27,6 +27,38 @@ monofs:
   storageClassName: ""
   storageSize: 5Gi
   searchStorageSize: 10Gi
+  # Distributed topology. The defaults are deliberately multi-replica so a
+  # single-node kind cluster still exercises Raft quorum, router peers,
+  # fetch failover, and shared object storage.
+  #
+  # Storage nodes (node-a, node-b, node-c, ...). 3 is the smallest Raft quorum
+  # that tolerates one node failure; override to 1 for a minimal single-node
+  # install.
+  nodeCount: 3
+  # Router replicas (router-a, router-b, ...). Multiple routers aggregate
+  # repository state via --peer-routers and share Guardian state through KVS.
+  routerCount: 2
+  # Fetcher replicas (fetcher-a, fetcher-b, ...). They share blob storage
+  # through the object store so a cache miss on one is served via S3 by the other.
+  fetcherCount: 2
+  objectStorage:
+    # Bundled lightweight path-style S3 emulator (s3-emulator) for local
+    # development and distributed tests. It stores objects on a PVC and does
+    # not authenticate requests.
+    enabled: true
+    bucket: monofs
+    region: us-east-1
+    # Empty string uses the cluster's default StorageClass.
+    storageClassName: ""
+    storageSize: 5Gi
+    # Override to use an external S3-compatible endpoint instead of the bundled
+    # emulator (for example http://minio:9000). Leave empty for the bundled
+    # Service; set enabled=false to skip deploying the emulator.
+    endpoint: ""
+    # Optional static S3 credentials. Leave empty to generate/preserve values
+    # in the chart Secret (the bundled emulator ignores authentication).
+    accessKey: ""
+    secretKey: ""
   # Reject commits without a PQ signature (leave false for a first install).
   pqRequireCommitSig: false
   logquery:
@@ -48,8 +80,15 @@ doctor:
   # doctor-rules: leader-elected recording-rule evaluator + rule API (P0-03).
   rules:
     enabled: true
+  # P0-07 real user monitoring. Privacy-first: events are opt-in, URL query
+  # strings are stripped, and only allowed browser origins are accepted.
+  rum:
+    enabled: true
+    allowedOrigins: "http://localhost:3000,http://doctor.strata.local,http://127.0.0.1:19097"
   sentinel:
-    deliveryEnabled: "false"
+    # Deliver alerts to configured receivers (Kestrel/FCB/webhook). Receivers
+    # are opt-in per partition, so enabling delivery does not page by itself.
+    deliveryEnabled: "true"
     defaultReceiver: ""
     fcb:
       enabled: "false"
@@ -63,7 +102,9 @@ lb:
   # lb-edge Service (http://lb-edge.<namespace>.svc.cluster.local:18081).
   registryUrl: ""
   drainStore: kvs
-  kvsAddr: monofs-server:9000
+  # node-a is the Raft bootstrap/forwarding member; it forwards KVS calls to
+  # the current leader. The monofs-server alias Service also targets node-a.
+  kvsAddr: node-a:9000
   drainPrefix: /lb/operator-drains/v1
   drainTtl: 24h
   authRequire: "false"

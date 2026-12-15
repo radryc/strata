@@ -5,26 +5,44 @@ The tour walks one feature at a time and narrates the loop explicitly:
 
     RUN this  ->  CHECK this  ->  PUSH this  ->  SEE this
 
+It covers Guardian, Doctor, MonoFS, Kestrel, FCB, Agent/Nightwatch, and the
+P0 SRE workflows: on-call, status page, log/trace alerting, metrics ACL,
+supply-chain attestations, runbooks, chaos, FinOps/capacity, and backup/DR.
+Each step prints a concrete UI checklist (URL + what to verify) in addition to
+the CLI/API output.
+
 It uses the real CLIs (guardianctl, monofs-admin, lbctl, doctor-slo, kubectl)
-and the real HTTP APIs (MonoFS router, Doctor query/ingest, Agent, Nightwatch).
-Port-forwards are managed automatically and cleaned up on exit.
+and the real HTTP APIs (MonoFS router, Doctor query/ingest, Sentinel, on-call,
+status, Kestrel, Agent, Nightwatch, FCB callback). Port-forwards are managed
+automatically and cleaned up on exit.
 
 Examples:
-    ./scripts/strata-demo.py                 # interactive menu
-    ./scripts/strata-demo.py --all --yes     # full automatic tour
+    ./scripts/strata-demo.py                 # web dashboard (default)
+    ./scripts/strata-demo.py --cli           # terminal menu
+    ./scripts/strata-demo.py --all --yes     # full automatic CLI tour
     ./scripts/strata-demo.py --step control  # one feature
     ./scripts/strata-demo.py --list
+    ./scripts/strata-demo.py --web --port 19099 --no-open
     ./scripts/strata-demo.py --all --keep    # keep the demo partition
 
-Nothing outside the release namespace is changed except the ephemeral
-`strata-demo` partition, a small demo MonoFS upload, a demo SLO/rule group,
-and one backup Job — all described and cleaned up by the `cleanup` step.
+The tour writes only the ephemeral `strata-demo` partition, small demo MonoFS
+repos, demo SLO/rule/alert groups, a backup/drill/game-day Job, on-call
+schedules/overrides/escalations, a status page, FCB receiver config and test
+alert, a cost batch, and sample profile/RUM/error records. The `cleanup` step
+removes what the APIs allow; the status page, cost batch, and demo MonoFS
+repos are additive records without delete endpoints in this release.
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
+import hashlib
+import hmac
+import html
+import http.server
+import io
 import json
 import os
 import secrets
@@ -35,9 +53,12 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
+import traceback
 import urllib.error
 import urllib.request
+import webbrowser
 from pathlib import Path
 from typing import Any, Callable
 
@@ -65,6 +86,10 @@ PORTS = {
     "nightwatch": 18092,
     "kestrel": 18083,
     "authentik": 19000,
+    "doctor-oncall": 18095,
+    "doctor-status": 18096,
+    "agent-ui": 19097,
+    "lb-http": 28081,
 }
 
 
@@ -179,6 +204,26 @@ class StrataDemo:
             "./cmd/doctor-slo",
             build_dir,
         )
+        self._lazy_bins: dict[str, str] = {}
+        self.log_lines: list[str] = []
+        self._log_lock = threading.Lock()
+        self.ui_checks: list[dict[str, Any]] = []
+        self.step_states: dict[str, str] = {key: "pending" for key, _, _ in self.STEPS}
+        self.current_step: str | None = None
+        self.web_mode = bool(getattr(args, "web", False))
+        self._preflight_done = False
+
+    def lazily(self, name: str, module: str, rel: str, package: str) -> str:
+        """Build a CLI only when a step needs it, and cache the path."""
+        if name not in self._lazy_bins:
+            self._lazy_bins[name] = which_or_build(
+                name,
+                WORKSPACE / module,
+                rel,
+                package,
+                self.tmp / "bin",
+            )
+        return self._lazy_bins[name]
 
     # ── output ───────────────────────────────────────────────────────────
     def banner(self, title: str) -> None:
@@ -204,6 +249,274 @@ class StrataDemo:
     def error(self, text: str) -> None:
         print(f"{Color.RED}  ✗ {text}{Color.RESET}")
 
+    def ui_check(self, title: str, url: str, checks: list[str]) -> None:
+        """Print and record a UI verification checklist for the current step."""
+        self.ui_checks.append({"title": title, "url": url, "checks": checks})
+        print(f"\n{Color.CYAN}  ┌─ CHECK IN UI — {title} ─────────────────────────────{Color.RESET}")
+        print(f"{Color.BOLD}  │ {url}{Color.RESET}")
+        for item in checks:
+            print(f"{Color.DIM}  │ • {item}{Color.RESET}")
+
+    def ui_checks_for(self, key: str) -> list[dict[str, Any]]:
+        app_url = f"http://127.0.0.1:{self.demo_external_port}/"
+        lb_url = f"http://127.0.0.1:{PORTS['lb-http']}"
+        status_url = f"http://127.0.0.1:{PORTS['doctor-status']}/status/strata-demo"
+        guides: dict[str, list[dict[str, Any]]] = {
+            "overview": [
+                {
+                    "title": "Guardian UI",
+                    "url": "http://guardian.strata.local",
+                    "checks": [
+                        "Overview shows every partition and its health (expect Healthy/Stable).",
+                        "Partitions should include monofs, doctor, lb, agent, kestrel, core-sre, valkey, authentik.",
+                        "Open monofs partition: expect node-a, node-b, node-c, router-a, router-b, fetcher-a, fetcher-b and monofs-s3.",
+                    ],
+                },
+                {
+                    "title": "MonoFS + Doctor + Grafana UIs",
+                    "url": "http://monofs.strata.local",
+                    "checks": [
+                        "MonoFS UI -> Cluster shows 3 storage nodes, 2 routers, 2 fetchers; Overview/status is green.",
+                        "Doctor UI -> Overview shows services and recent telemetry.",
+                        "Grafana UI -> dashboards load with Prometheus/Doctor datasources.",
+                        "Authentik UI (akadmin / password) lists the monofs OAuth2 provider and users.",
+                    ],
+                },
+            ],
+            "state": [
+                {
+                    "title": "Guardian desired state",
+                    "url": "http://guardian.strata.local/#/partitions/doctor",
+                    "checks": [
+                        "Partition doctor shows intent platform, assets, outputs and drift status.",
+                        "MonoFS UI repositories contains guardian-system and the partition files under /partitions/doctor.",
+                    ],
+                }
+            ],
+            "control": [
+                {
+                    "title": "Guardian demo partition + live app",
+                    "url": "http://guardian.strata.local/#/partitions/strata-demo",
+                    "checks": [
+                        "strata-demo partition shows Compute web, Probe web-health, and live outputs.",
+                        "When the demo app is failed/scaled to 0, the probe turns red/degraded; after reconcile it turns green.",
+                        "Open the example app through LB Edge and confirm the Strata demo storefront page loads.",
+                    ],
+                },
+                {
+                    "title": "Traffic plane (LB Edge) + doctor view",
+                    "url": lb_url,
+                    "checks": [
+                        f"Route for external port {self.demo_external_port} is registered and marked healthy.",
+                        "Drain removes the route from rotation; restore brings it back.",
+                        f"App URL via LB: {app_url}",
+                        "Doctor UI -> Probes/Synthetics shows web-health history before, during, and after the failure.",
+                    ],
+                },
+            ],
+            "monofs": [
+                {
+                    "title": "MonoFS UI",
+                    "url": "http://monofs.strata.local",
+                    "checks": [
+                        "Repositories shows strata-demo-upload with the uploaded files, then the edited file after re-ingest.",
+                        "Open the file/editor view and confirm the edited content is visible and versioned.",
+                        "Cluster page shows 3 nodes, 2 routers, 2 fetchers, and the KVS leader/followers.",
+                        "Fetchers and object storage show the S3 backend (monofs-s3) serving shared blob storage.",
+                        "Search tab returns results for the demo repo after indexing.",
+                    ],
+                }
+            ],
+            "doctor": [
+                {
+                    "title": "Doctor UI",
+                    "url": "http://doctor.strata.local",
+                    "checks": [
+                        "Logs/Search contains the strata-demo log (email should appear redacted/tokenized).",
+                        "Traces contains the strata-demo-guided-tour trace or related service spans.",
+                        "Recording Rules has the strata-demo-rules group and evaluation history.",
+                        "SLOs shows StrataDemoAvailability plus auto-created availability SLOs for explicit Guardian probes (discovery.source=auto).",
+                        "Alerts/Incidents shows probe-derived state and SLO burn-rate alerts when budget burns.",
+                    ],
+                }
+            ],
+            "appobs": [
+                {
+                    "title": "Doctor UI — RUM, Profiles, Errors",
+                    "url": "http://doctor.strata.local/rum",
+                    "checks": [
+                        "RUM shows the demo session page views, web vitals, and error rate.",
+                        "Profiles shows strata-demo-web CPU sample; open flame graph view.",
+                        "Errors shows the demo TypeError issue with fingerprint and occurrence count.",
+                    ],
+                }
+            ],
+            "oncall": [
+                {
+                    "title": "Doctor UI — On-call",
+                    "url": "http://doctor.strata.local/oncall",
+                    "checks": [
+                        "Schedule strata-demo-primary resolves to alice/bob rotation.",
+                        "Override strata-demo-override shows carol as active for the hour.",
+                        "Escalation policy strata-demo-policy shows schedule + user steps.",
+                    ],
+                }
+            ],
+            "status": [
+                {
+                    "title": "Status page (internal)",
+                    "url": status_url,
+                    "checks": [
+                        "Strata demo status page shows component web and the published investigating update.",
+                        "Incidents list and Atom feed include the demo incident.",
+                    ],
+                }
+            ],
+            "runbook": [
+                {
+                    "title": "Guardian UI — Runbooks",
+                    "url": "http://guardian.strata.local",
+                    "checks": [
+                        "Runbooks panel renders the demo runbook and run history/approval state when enabled.",
+                        "Dry-run output shows wait -> approval -> notify steps and guard parameters.",
+                    ],
+                }
+            ],
+            "chaos": [
+                {
+                    "title": "Chaos result in Guardian + Doctor",
+                    "url": "http://doctor.strata.local/probes",
+                    "checks": [
+                        "Guardian probe web-health transitions during the injected fault and recovers afterward.",
+                        "Doctor UI -> Probes/Synthetics shows the steady-state series for web-health.",
+                        "Doctor UI -> Alerts/Incidents shows any alert generated by the experiment.",
+                        "Example app URL remains reachable after the fault is removed.",
+                    ],
+                }
+            ],
+            "finops": [
+                {
+                    "title": "Doctor + Grafana dashboards",
+                    "url": "http://doctor.strata.local/dashboards",
+                    "checks": [
+                        "Cost summary/breakdown/forecast reflects the published demo batch.",
+                        "Grafana shows cost/capacity panels when the cost datasource is configured.",
+                        "Rightsizing recommendation flags over-provisioned demo workload.",
+                    ],
+                }
+            ],
+            "agent": [
+                {
+                    "title": "Agent UI + Nightwatch",
+                    "url": f"http://127.0.0.1:{PORTS['agent-ui']}",
+                    "checks": [
+                        "Agent UI loads and shows personas/model profiles if the frontend port-forward is running.",
+                        "Nightwatch overview/incidents/assignments are visible through its API or UI.",
+                    ],
+                }
+            ],
+            "backup": [
+                {
+                    "title": "Doctor UI — Backups + manifest PVC",
+                    "url": "http://doctor.strata.local/backups",
+                    "checks": [
+                        "Backup catalog shows RPO/RTO per component (MonoFS metadata, Guardian state, Kestrel).",
+                        "Backup manifests and drill reports appear after the CronJob/drill runs.",
+                        "A drill reports passed=true with measured RTO; game-day restore report is written.",
+                    ],
+                }
+            ],
+            "supplychain": [
+                {
+                    "title": "Guardian UI — Supply chain",
+                    "url": "http://guardian.strata.local",
+                    "checks": [
+                        "Supply-chain panel shows policy mode, waivers, and attestation lookup by repo/digest.",
+                        "The demo attestation lookup returns policy decision and SBOM/signature status.",
+                    ],
+                }
+            ],
+            "alerts": [
+                {
+                    "title": "Doctor UI — Alerts & Incidents",
+                    "url": "http://doctor.strata.local/alerts",
+                    "checks": [
+                        "Alert rule group contains a log rule (mode: log) and a trace rule (mode: trace).",
+                        "Preview/test displays evaluated count/rate/absence values and wouldFire.",
+                        "Silence can be created and deleted; alert appears/acknowledges if routed.",
+                    ],
+                }
+            ],
+            "acl": [
+                {
+                    "title": "Doctor UI — Metrics access preview",
+                    "url": "http://doctor.strata.local",
+                    "checks": [
+                        "Metrics access preview reports enforced/observe mode and allowed partitions.",
+                        "Rejected metrics list shows denied series when enforce mode is active.",
+                    ],
+                }
+            ],
+            "kestrel": [
+                {
+                    "title": "Kestrel UI — issues, reviews, inbox",
+                    "url": "http://kestrel.strata.local",
+                    "checks": [
+                        "Sign in through Authentik; project demo contains the demo issue and deploy review.",
+                        "The issue has comments, link evidence (trace/guardian), and timeline events.",
+                        "The review shows check guardian/plan=passing and decision approved by alice.",
+                        "Inbox shows alice's assignment and recent activity; ledger projections are visible.",
+                    ],
+                }
+            ],
+            "fcb": [
+                {
+                    "title": "Doctor UI — FCB route + device ack",
+                    "url": "http://doctor.strata.local/alerts",
+                    "checks": [
+                        "Alerts shows StrataDemoMobilePage; ack status flips acked then unacked (nack).",
+                        "Routing tab shows partition strata-demo receivers mobile-fcb (target strata-demo-mobile) and kestrel-noncritical.",
+                        "Delivery log shows outbox entries when delivery is enabled; FCB callback endpoint accepted ack/nack.",
+                    ],
+                }
+            ],
+            "more": [
+                {
+                    "title": "Guardian UI + Kestrel",
+                    "url": "http://kestrel.strata.local",
+                    "checks": [
+                        "Guardian UI inventory/assignments/tags/rollouts/LB inventory reflect the cluster.",
+                        "Kestrel UI loads with Authentik SSO and shows boards/reviews.",
+                    ],
+                }
+            ],
+            "roadmap": [
+                {
+                    "title": "Guardian UI — implemented boundary check",
+                    "url": "http://guardian.strata.local",
+                    "checks": [
+                        "The UI exposes only implemented controls; design-only feature flags, browser synthetics, and Prometheus remote-write are not shown as runnable actions.",
+                        "Adjacent shipped capabilities remain visible: cost anomaly/forecast (FinOps step), supply-chain verify, and runbooks.",
+                    ],
+                }
+            ],
+            "cleanup": [
+                {
+                    "title": "Final UI state after cleanup",
+                    "url": "http://guardian.strata.local/#/partitions",
+                    "checks": [
+                        "strata-demo is gone from the partition list and probe list no longer shows web-health.",
+                        "Demo SLO and alert rule group are removed; MonoFS repositories may still show the tiny demo uploads (additive).",
+                    ],
+                }
+            ],
+        }
+        return guides.get(key, [])
+
+    def show_ui_for(self, key: str) -> None:
+        for item in self.ui_checks_for(key):
+            self.ui_check(item["title"], item["url"], item["checks"])
+
     def pause(self, label: str = "press Enter to continue") -> None:
         if self.auto:
             return
@@ -225,10 +538,12 @@ class StrataDemo:
         cwd: Path | None = None,
         display: str | None = None,
         show_output: bool = True,
+        show_command: bool = True,
     ) -> subprocess.CompletedProcess[str]:
         argv = [str(a) for a in args]
         shown = display or " ".join(shlex.quote(a) for a in argv)
-        print(f"{Color.DIM}$ {shown}{Color.RESET}")
+        if show_command:
+            print(f"{Color.DIM}$ {shown}{Color.RESET}")
         merged = os.environ.copy()
         if env:
             merged.update(env)
@@ -292,6 +607,148 @@ class StrataDemo:
             display=f"monofs-admin {' '.join(shlex.quote(str(a)) for a in args)}",
             **kwargs,
         )
+
+    def monofs_repos(
+        self,
+        *,
+        quiet: bool = False,
+        expect_ok: bool = True,
+        max_lines: int = 100,
+    ) -> dict[str, Any] | None:
+        """List repositories through `monofs-admin repos --format json`."""
+        proc = self.monofs_admin(
+            [
+                "repos",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--format",
+                "json",
+            ],
+            capture=True,
+            check=False,
+            max_lines=max_lines,
+            show_output=not quiet,
+            show_command=not quiet,
+        )
+        if proc.returncode != 0:
+            if expect_ok:
+                detail = (proc.stderr or proc.stdout).strip()
+                raise RuntimeError(f"monofs-admin repos failed: {detail}")
+            return None
+        try:
+            parsed = json.loads(proc.stdout)
+        except Exception as exc:
+            if expect_ok:
+                raise RuntimeError(f"monofs-admin repos returned invalid JSON: {exc}")
+            return None
+        return parsed if isinstance(parsed, dict) else None
+
+    def monofs_status(
+        self,
+        *,
+        quiet: bool = False,
+        expect_ok: bool = True,
+        max_lines: int = 80,
+    ) -> dict[str, Any] | None:
+        """Read cluster/node/KVS state via `monofs-admin status --format json`."""
+        proc = self.monofs_admin(
+            [
+                "status",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-grpc']}",
+                "--http-router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--format",
+                "json",
+            ],
+            capture=True,
+            check=False,
+            max_lines=max_lines,
+            show_output=not quiet,
+            show_command=not quiet,
+        )
+        if proc.returncode != 0:
+            if expect_ok:
+                detail = (proc.stderr or proc.stdout).strip()
+                raise RuntimeError(f"monofs-admin status failed: {detail}")
+            return None
+        try:
+            parsed = json.loads(proc.stdout)
+        except Exception as exc:
+            if expect_ok:
+                raise RuntimeError(f"monofs-admin status returned invalid JSON: {exc}")
+            return None
+        return parsed if isinstance(parsed, dict) else None
+
+    def monofs_fetchers(
+        self,
+        *,
+        quiet: bool = False,
+        expect_ok: bool = True,
+        max_lines: int = 60,
+    ) -> dict[str, Any] | None:
+        """Read fetcher cluster state via `monofs-admin fetchers --format json`."""
+        proc = self.monofs_admin(
+            [
+                "fetchers",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--format",
+                "json",
+            ],
+            capture=True,
+            check=False,
+            max_lines=max_lines,
+            show_output=not quiet,
+            show_command=not quiet,
+        )
+        if proc.returncode != 0:
+            if expect_ok:
+                detail = (proc.stderr or proc.stdout).strip()
+                raise RuntimeError(f"monofs-admin fetchers failed: {detail}")
+            return None
+        try:
+            parsed = json.loads(proc.stdout)
+        except Exception as exc:
+            if expect_ok:
+                raise RuntimeError(f"monofs-admin fetchers returned invalid JSON: {exc}")
+            return None
+        return parsed if isinstance(parsed, dict) else None
+
+    def monofs_cat_json(
+        self,
+        storage_id: str,
+        file_path: str,
+        *,
+        quiet: bool = False,
+        max_lines: int = 20,
+    ) -> dict[str, Any] | None:
+        """Read file content via `monofs-admin cat --format json`."""
+        proc = self.monofs_admin(
+            [
+                "cat",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--storage-id",
+                storage_id,
+                "--path",
+                file_path,
+                "--format",
+                "json",
+            ],
+            capture=True,
+            check=False,
+            max_lines=max_lines,
+            show_output=not quiet,
+            show_command=not quiet,
+        )
+        if proc.returncode != 0:
+            return None
+        try:
+            parsed = json.loads(proc.stdout)
+        except Exception:
+            return None
+        return parsed if isinstance(parsed, dict) else None
 
     def lbctl(self, args: list[Any], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return self.run(
@@ -390,6 +847,8 @@ class StrataDemo:
     def forward_for(self, base: str) -> None:
         if base == "monofs":
             self.forward("monofs-http", "svc/monofs-router", PORTS["monofs-http"], 8080)
+        elif base == "agent-ui":
+            self.forward("agent-ui", "svc/lagent-frontend", PORTS["agent-ui"], 3000)
         elif base == "doctor":
             self.forward("doctor-query", "svc/doctor-query", PORTS["doctor-query"], 18080)
         elif base == "doctor-ingest":
@@ -404,6 +863,12 @@ class StrataDemo:
             self.forward("guardian", "svc/guardiand", PORTS["guardian"], 8090)
         elif base == "kestrel":
             self.forward("kestrel", "svc/kestrel", PORTS["kestrel"], 8080)
+        elif base == "oncall":
+            self.forward("doctor-oncall", "svc/doctor-oncall", PORTS["doctor-oncall"], 18083)
+        elif base == "status":
+            self.forward("doctor-status", "svc/doctor-status", PORTS["doctor-status"], 18084)
+        elif base == "sentinel":
+            self.forward("doctor-sentinel", "svc/doctor-sentinel", PORTS["doctor-sentinel"], 18082)
         elif base == "authentik":
             self.forward(
                 "authentik",
@@ -461,6 +926,10 @@ class StrataDemo:
             "nightwatch": PORTS["nightwatch"],
             "lb": PORTS["lb-http"],
             "guardian": PORTS["guardian"],
+            "kestrel": PORTS["kestrel"],
+            "oncall": PORTS["doctor-oncall"],
+            "status": PORTS["doctor-status"],
+            "sentinel": PORTS["doctor-sentinel"],
             "kestrel": PORTS["kestrel"],
         }
         if base not in base_ports:
@@ -603,12 +1072,27 @@ spec:
         timeout: 3s
         retries: 2
 """
+        app_html = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Strata demo storefront</title>
+<style>body{font-family:system-ui,sans-serif;margin:3rem;line-height:1.6}code{background:#eee;padding:.1rem .3rem;border-radius:4px}</style></head>
+<body><h1>Strata demo storefront</h1>
+<p>This example application is deployed, observed, failed and healed by Guardian.</p>
+<p>Partition: <code>strata-demo</code> · Health: <a href="/healthz">/healthz</a> · Version: <code>v1</code></p>
+</body></html>
+"""
         payload = f"""\
+inlineFiles:
+  index.html: |
+{textwrap.indent(app_html, "    ").rstrip()}
 serviceAnnotations:
   guardian.intent/expose: "true"
   guardian.intent/account: "{DEMO_SERVICE_ACCOUNT}"
   guardian.intent/service-name: "{self.demo_service_name}"
   guardian.intent/external-port: "{self.demo_external_port}"
+volumeMounts:
+  - sourceKind: InlineFile
+    sourceName: index.html
+    mountPath: /usr/share/nginx/html/index.html
 """
         (bundle / "config.yaml").write_text(config)
         (bundle / "intents" / "platform.yaml").write_text(intent)
@@ -630,6 +1114,63 @@ serviceAnnotations:
             max_lines=1,
         )
         return proc.stdout.strip()
+
+    def demo_k8s_service_name(self) -> str:
+        proc = self.kubectl(
+            [
+                "get",
+                "svc",
+                "-l",
+                f"guardian.partition={DEMO_PARTITION}",
+                "-o",
+                "jsonpath={.items[0].metadata.name}",
+            ],
+            capture=True,
+            check=False,
+            max_lines=1,
+        )
+        return proc.stdout.strip()
+
+    def ensure_demo_app(self) -> str:
+        """Ensure the demo partition and web Compute exist; returns deployment name."""
+        if not self.can_push:
+            raise RuntimeError("Guardian push requires the local :9000 MonoFS node forward")
+        proc = self.kubectl(
+            [
+                "get",
+                "deploy",
+                "-l",
+                f"guardian.partition={DEMO_PARTITION}",
+                "-o",
+                "jsonpath={.items[0].metadata.name}",
+            ],
+            capture=True,
+            check=False,
+            max_lines=1,
+            show_output=False,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            self.demo_created = True
+            return proc.stdout.strip()
+        bundle = self.write_demo_bundle()
+        self.delete_demo_partition()
+        self.guardian(["partition", "push", "--dir", str(bundle), "--break-glass"], max_lines=30)
+        self.guardian(
+            [
+                "partition",
+                "reconcile",
+                "--partition",
+                DEMO_PARTITION,
+                "--force-apply",
+                "--wait",
+                "--wait-timeout",
+                "3m",
+            ],
+            max_lines=30,
+            timeout=240,
+        )
+        self.demo_created = True
+        return self.demo_deployment_name()
 
     def delete_demo_partition(self) -> None:
         if not self.can_push:
@@ -698,29 +1239,53 @@ serviceAnnotations:
         self.pause()
 
         self.section(
-            "MonoFS control API",
-            "The router HTTP API is the storage plane's own view of the world.",
+            "MonoFS administration CLI",
+            "monofs-admin is the storage plane's own view of the world; the demo "
+            "uses it for cluster status, repositories, fetchers, search, uploads and reads.",
         )
-        self.http("GET", "/health", base="monofs")
-        status, _, parsed = self.http("GET", "/api/status", base="monofs", max_lines=60)
-        if isinstance(parsed, dict):
-            nodes = parsed.get("nodes") or []
+        self.monofs_admin(
+            [
+                "status",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-grpc']}",
+                "--http-router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+            ],
+            max_lines=35,
+        )
+        parsed = self.monofs_status(quiet=True, expect_ok=False) or {}
+        nodes = parsed.get("nodes") or []
+        if nodes:
             self.ok(
                 f"{len(nodes)} storage node(s), "
                 f"{sum(int(n.get('file_count', 0)) for n in nodes)} tracked file(s)"
             )
-        _, _, repos = self.http("GET", "/api/repositories", base="monofs", max_lines=80)
-        if isinstance(repos, dict):
-            items = repos.get("repositories") or []
-            self.ok(f"{len(items)} repositories in MonoFS")
+        repos = self.monofs_repos(quiet=True, expect_ok=False) or {}
+        items = repos.get("repositories") or []
+        if items:
+            self.ok(f"{len(items)} repositories in MonoFS (via monofs-admin repos)")
             for item in items[:12]:
                 self.note(
                     f"{item.get('repo_id', '?'):32} "
                     f"files={item.get('files_count', 0):<4} "
                     f"storage={str(item.get('storage_id', ''))[:12]}"
                 )
-        self.http("GET", "/api/fetchers", base="monofs", max_lines=40)
-        self.http("GET", "/api/guardian/clients", base="monofs", max_lines=20)
+        self.monofs_admin(
+            ["fetchers", "--router", f"127.0.0.1:{PORTS['monofs-http']}"],
+            max_lines=30,
+            check=False,
+        )
+        self.monofs_admin(
+            [
+                "guardian",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--action",
+                "clients",
+            ],
+            max_lines=20,
+            check=False,
+        )
         self.pause()
 
         self.section("The five planes at a glance", "Open these in a browser when the tour ends.")
@@ -899,6 +1464,45 @@ serviceAnnotations:
         self.kubectl(["get", "deploy", deploy, "-o", "wide"], max_lines=5)
         self.pause()
 
+        self.section(
+            "FAIL the example application",
+            "Take the workload down deliberately (scale to 0) so the HTTP probe fails. "
+            "This is the application-failure scenario you can watch in Guardian and Doctor.",
+        )
+        self.kubectl(["scale", f"deploy/{deploy}", "--replicas=0"], max_lines=5)
+        self.kubectl(["get", "pods", "-l", f"guardian.partition={DEMO_PARTITION}"], max_lines=10)
+
+        def probe_down() -> bool:
+            proc = self.guardian(
+                ["probe", "list", "--partition", DEMO_PARTITION, "--status", "down"],
+                capture=True,
+                max_lines=20,
+                show_output=False,
+            )
+            return "web-health" in proc.stdout
+
+        self.wait_for("probe web-health = down", probe_down, timeout=95, interval=5)
+        self.guardian(["probe", "list", "--partition", DEMO_PARTITION], max_lines=10)
+        self.note(
+            "UI: Guardian partition strata-demo should now show the probe down/red; "
+            "Doctor UI probes/logs reflect the failure window."
+        )
+        self.pause()
+
+        self.section(
+            "HEAL the example application",
+            "Guardian owns the Deployment. Reconcile restores replicas=1 and the probe returns up.",
+        )
+        self.guardian(
+            ["partition", "reconcile", "--partition", DEMO_PARTITION],
+            max_lines=20,
+            timeout=120,
+        )
+        self.wait_for("Guardian to restore replicas=1 after failure", lambda: replicas_one(), timeout=90, interval=3)
+        self.wait_for("probe web-health = up after heal", probe_up, timeout=95, interval=5)
+        self.kubectl(["get", "deploy,pods", "-l", f"guardian.partition={DEMO_PARTITION}", "-o", "wide"], max_lines=20)
+        self.pause()
+
 
     def demo_lb_checks(self) -> None:
         self.section(
@@ -971,7 +1575,6 @@ serviceAnnotations:
                 ],
                 max_lines=3,
             )
-            self.stop_forward("lb-demo")
         self.note(
             "The demo partition stays until the cleanup step; run it when you are done "
             "inspecting it in the Guardian UI."
@@ -980,38 +1583,83 @@ serviceAnnotations:
         self.banner("4 · MonoFS — source + storage plane")
         self.section(
             "Storage health",
-            "The router aggregates node, fetcher, KVS, and feature state over HTTP.",
+            "monofs-admin status reports router cluster health, nodes, fetchers, "
+            "search indexer, and embedded KVS roles.",
         )
-        self.http("GET", "/health", base="monofs", max_lines=10)
-        _, _, status = self.http("GET", "/api/status", base="monofs", max_lines=80)
-        if isinstance(status, dict):
-            for node in status.get("nodes") or []:
-                self.ok(
-                    f"node {node.get('id')} {node.get('address')} "
-                    f"status={node.get('status')} files={node.get('file_count')} "
-                    f"kvs_role={(node.get('kvs') or {}).get('role')}"
-                )
+        self.monofs_admin(
+            [
+                "status",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-grpc']}",
+                "--http-router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+            ],
+            max_lines=45,
+        )
+        status = self.monofs_status(quiet=True, expect_ok=False) or {}
+        for node in status.get("nodes") or []:
+            self.ok(
+                f"node {node.get('id')} {node.get('address')} "
+                f"status={node.get('status')} files={node.get('file_count')} "
+                f"kvs_role={(node.get('kvs') or {}).get('role')}"
+            )
         self.pause()
 
-        self.section("Repositories", "Guardian partitions are stored as MonoFS repositories too.")
-        _, _, repos = self.http("GET", "/api/repositories", base="monofs", max_lines=100)
-        if isinstance(repos, dict):
-            for item in (repos.get("repositories") or [])[:20]:
-                self.note(
-                    f"{item.get('repo_id', '?'):34} "
-                    f"files={item.get('files_count', 0):<4} "
-                    f"kind={item.get('product_kind', ''):<10} "
-                    f"storage={str(item.get('storage_id', ''))[:12]}"
-                )
-        self.http("GET", "/api/guardian/partitions", base="monofs", max_lines=80)
-        self.http("GET", "/api/fetchers", base="monofs", max_lines=50)
+        self.section(
+            "Repositories",
+            "Guardian partitions are stored as MonoFS repositories too. "
+            "monofs-admin repos is the CLI equivalent of GET /api/repositories.",
+        )
+        self.monofs_admin(
+            [
+                "repos",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--format",
+                "table",
+            ],
+            max_lines=45,
+        )
+        repos = self.monofs_repos(quiet=True, expect_ok=False) or {}
+        for item in (repos.get("repositories") or [])[:20]:
+            self.note(
+                f"{item.get('repo_id', '?'):34} "
+                f"files={item.get('files_count', 0):<4} "
+                f"kind={item.get('product_kind', ''):<10} "
+                f"storage={str(item.get('storage_id', ''))[:12]}"
+            )
+        self.monofs_admin(
+            [
+                "guardian",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--action",
+                "partitions",
+            ],
+            max_lines=80,
+            check=False,
+        )
+        self.monofs_admin(
+            ["fetchers", "--router", f"127.0.0.1:{PORTS['monofs-http']}"],
+            max_lines=50,
+            check=False,
+        )
         self.pause()
 
         self.section(
             "The monorepo view",
-            "/api/fs/ls projects the MonoFS workspace. This is what a client sees at the root.",
+            "monofs-admin ls projects the MonoFS workspace. This is what a client sees at the root.",
         )
-        self.http("GET", "/api/fs/ls?path=/", base="monofs", max_lines=30)
+        self.monofs_admin(
+            [
+                "ls",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--path",
+                "/",
+            ],
+            max_lines=30,
+        )
         self.guardian(["filesystem", "tree", "--path", "/partitions"], max_lines=40)
         self.pause()
 
@@ -1019,54 +1667,155 @@ serviceAnnotations:
             "Code search",
             "The search service indexes the MonoFS workspace; the router proxies it.",
         )
-        self.http("GET", "/api/search/stats", base="monofs", max_lines=20)
-        self.http(
-            "POST",
-            "/api/search",
-            base="monofs",
-            body={"query": "strata", "max_results": 5},
+        self.monofs_admin(
+            [
+                "search",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--stats",
+            ],
+            max_lines=20,
+        )
+        self.monofs_admin(
+            [
+                "search",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--query",
+                "strata",
+                "--max-results",
+                "5",
+            ],
             max_lines=40,
         )
         self.pause()
 
         self.section(
-            "Write through the API",
-            "Upload two files as a MonoFS repository, then read one back by storage id. "
+            "Distributed topology",
+            "The local stack runs 3 storage nodes, 2 routers, 2 fetchers and the bundled "
+            "S3 emulator. Check the router status and the backing services.",
+        )
+        self.kubectl(
+            [
+                "get",
+                "deploy,pods,svc",
+                "-l",
+                "app=monofs-server",
+                "-o",
+                "wide",
+            ],
+            max_lines=30,
+            check=False,
+        )
+        self.kubectl(
+            [
+                "get",
+                "deploy,pods,svc",
+                "-l",
+                "app=monofs-router",
+                "-o",
+                "wide",
+            ],
+            max_lines=20,
+            check=False,
+        )
+        self.monofs_admin(
+            [
+                "fetchers",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--format",
+                "json",
+            ],
+            max_lines=40,
+            check=False,
+        )
+        self.pause()
+
+        self.section(
+            "Write a repository through the API",
+            "Upload files as a MonoFS repository, read one back by storage id. "
             "This is the same path the UI and CI use.",
         )
         upload_dir = self.tmp / "upload"
         upload_dir.mkdir(exist_ok=True)
         (upload_dir / "README.md").write_text("# Strata demo upload\n\nCreated by strata-demo.py.\n")
-        (upload_dir / "hello.txt").write_text("hello from the guided Strata tour\n")
+        (upload_dir / "hello.txt").write_text("hello from the guided Strata tour (v1)\n")
         source_id = "strata-demo-upload"
         token = self.secret("MONOFS_TOKEN")
         self.upload_repo(source_id, upload_dir, token)
         self.pause()
 
         def uploaded() -> bool:
-            _, _, data = self.http(
-                "GET", "/api/repositories", base="monofs", max_lines=5, expect_ok=False, quiet=True
-            )
-            if not isinstance(data, dict):
-                return False
+            data = self.monofs_repos(quiet=True, expect_ok=False) or {}
             return any(r.get("repo_id") == source_id for r in data.get("repositories") or [])
 
+        storage_id = ""
         if self.wait_for(f"{source_id} to appear", uploaded, timeout=45, interval=2):
-            _, _, data = self.http("GET", "/api/repositories", base="monofs", max_lines=5)
+            data = self.monofs_repos(quiet=True, expect_ok=False) or {}
             item = next(
-                r for r in data.get("repositories") or [] if r.get("repo_id") == source_id
+                (r for r in data.get("repositories") or [] if r.get("repo_id") == source_id),
+                {},
             )
             storage_id = item.get("storage_id", "")
             self.ok(f"repo={source_id} files={item.get('files_count')} storage={storage_id[:12]}")
-            self.http(
-                "POST",
-                "/api/file/content",
-                base="monofs",
-                token=token,
-                body={"storage_id": storage_id, "file_path": "hello.txt"},
+            self.monofs_admin(
+                [
+                    "cat",
+                    "--router",
+                    f"127.0.0.1:{PORTS['monofs-http']}",
+                    "--storage-id",
+                    storage_id,
+                    "--path",
+                    "hello.txt",
+                    "--format",
+                    "json",
+                ],
                 max_lines=10,
             )
         self.pause()
+
+        self.section(
+            "Edit and re-ingest the repository",
+            "Modify a file in the uploaded repo and upload the same source id again. "
+            "The repo content/version should change in the MonoFS UI and API.",
+        )
+        (upload_dir / "hello.txt").write_text(
+            "hello from the guided Strata tour (v2 edited by strata-demo)\n"
+        )
+        (upload_dir / "CHANGELOG.md").write_text("- v2: edited hello.txt and added CHANGELOG.md\n")
+        self.upload_repo(source_id, upload_dir, token)
+
+        def repo_item() -> dict[str, Any] | None:
+            data = self.monofs_repos(quiet=True, expect_ok=False)
+            if not isinstance(data, dict):
+                return None
+            return next(
+                (r for r in data.get("repositories") or [] if r.get("repo_id") == source_id),
+                None,
+            )
+
+        def reingest_ready() -> bool:
+            item = repo_item()
+            if not item:
+                return False
+            sid = item.get("storage_id") or storage_id
+            data = self.monofs_cat_json(sid, "hello.txt", quiet=True)
+            return isinstance(data, dict) and "v2" in (data.get("content") or "")
+
+        self.wait_for("re-ingested repository to show v2 content", reingest_ready, timeout=60, interval=2)
+        item = repo_item() or {}
+        storage_id = item.get("storage_id") or storage_id
+        self.ok(f"repo={source_id} files={item.get('files_count')} storage={storage_id[:12]}")
+        for name in ("hello.txt", "CHANGELOG.md"):
+            data = self.monofs_cat_json(storage_id, name, quiet=True) or {}
+            self.note(f"{name}: {str(data.get('content', '')).strip()}")
+        self.note(
+            "UI: MonoFS -> Repositories -> strata-demo-upload should show the edited "
+            "hello.txt (v2) and the new CHANGELOG.md after re-ingest."
+        )
+        self.pause()
+
         self.section(
             "The monofs-admin CLI",
             "Ingest a small directory that exists inside the router container. For host "
@@ -1092,11 +1841,7 @@ serviceAnnotations:
         )
 
         def file_repo_visible() -> bool:
-            _, _, data = self.http(
-                "GET", "/api/repositories", base="monofs", max_lines=5, expect_ok=False, quiet=True
-            )
-            if not isinstance(data, dict):
-                return False
+            data = self.monofs_repos(quiet=True, expect_ok=False) or {}
             return any(r.get("repo_id") == "strata-demo-file" for r in data.get("repositories") or [])
 
         self.wait_for("strata-demo-file repository", file_repo_visible, timeout=30, interval=2)
@@ -1106,56 +1851,19 @@ serviceAnnotations:
         )
 
     def upload_repo(self, source_id: str, directory: Path, token: str) -> None:
-        boundary = "----strata-demo-" + secrets.token_hex(8)
-        parts: list[bytes] = []
-
-        def field(name: str, value: str) -> None:
-            parts.append(
-                f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n"
-                f"{value}\r\n".encode()
-            )
-
-        field("source_id", source_id)
-        for file in ("README.md", "hello.txt"):
-            field("paths", file)
-            content = (directory / file).read_bytes()
-            parts.append(
-                (
-                    f"--{boundary}\r\nContent-Disposition: form-data; name=\"files\"; "
-                    f"filename=\"{file}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
-                ).encode()
-                + content
-                + b"\r\n"
-            )
-        parts.append(f"--{boundary}--\r\n".encode())
-        payload = b"".join(parts)
-        self.forward_for("monofs")
-        url = f"http://127.0.0.1:{PORTS['monofs-http']}/api/ingest/file"
-        print(
-            f"{Color.DIM}$ curl -X POST {url} "
-            f"-H 'Authorization: Bearer $TOKEN' -F source_id={source_id} "
-            f"-F paths=README.md -F files=@README.md -F paths=hello.txt -F files=@hello.txt{Color.RESET}"
+        # Use the real admin CLI multipart upload path instead of raw curl.
+        self.monofs_admin(
+            [
+                "upload",
+                "--router",
+                f"127.0.0.1:{PORTS['monofs-http']}",
+                "--source",
+                str(directory),
+                "--source-id",
+                source_id,
+            ],
+            max_lines=20,
         )
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            method="POST",
-            headers={
-                "Content-Type": f"multipart/form-data; boundary={boundary}",
-                "Authorization": f"Bearer {token}",
-                "X-Client-ID": "strata-demo",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                body = resp.read().decode()
-                status = resp.status
-        except urllib.error.HTTPError as exc:
-            body = exc.read().decode()
-            status = exc.code
-        print(truncate(body, 20))
-        if not (200 <= status < 300):
-            raise RuntimeError(f"upload returned HTTP {status}")
 
     def step_doctor(self) -> None:
         self.banner("5 · Doctor — privacy-first observability")
@@ -1365,10 +2073,592 @@ serviceAnnotations:
             ["list", "--partition", DEMO_PARTITION],
             max_lines=20,
         )
-        self.note("The cleanup step removes this SLO and the rule group.")
+        self.note(
+            "The cleanup step removes this SLO and the rule group. Sentinel also "
+            "auto-creates availability SLOs for explicit Guardian probes from the "
+            "guardian_probe_info metric; they are visible in the SLOs tab with "
+            "discovery source 'auto'."
+        )
+
+    def step_alerts(self) -> None:
+        self.banner("9 · Sentinel log/trace alerting (P0-03)")
+        self.section(
+            "Create log and trace alert rules",
+            "Sentinel evaluates PromQL, log and trace rules in one scheduler. The demo "
+            "creates a group with a log count rule and a trace error-count rule, previews "
+            "both, then tests the stored group.",
+        )
+        group = f"strata-demo-alerts-{int(time.time())}"
+        self.demo_alert_group = group
+        rules = {
+            "version": 1,
+            "groups": [
+                {
+                    "name": group,
+                    "tenant": "default",
+                    "partition": DEMO_PARTITION,
+                    "interval": "30s",
+                    "rules": [
+                        {
+                            "alert": "StrataDemoLogSpike",
+                            "kind": "log",
+                            "mode": "log",
+                            "log": {
+                                "selector": '{service="strata-demo"}',
+                                "window": "5m",
+                                "condition": {
+                                    "type": "count",
+                                    "operator": "gt",
+                                    "threshold": 0,
+                                },
+                            },
+                            "labels": {"severity": "warning"},
+                            "annotations": {"summary": "Strata demo log spike"},
+                        },
+                        {
+                            "alert": "StrataDemoTraceErrors",
+                            "kind": "trace",
+                            "mode": "trace",
+                            "trace": {
+                                "query": "{ status = error }",
+                                "window": "5m",
+                                "condition": {
+                                    "type": "count",
+                                    "operator": "gte",
+                                    "threshold": 100,
+                                },
+                            },
+                            "labels": {"severity": "warning"},
+                            "annotations": {"summary": "Strata demo trace error count"},
+                        },
+                    ],
+                }
+            ],
+        }
+        self.http(
+            "PUT",
+            f"/v1/alerts/rules/default/{DEMO_PARTITION}/{group}",
+            base="sentinel",
+            body=rules,
+            max_lines=20,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/alerts/rules?tenant=default&partition={DEMO_PARTITION}",
+            base="sentinel",
+            max_lines=60,
+            expect_ok=False,
+        )
+        self.pause()
+
+        self.section(
+            "Preview and test the new rule kinds",
+            "Preview evaluates a log selector or TraceQL query against doctor-query's "
+            "count backend without storing an alert. Test evaluates the stored group.",
+        )
+        self.http(
+            "POST",
+            f"/v1/alerts/rules/preview?tenant=default&partition={DEMO_PARTITION}",
+            base="sentinel",
+            body={
+                "kind": "log",
+                "log": {
+                    "selector": '{service="strata-demo"}',
+                    "window": "5m",
+                    "condition": {"type": "count", "operator": "gt", "threshold": 0},
+                },
+            },
+            max_lines=20,
+            expect_ok=False,
+        )
+        self.http(
+            "POST",
+            f"/v1/alerts/rules/preview?tenant=default&partition={DEMO_PARTITION}",
+            base="sentinel",
+            body={
+                "kind": "trace",
+                "trace": {
+                    "query": "{ status = error }",
+                    "window": "5m",
+                    "condition": {"type": "count", "operator": "gte", "threshold": 100},
+                },
+            },
+            max_lines=20,
+            expect_ok=False,
+        )
+        self.http(
+            "POST",
+            f"/v1/alerts/rules/test?tenant=default&partition={DEMO_PARTITION}&group={group}",
+            base="sentinel",
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/alerts?tenant=default&partition={DEMO_PARTITION}",
+            base="sentinel",
+            max_lines=40,
+            expect_ok=False,
+        )
+        self.note(
+            "UI: Doctor -> Alerts shows the group with kind=log/trace rules; "
+            "Doctor -> Incidents receives anything routed from these rules. "
+            "Cleanup removes the demo rule group."
+        )
+
+    def step_acl(self) -> None:
+        self.banner("10 · Metrics access control (P0-04)")
+        self.section(
+            "Preview the metrics ACL",
+            "Doctor computes the metrics ACL decision from the published access policy "
+            "and reports whether enforcement or observe mode is active.",
+        )
+        bg = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
+        self.http(
+            "GET",
+            "/v1/access/metrics/preview",
+            base="doctor",
+            token=bg,
+            max_lines=40,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            "/v1/access/metrics/rejected?tenant=default&limit=20",
+            base="doctor",
+            token=bg,
+            max_lines=40,
+            expect_ok=False,
+        )
+        self.section(
+            "Query a metric",
+            "A scoped viewer sees only series allowed by metrics partitions; admin "
+            "identities see all. Observe mode never drops data, it records the would-deny.",
+        )
+        self.http(
+            "GET",
+            "/api/v1/query?query=up",
+            base="doctor",
+            token=bg,
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.note(
+            "UI: Doctor -> Metrics / Settings shows the metrics ACL preview and rejected "
+            "series. Set DOCTOR_METRICS_ACL=enforce to block unauthorized series."
+        )
+
+    def step_supplychain(self) -> None:
+        self.banner("11 · Supply-chain security (P0-05)")
+        self.section(
+            "Show policy and waivers",
+            "Guardian stores the supply-chain policy and CVE waivers under "
+            "/.supplychain; the UI exposes the same policy and attestation lookup.",
+        )
+        self.guardian(["supplychain", "policy-show"], max_lines=40, check=False)
+        self.guardian(["supplychain", "waiver-list"], max_lines=30, check=False)
+        self.pause()
+
+        self.section(
+            "Write and verify an attestation",
+            "Attestations are keyed by digest and carry SBOM, scan, signature and "
+            "provenance. guardianctl supplychain verify is the CLI equivalent of the "
+            "Guardian CHECK gate.",
+        )
+        att_path = self.tmp / "strata-demo-attestation.json"
+        policy_path = self.tmp / "strata-demo-supplychain-policy.yaml"
+        digest = "sha256:strata-demo-demo1234567890"
+        attestation = {
+            "version": 1,
+            "tenant": "default",
+            "repo": "strata-demo-web",
+            "digest": digest,
+            "sbom": {"digest": digest, "format": "spdx-json"},
+            "scan": {"vulnerabilities": []},
+            "signature": "strata-demo-signer",
+            "provenance": "github.com/radryc/strata-demo",
+            "decision": {"result": "pass"},
+        }
+        att_path.write_text(json.dumps(attestation, indent=2))
+        policy_path.write_text(
+            "version: 1\nmode: enforce\nrequire:\n  sbom: true\n  signature: true\n"
+            "vulnerabilities:\n  maxSeverity: high\n"
+        )
+        self.guardian(
+            ["supplychain", "attestation-put", "--file", str(att_path)],
+            max_lines=20,
+            check=False,
+        )
+        self.guardian(
+            [
+                "supplychain",
+                "attestation-show",
+                "--tenant",
+                "default",
+                "--repo",
+                "strata-demo-web",
+                "--digest",
+                digest,
+            ],
+            max_lines=30,
+            check=False,
+        )
+        self.guardian(
+            [
+                "supplychain",
+                "verify",
+                "--attestation",
+                str(att_path),
+                "--policy",
+                str(policy_path),
+                "--require-signature",
+                "--require-sbom-digest",
+                "--identity",
+                "strata-demo-signer",
+            ],
+            max_lines=30,
+            check=False,
+        )
+        bad_path = self.tmp / "strata-demo-unsigned-attestation.json"
+        bad = dict(attestation)
+        bad.pop("signature", None)
+        bad_path.write_text(json.dumps(bad, indent=2))
+        self.guardian(
+            [
+                "supplychain",
+                "verify",
+                "--attestation",
+                str(bad_path),
+                "--policy",
+                str(policy_path),
+                "--require-signature",
+            ],
+            max_lines=20,
+            check=False,
+        )
+        self.guardian(["supplychain", "admission-policy"], max_lines=20, check=False)
+        self.http("GET", "/api/supplychain/policy", base="guardian", max_lines=40, expect_ok=False)
+        self.note(
+            "UI: Guardian -> Supply chain shows policy mode, waivers, and attestation "
+            "lookup by repo/digest. The demo attestation lookup can be queried above."
+        )
+
+    def step_kestrel(self) -> None:
+        self.banner("16 · Kestrel — issues, reviews, links, inbox, ledger")
+        self.section(
+            "Health, meta, projects",
+            "Kestrel runs in OIDC mode for humans and accepts an API token for the tour. "
+            "The demo project holds an issue and a deploy review with evidence links.",
+        )
+        token = self.secret("MONOFS_TOKEN")
+        self.http("GET", "/healthz", base="kestrel", max_lines=5, expect_ok=False)
+        self.http("GET", "/api/v1/meta", base="kestrel", max_lines=30, expect_ok=False)
+        status, _, projects = self.http(
+            "GET", "/api/v1/projects", base="kestrel", token=token, max_lines=30, expect_ok=False
+        )
+        project_key = "demo"
+        if status != 200 or not isinstance(projects, list) or not any(
+            p.get("key") == project_key for p in projects if isinstance(p, dict)
+        ):
+            self.http(
+                "POST",
+                "/api/v1/projects",
+                base="kestrel",
+                token=token,
+                headers={"X-Kestrel-Principal": "alice"},
+                body={"key": project_key, "name": "Strata Demo Board", "description": "Created by strata-demo.py"},
+                max_lines=20,
+                expect_ok=False,
+            )
+        self.pause()
+
+        self.section(
+            "Issue workflow",
+            "Create an issue, assign it, comment, attach evidence links, then read the "
+            "timeline and inbox.",
+        )
+        _, _, issue = self.http(
+            "POST",
+            f"/api/v1/projects/{project_key}/issues",
+            base="kestrel",
+            token=token,
+            headers={"X-Kestrel-Principal": "alice"},
+            body={
+                "title": "Investigate Strata demo app failure",
+                "body": "Created by the guided tour: watch probe failure and recovery.",
+                "assignee": "alice",
+                "priority": "high",
+                "labels": ["strata-demo", "reliability"],
+            },
+            max_lines=30,
+            expect_ok=False,
+        )
+        issue_ref = issue.get("ref", "") if isinstance(issue, dict) else ""
+        if issue_ref:
+            self.http(
+                "POST",
+                f"/api/v1/issues/{issue_ref}/comments",
+                base="kestrel",
+                token=token,
+                headers={"X-Kestrel-Principal": "bob"},
+                body={"body": "Reproduced in the demo namespace; linking trace and Guardian partition."},
+                max_lines=20,
+                expect_ok=False,
+            )
+            for link in (
+                {"kind": "trace", "ref": "trace://strata-demo-guided-tour", "label": "demo trace"},
+                {"kind": "guardian", "ref": "guardian://strata-demo/web", "label": "demo partition"},
+            ):
+                self.http(
+                    "POST",
+                    f"/api/v1/issues/{issue_ref}/links",
+                    base="kestrel",
+                    token=token,
+                    headers={"X-Kestrel-Principal": "alice"},
+                    body=link,
+                    max_lines=15,
+                    expect_ok=False,
+                )
+            self.http(
+                "GET",
+                f"/api/v1/issues/{issue_ref}",
+                base="kestrel",
+                token=token,
+                max_lines=60,
+                expect_ok=False,
+            )
+        self.pause()
+
+        self.section(
+            "Review workflow and decision",
+            "Create a deploy review, add a check, cast a vote/decision, and inspect the "
+            "inbox and recent events.",
+        )
+        _, _, review = self.http(
+            "POST",
+            f"/api/v1/projects/{project_key}/reviews",
+            base="kestrel",
+            token=token,
+            headers={"X-Kestrel-Principal": "alice"},
+            body={
+                "title": "Deploy Strata demo app",
+                "body": "Approve the example app rollout for the demo partition.",
+                "reviewKind": "deploy",
+                "subjectRef": "guardian://strata-demo/web",
+                "risk": "high",
+                "priority": "high",
+            },
+            max_lines=30,
+            expect_ok=False,
+        )
+        review_ref = review.get("ref", "") if isinstance(review, dict) else ""
+        if review_ref:
+            self.http(
+                "POST",
+                f"/api/v1/reviews/{review_ref}/checks",
+                base="kestrel",
+                token=token,
+                headers={"X-Kestrel-Principal": "ci"},
+                body={"name": "guardian/plan", "status": "passing", "detail": "no drift"},
+                max_lines=20,
+                expect_ok=False,
+            )
+            self.http(
+                "POST",
+                f"/api/v1/reviews/{review_ref}/decision",
+                base="kestrel",
+                token=token,
+                headers={"X-Kestrel-Principal": "alice"},
+                body={"decision": "approve", "comment": "blast radius is acceptable for the demo"},
+                max_lines=30,
+                expect_ok=False,
+            )
+            self.http(
+                "GET",
+                f"/api/v1/reviews/{review_ref}",
+                base="kestrel",
+                token=token,
+                max_lines=60,
+                expect_ok=False,
+            )
+        self.http(
+            "GET",
+            "/api/v1/inbox",
+            base="kestrel",
+            token=token,
+            headers={"X-Kestrel-Principal": "alice"},
+            max_lines=60,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            "/api/v1/events?limit=10",
+            base="kestrel",
+            token=token,
+            max_lines=40,
+            expect_ok=False,
+        )
+        self.note(
+            "UI: Kestrel at http://kestrel.strata.local (Authentik SSO as akadmin/password) "
+            "-> project demo shows the issue, deploy review, checks, comments, links, inbox, "
+            "and ledger projections. Docker/standalone starts dev auth by default; the chart "
+            "uses OIDC plus the machine API token."
+        )
+
+    def step_fcb(self) -> None:
+        self.banner("15 · FCB (fcm-bridge) receiver + device acknowledgement")
+        self.section(
+            "Configure partition routing for FCB + Kestrel",
+            "FCB is the first-class mobile receiver (fcm-bridge). Non-critical alerts can "
+            "route to Kestrel while critical pages route to an FCB target; the receiver "
+            "configuration validates types, events, severities, and targets.",
+        )
+        routing = {
+            "version": 1,
+            "tenant": "default",
+            "partition": DEMO_PARTITION,
+            "receivers": [
+                {
+                    "name": "mobile-fcb",
+                    "type": "fcb",
+                    "description": "Demo fcm-bridge mobile receiver",
+                    "target": "strata-demo-mobile",
+                    "events": ["alert", "incident"],
+                },
+                {
+                    "name": "kestrel-noncritical",
+                    "type": "kestrel",
+                    "description": "Non-critical alerts file Kestrel issues",
+                    "target": "demo",
+                    "severities": ["non-critical"],
+                },
+            ],
+            "partitionReceiver": "mobile-fcb",
+            "routes": [],
+            "alertRoutes": [],
+        }
+        self.http(
+            "PUT",
+            f"/v1/alerts/receivers?tenant=default&partition={DEMO_PARTITION}",
+            base="sentinel",
+            body=routing,
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/alerts/receivers?tenant=default&partition={DEMO_PARTITION}",
+            base="sentinel",
+            max_lines=60,
+            expect_ok=False,
+        )
+        self.pause()
+
+        self.section(
+            "Create a page and ack/nack it from a device",
+            "A Sentinel alert represents the page. fcm-bridge posts doctor.android.ack/v1 "
+            "back to /v1/alerts/intake/fcb/ack signed with the shared HMAC secret "
+            "(X-Doctor-Signature). The demo signs each ack/nack callback exactly like the bridge.",
+        )
+        dedupe = f"strata-demo-fcb-{int(time.time())}"
+        status, _, created = self.http(
+            "POST",
+            "/v1/alerts/subspace?tenant=default",
+            base="sentinel",
+            body={
+                "source": "strata-demo",
+                "severity": "critical",
+                "labels": {"alertname": "StrataDemoMobilePage"},
+                "annotations": {"summary": "Demo mobile page via FCB"},
+                "audience": {"type": "partitions", "partitions": [DEMO_PARTITION]},
+                "dedupeKey": dedupe,
+            },
+            max_lines=40,
+            expect_ok=False,
+        )
+        alert_payload = created.get("alert") if isinstance(created, dict) else None
+        alert_id = ""
+        if isinstance(alert_payload, dict):
+            alert_id = str(alert_payload.get("fingerprint") or alert_payload.get("id") or "")
+        if not alert_id:
+            _, _, alerts = self.http(
+                "GET",
+                f"/v1/alerts?tenant=default&partition={DEMO_PARTITION}",
+                base="sentinel",
+                max_lines=40,
+                expect_ok=False,
+            )
+            if isinstance(alerts, dict):
+                for item in alerts.get("alerts") or []:
+                    if item.get("labels", {}).get("alertname") == "StrataDemoMobilePage":
+                        alert_id = str(item.get("fingerprint") or item.get("id") or "")
+                        break
+        if alert_id:
+            fcb_secret = self.secret("DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET")
+            for action in ("ack", "nack"):
+                payload = {
+                    "schemaVersion": "doctor.android.ack/v1",
+                    "pageId": f"page-{dedupe}",
+                    "alertId": alert_id,
+                    "kind": "alert",
+                    "tenant": "default",
+                    "partition": "subspace",
+                    "action": action,
+                    "deviceId": "demo-phone",
+                    "deviceName": "Demo phone",
+                    "owner": "alice",
+                    "targetId": "strata-demo-mobile",
+                }
+                raw_body = json.dumps(payload)
+                signature = "sha256=" + hmac.new(
+                    fcb_secret.encode(), raw_body.encode(), hashlib.sha256
+                ).hexdigest()
+                self.http(
+                    "POST",
+                    "/v1/alerts/intake/fcb/ack",
+                    base="sentinel",
+                    headers={
+                        "Content-Type": "application/json",
+                        "X-Doctor-Signature": signature,
+                    },
+                    body=raw_body,
+                    max_lines=20,
+                    expect_ok=False,
+                )
+                self.http(
+                    "GET",
+                    f"/v1/alerts/{alert_id}?tenant=default&partition=subspace",
+                    base="sentinel",
+                    max_lines=40,
+                    expect_ok=False,
+                )
+            self.http(
+                "POST",
+                f"/v1/alerts/subspace/{dedupe}/resolve?tenant=default",
+                base="sentinel",
+                max_lines=20,
+                expect_ok=False,
+            )
+        else:
+            self.warn("could not resolve the demo alert id for FCB ack/nack; see the response above")
+        self.http(
+            "GET",
+            "/v1/alerts/delivery?tenant=default",
+            base="sentinel",
+            max_lines=40,
+            expect_ok=False,
+        )
+        self.note(
+            "UI: Doctor -> Alerts & Incidents shows the page and ack state; the FCB "
+            "receiver and Kestrel severity split are visible in Routing. To send real FCM "
+            "pushes, deploy notfify/fcm-bridge and set DOCTOR_SENTINEL_FCB_BACKEND_URL + "
+            "DOCTOR_SENTINEL_FCB_ENABLED=true; the ack callback URL is "
+            "POST /v1/alerts/intake/fcb/ack."
+        )
 
     def step_agent(self) -> None:
-        self.banner("6 · Assistants — Agent + Nightwatch")
+        self.banner("17 · Assistants — Agent + Nightwatch")
         self.section(
             "Agent backend",
             "The assistant exposes health, personas, model profiles, and the tool catalog.",
@@ -1460,36 +2750,85 @@ serviceAnnotations:
             self.note("Run with --chat to send a one-shot prompt through lagent.py.")
 
     def step_backup(self) -> None:
-        self.banner("7 · Backup + restore drill pipeline")
+        self.banner("18 · Backup + restore drill pipeline (P0-10)")
         self.section(
             "What is scheduled",
-            "Guardian owns the backup partition; the CronJobs are real Kubernetes objects.",
+            "Guardian owns the backup partition; the CronJobs are real Kubernetes objects "
+            "covering MonoFS metadata checkpoints, Kestrel SQLite snapshots, signed drills "
+            "and a quarterly game-day restore.",
         )
-        self.kubectl(["get", "cronjob"], max_lines=10)
-        self.kubectl(["get", "pvc"], max_lines=10)
+        cron = self.kubectl(["get", "cronjob"], max_lines=15, check=False)
+        self.kubectl(["get", "pvc"], max_lines=15, check=False)
+        if "monofs-backup" not in cron.stdout:
+            self.warn(
+                "backup partition is not enabled in this release. Enable it with: "
+                "strata up --local (or helm upgrade strata <chart> --reuse-values "
+                "--set backup.enabled=true --set backup.sources.monofs=true "
+                "--set backup.sources.kestrel=true)"
+            )
         self.pause()
 
         self.section(
+            "Backup catalog (RPO/RTO)",
+            "monofs-backup exposes the published recovery catalog and Doctor serves it "
+            "to the UI at /v1/backup/catalog.",
+        )
+        backup_bin = self.lazily(
+            "monofs-backup", "monofs", "bin/monofs-backup", "./cmd/monofs-backup"
+        )
+        self.run([backup_bin, "catalog"], max_lines=30, check=False)
+        bg = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
+        self.http("GET", "/v1/backup/catalog", base="doctor", token=bg, max_lines=60, expect_ok=False)
+        self.pause()
+
+        def run_cronjob(cronjob: str, label: str, timeout: str = "180s") -> None:
+            if "monofs-backup" not in cron.stdout:
+                return
+            job = f"strata-demo-{label}-{int(time.time())}"
+            self.kubectl(
+                ["create", "job", f"--from=cronjob/{cronjob}", job],
+                max_lines=10,
+                check=False,
+            )
+            self.kubectl(
+                ["wait", "--for=condition=complete", f"job/{job}", f"--timeout={timeout}"],
+                max_lines=10,
+                check=False,
+            )
+            self.kubectl(["logs", f"job/{job}", "--tail=60"], max_lines=70, check=False)
+            self.kubectl(["delete", "job", job, "--ignore-not-found"], max_lines=5, check=False)
+
+        self.section(
             "Run a backup now",
-            "Trigger the CronJob as a one-off Job and read its verified-manifest output.",
+            "Trigger the scheduled backup CronJob as a one-off Job and read its "
+            "verified-manifest output. The manifest, checksums and encryption metadata "
+            "are written to the strata-backup PVC.",
         )
-        job = f"strata-demo-backup-{int(time.time())}"
-        self.kubectl(
-            ["create", "job", "--from=cronjob/monofs-backup", job],
-            max_lines=10,
-            check=False,
+        run_cronjob("monofs-backup", "backup")
+        self.pause()
+
+        self.section(
+            "Run a restore drill now",
+            "The drill verifies every unit checksum, measures RTO, and signs the report "
+            "with STRATA_BACKUP_DRILL_SECRET (HMAC).",
         )
-        self.kubectl(
-            ["wait", "--for=condition=complete", f"job/{job}", "--timeout=150s"],
-            max_lines=10,
-            check=False,
+        run_cronjob("monofs-backup-drill", "drill")
+        self.pause()
+
+        self.section(
+            "Run a game-day isolated restore",
+            "The game-day CronJob restores the newest manifest into an isolated directory "
+            "under /backup/game-day and writes a report without touching live data.",
         )
-        self.kubectl(["logs", f"job/{job}", "--tail=40"], max_lines=50, check=False)
-        self.kubectl(["delete", "job", job, "--ignore-not-found"], max_lines=5, check=False)
-        self.note("Cleanup deletes the Job; the backup manifest and PVC contents remain.")
+        run_cronjob("monofs-backup-game-day", "gameday")
+        self.note(
+            "UI: Doctor -> Backups shows the catalog; verify passed=true and measured RTO "
+            "in the drill report, and check the manifest checksum chain. The PVC "
+            "strata-backup holds /backup/manifests, /backup/drills and /backup/game-day."
+        )
 
     def step_more(self) -> None:
-        self.banner("8 · More Guardian surfaces")
+        self.banner("19 · More surfaces — inventory, security, Kestrel")
         self.section(
             "Inventory and planning",
             "These commands are the same primitives the UI and CI use.",
@@ -1529,16 +2868,843 @@ serviceAnnotations:
         self.pause()
         self.section("Drains", "Drains are persisted in MonoFS KVS, not in a local file.")
         self.lbctl(["drains", "list"], max_lines=20)
+        self.pause()
+
+        self.section(
+            "Security surface",
+            "Doctor exposes its identity/OIDC configuration and the hash-chained "
+            "audit trail. The break-glass token is used for the tour.",
+        )
+        bg = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
+        self.http("GET", "/v1/ui/config", base="doctor", token=bg, max_lines=40, expect_ok=False)
+        self.http("GET", "/v1/ui/user", base="doctor", token=bg, max_lines=20, expect_ok=False)
+        self.http(
+            "GET", "/v1/audit/status", base="doctor", token=bg, max_lines=30, expect_ok=False
+        )
+        self.http(
+            "GET",
+            "/v1/audit/events?limit=10",
+            base="doctor",
+            token=bg,
+            max_lines=40,
+            expect_ok=False,
+        )
+        self.note(
+            "Guardian/Doctor/MonoFS use OIDC identities, tlsx SPIFFE mTLS between "
+            "services, compiled partition RBAC, and a hash-chained audit WAL. "
+            "The full audit-event reader requires ClickHouse (DOCTOR_AUDIT_CH_URL); "
+            "on the local kind chart the status endpoint reports that boundary. "
+            "P0-05 supply chain is covered in its own step."
+        )
+        self.pause()
+        self.section(
+            "Collaboration: Kestrel",
+            "Kestrel is the unified review board for code, deploys, incidents, "
+            "and design changes; the full API workflow is covered in the kestrel step.",
+        )
+        self.http("GET", "/healthz", base="kestrel", max_lines=10, expect_ok=False)
+        self.http("GET", "/api/v1/meta", base="kestrel", max_lines=30, expect_ok=False)
+        self.note("See the kestrel step for issues, reviews, comments, links, inbox and events.")
+
+    def step_appobs(self) -> None:
+        self.banner("6 · Application depth — RUM, profiling, error tracking")
+        bg = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
+        now_rfc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+        self.section(
+            "Real user monitoring (RUM)",
+            "Doctor serves a dependency-free browser SDK at /rum.js and accepts "
+            "batches at /v1/rum/ingest. RUM is opt-in.",
+        )
+        self.http("GET", "/rum.js", base="doctor", token=bg, max_lines=12, expect_ok=False)
+        status, _, _ = self.http(
+            "GET",
+            "/v1/rum/summary?tenant=default",
+            base="doctor",
+            token=bg,
+            max_lines=10,
+            expect_ok=False,
+        )
+        if status == 503:
+            self.warn("RUM is disabled in this deployment (DOCTOR_RUM_ENABLED=false).")
+            self.note(
+                "Enable it on the doctor-query Deployment, then re-run this step:"
+            )
+            self.note(
+                "  kubectl -n {ns} set env deploy/doctor-query DOCTOR_RUM_ENABLED=true "
+                "DOCTOR_RUM_ALLOWED_ORIGINS=http://localhost:3000".format(ns=self.ns)
+            )
+            self.note("  kubectl -n {ns} rollout status deploy/doctor-query".format(ns=self.ns))
+            self.note(
+                "In a Helm-based install, add the same env to the doctor-query "
+                "container in deploy/helm/strata/files/partitions/doctor.yaml."
+            )
+        else:
+            self.http(
+                "POST",
+                "/v1/rum/ingest",
+                base="doctor",
+                token=bg,
+                headers={"Origin": "http://doctor.strata.local"},
+                body={
+                    "tenant": "default",
+                    "events": [
+                        {
+                            "type": "page",
+                            "sessionId": "strata-demo-session",
+                            "partition": DEMO_PARTITION,
+                            "url": "https://strata.local/demo?token=redacted",
+                        },
+                        {
+                            "type": "vital",
+                            "sessionId": "strata-demo-session",
+                            "partition": DEMO_PARTITION,
+                            "url": "https://strata.local/demo",
+                            "name": "LCP",
+                            "value": 1180,
+                            "rating": "good",
+                        },
+                        {
+                            "type": "vital",
+                            "sessionId": "strata-demo-session",
+                            "partition": DEMO_PARTITION,
+                            "url": "https://strata.local/demo",
+                            "name": "CLS",
+                            "value": 0.04,
+                            "rating": "good",
+                        },
+                        {
+                            "type": "error",
+                            "sessionId": "strata-demo-session",
+                            "partition": DEMO_PARTITION,
+                            "url": "https://strata.local/demo",
+                            "message": "TypeError: strata demo failure",
+                            "stack": "at demo (app.js:42)",
+                        },
+                    ],
+                },
+                max_lines=20,
+                expect_ok=False,
+            )
+            self.http(
+                "GET",
+                "/v1/rum/summary?tenant=default",
+                base="doctor",
+                token=bg,
+                max_lines=40,
+                expect_ok=False,
+            )
+            self.note(
+                "The ingest strips URL query strings, keeps a session id (never a "
+                "user id), and respects Do Not Track. The summary returns page "
+                "views, error rate, web-vital percentiles, and top pages."
+            )
+        self.pause()
+
+        self.section(
+            "Profiling",
+            "Doctor accepts pprof chunks at /v1/profiles/ingest and OTLP profiles "
+            "at /v1/profiles/otlp. Profiles are stored next to logs and traces.",
+        )
+        chunk = base64.b64encode(b"strata-demo fake pprof chunk").decode()
+        self.http(
+            "POST",
+            "/v1/profiles/ingest",
+            base="doctor",
+            token=bg,
+            body={
+                "tenant": "default",
+                "partition": DEMO_PARTITION,
+                "service": "strata-demo-web",
+                "type": "cpu",
+                "at": now_rfc,
+                "chunkBase64": chunk,
+            },
+            max_lines=15,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/profiles/services?tenant=default&partition={DEMO_PARTITION}",
+            base="doctor",
+            token=bg,
+            max_lines=20,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/profiles/query?tenant=default&partition={DEMO_PARTITION}"
+            "&service=strata-demo-web&type=cpu",
+            base="doctor",
+            token=bg,
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/profiles/summary?tenant=default&partition={DEMO_PARTITION}",
+            base="doctor",
+            token=bg,
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.pause()
+
+        self.section(
+            "Error tracking",
+            "The issue store deduplicates errors by fingerprint and keeps a "
+            "status (open/acknowledged/resolved). RUM errors also surface here.",
+        )
+        status, _, issues_resp = self.http(
+            "GET",
+            f"/v1/errors?tenant=default&partition={DEMO_PARTITION}",
+            base="doctor",
+            token=bg,
+            max_lines=40,
+            expect_ok=False,
+        )
+        issues = issues_resp.get("issues") if isinstance(issues_resp, dict) else None
+        if issues:
+            issue_id = str(issues[0].get("id") or "")
+            self.http(
+                "POST",
+                f"/v1/errors/{issue_id}/status?tenant=default&partition={DEMO_PARTITION}",
+                base="doctor",
+                token=bg,
+                body={"status": "resolved", "assignee": "alice", "release": "demo"},
+                max_lines=30,
+                expect_ok=False,
+            )
+            self.http(
+                "GET",
+                f"/v1/errors/{issue_id}?tenant=default&partition={DEMO_PARTITION}",
+                base="doctor",
+                token=bg,
+                max_lines=40,
+                expect_ok=False,
+            )
+        else:
+            self.warn(
+                "No error issue was created; check that RUM is enabled and the "
+                "doctor-query RUM-to-issue bridge is deployed."
+            )
+        self.note(
+            "Issue ids returned above can be updated with "
+            "POST /v1/errors/<id>/status. The RUM summary is the aggregate view; "
+            "/v1/errors is the per-issue view."
+        )
+
+    def step_oncall(self) -> None:
+        self.banner("7 · On-call — schedules, overrides, escalation")
+        self.section(
+            "Who is on call?",
+            "doctor-oncall stores versioned schedules in MonoFS and answers "
+            "resolve queries without a provider-specific adapter.",
+        )
+        self.http("GET", "/healthz", base="oncall", max_lines=5)
+        self.http("GET", "/v1/meta", base="oncall", max_lines=10)
+        start = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        self.http(
+            "POST",
+            f"/v1/oncall/schedules?tenant=default&partition={DEMO_PARTITION}",
+            base="oncall",
+            body={
+                "id": "strata-demo-primary",
+                "name": "Strata demo primary",
+                "tenant": "default",
+                "partition": DEMO_PARTITION,
+                "timezone": "UTC",
+                "rotations": [
+                    {
+                        "id": "weekly",
+                        "users": ["alice", "bob"],
+                        "start": start,
+                        "duration": "168h",
+                    }
+                ],
+            },
+            max_lines=25,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/oncall/schedules?tenant=default&partition={DEMO_PARTITION}",
+            base="oncall",
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/oncall/resolve?tenant=default&partition={DEMO_PARTITION}"
+            "&schedule=strata-demo-primary",
+            base="oncall",
+            max_lines=20,
+            expect_ok=False,
+        )
+        self.pause()
+
+        self.section(
+            "Overrides and escalation",
+            "An override wins over the rotation. An escalation policy pages a "
+            "sequence of targets until the alert is acknowledged.",
+        )
+        self.http(
+            "POST",
+            f"/v1/oncall/overrides?tenant=default&partition={DEMO_PARTITION}",
+            base="oncall",
+            body={
+                "id": "strata-demo-override",
+                "schedule": "strata-demo-primary",
+                "user": "carol",
+                "from": start,
+                "to": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600)),
+                "reason": "demo handoff",
+                "createdBy": "strata-demo",
+            },
+            max_lines=20,
+            expect_ok=False,
+        )
+        self.http(
+            "POST",
+            f"/v1/oncall/escalations?tenant=default&partition={DEMO_PARTITION}",
+            base="oncall",
+            body={
+                "id": "strata-demo-policy",
+                "name": "Strata demo policy",
+                "tenant": "default",
+                "partition": DEMO_PARTITION,
+                "match": {"severity": "critical"},
+                "steps": [
+                    {
+                        "delay": "0m",
+                        "target": {
+                            "schedule": "strata-demo-primary",
+                            "notify": ["#sre-demo"],
+                        },
+                    },
+                    {"delay": "10m", "target": {"user": "bob"}},
+                ],
+                "repeat": "15m",
+                "until": "acknowledged",
+            },
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            f"/v1/oncall/escalations?tenant=default&partition={DEMO_PARTITION}",
+            base="oncall",
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.http(
+            "GET",
+            "/v1/oncall/overrides?tenant=default&partition=" + DEMO_PARTITION,
+            base="oncall",
+            max_lines=20,
+            expect_ok=False,
+        )
+
+        self.section("Cleanup", "Delete the demo-on-call objects.")
+        for path in (
+            "/v1/oncall/overrides/strata-demo-override",
+            "/v1/oncall/escalations/strata-demo-policy",
+            "/v1/oncall/schedules/strata-demo-primary",
+        ):
+            self.http(
+                "DELETE",
+                path + f"?tenant=default&partition={DEMO_PARTITION}",
+                base="oncall",
+                max_lines=10,
+                expect_ok=False,
+            )
+
+    def step_status(self) -> None:
+        self.banner("8 · Status page — components, observations, updates")
+        self.section(
+            "Create or reuse a page",
+            "doctor-status maps probes, SLOs, and partition state to a public or "
+            "internal status page. This release is internal-only by default.",
+        )
+        self.http("GET", "/healthz", base="status", max_lines=5)
+        self.http("GET", "/status/pages", base="status", max_lines=30, expect_ok=False)
+        page_id = "strata-demo"
+        status, _, _ = self.http(
+            "GET", f"/status/{page_id}", base="status", max_lines=10, expect_ok=False
+        )
+        if status == 404:
+            self.http(
+                "POST",
+                "/status/pages",
+                base="status",
+                body={
+                    "id": page_id,
+                    "name": "Strata demo status",
+                    "tenant": "default",
+                    "visibility": "internal",
+                    "components": [
+                        {
+                            "id": "web",
+                            "name": "Strata demo web",
+                            "sources": [
+                                {
+                                    "kind": "probe",
+                                    "partition": DEMO_PARTITION,
+                                    "probe": "web-health",
+                                }
+                            ],
+                        }
+                    ],
+                },
+                max_lines=40,
+                expect_ok=False,
+            )
+        else:
+            self.note(f"status page {page_id} already exists; reusing it.")
+        self.http("GET", "/status/pages", base="status", max_lines=40, expect_ok=False)
+        self.pause()
+
+        self.section(
+            "Observation",
+            "A collector writes observations; the service applies hysteresis and "
+            "state precedence.",
+        )
+        self.http(
+            "PUT",
+            f"/status/{page_id}/observations",
+            base="status",
+            body={
+                "component": "web",
+                "partitionState": "healthy",
+                "probeUp": True,
+            },
+            max_lines=20,
+            expect_ok=False,
+        )
+        self.http("GET", f"/status/{page_id}", base="status", max_lines=40, expect_ok=False)
+        self.pause()
+
+        self.section(
+            "Incident update",
+            "Publish an update; it appears in the page, the incident list, the "
+            "Atom feed, and subscriber notifications.",
+        )
+        self.http(
+            "POST",
+            f"/status/{page_id}/updates",
+            base="status",
+            body={
+                "status": "investigating",
+                "components": ["web"],
+                "body": "Demo incident: exercising the status-page path.",
+                "publish": True,
+            },
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.http(
+            "GET", f"/status/{page_id}/incidents", base="status", max_lines=40, expect_ok=False
+        )
+        self.http("GET", "/status.json", base="status", max_lines=40, expect_ok=False)
+        self.note(
+            "The page is additive and has no delete endpoint in this release; "
+            "delete the MonoFS path if you need a clean slate."
+        )
+
+    def step_runbook(self) -> None:
+        self.banner("12 · Runbooks — validation, dry-run, approvals")
+        self.section(
+            "What the executor can do",
+            "A runbook is a YAML workflow: wait, approval, notify, guardian "
+            "reconcile/rollback, probe.run, signed script, Kestrel issue, and "
+            "doctor.query. Mutating steps stay behind guards and approvals.",
+        )
+        binary = self.lazily(
+            "guardian-runbook", "guardian", "bin/guardian-runbook", "./cmd/guardian-runbook"
+        )
+        runbook = self.tmp / "strata-demo-runbook.yaml"
+        runbook.write_text(
+            f"""\
+version: 1
+id: strata-demo-runbook
+name: Strata demo runbook
+description: Read-only demo used to validate the executor.
+tenant: default
+partition: {DEMO_PARTITION}
+match:
+  alerts: [StrataDemoDemo]
+parameters:
+  - name: environment
+    type: enum
+    values: [staging, production]
+    required: true
+guards:
+  environment: production
+  maxConcurrent: 1
+steps:
+  - id: settle
+    action: wait
+    with:
+      duration: 1s
+  - id: approval
+    action: approval
+  - id: notify
+    action: notify
+    with:
+      message: "demo runbook passed for ${{environment}}"
+"""
+        )
+        self.run([binary, "validate", "--file", str(runbook)], max_lines=20, check=False)
+        self.pause()
+        self.section(
+            "Dry run with an approval",
+            "The dry run prints each step and skips side effects; --approve "
+            "releases the approval gate.",
+        )
+        self.run(
+            [
+                binary,
+                "run",
+                "--file",
+                str(runbook),
+                "--dry-run",
+                "--approve",
+                "strata-demo-operator",
+                "--param",
+                "environment=staging",
+                "--format",
+                "text",
+            ],
+            max_lines=60,
+            check=False,
+        )
+        self.pause()
+        self.section(
+            "Worker status",
+            "guardiand runs an in-process worker; the separate deployment is "
+            "opt-in and rate-isolated.",
+        )
+        self.kubectl(
+            ["get", "deploy", "guardian-runbook"],
+            max_lines=8,
+            check=False,
+        )
+        self.note(
+            "To run the standalone worker, set runbook.worker.enabled=true "
+            "(and optionally allowWrites/allowScript) in the Helm values. "
+            "Production script steps also require a signed HMAC and an "
+            "allowlisted image."
+        )
+
+    def step_chaos(self) -> None:
+        self.banner("13 · Chaos engineering — plan, guard, execute and verify (P0-08)")
+        self.section(
+            "Guardrails first",
+            "A ChaosExperiment names a target, a fault, a duration, a steady-state "
+            "hypothesis, guards, and an approval mode. Production needs an "
+            "explicit approval and a signed secret.",
+        )
+        binary = self.lazily(
+            "guardian-chaos", "guardian", "bin/guardian-chaos", "./cmd/guardian-chaos"
+        )
+        deploy = self.ensure_demo_app()
+        svc = self.demo_k8s_service_name()
+        steady_url = (
+            f"http://{svc}.{self.ns}.svc.cluster.local:80/"
+            if svc
+            else "http://web:80/"
+        )
+        experiment = self.tmp / "strata-demo-pod-kill.yaml"
+        experiment.write_text(
+            f"""\
+version: 1
+id: strata-demo-pod-kill
+name: Kill one demo replica and verify recovery
+tenant: default
+partition: {DEMO_PARTITION}
+target:
+  kind: selector
+  labels:
+    "guardian.partition": {DEMO_PARTITION}
+    namespace: {self.ns}
+  maxAffected: 1
+fault:
+  type: pod-kill
+  duration: 15s
+steadyState:
+  - kind: probe
+    probe: {steady_url}
+    expect:
+      status: up
+guards:
+  environment: staging
+  maxDuration: 2m
+  abortOn:
+    - probe:failures>=3
+approval: auto
+"""
+        )
+        self.run([binary, "validate", "--file", str(experiment)], max_lines=20, check=False)
+        self.pause()
+        self.section(
+            "Plan the fault",
+            "The plan shows the Chaos Mesh manifest. No cluster mutation happens "
+            "until run is called without --dry-run.",
+        )
+        self.run([binary, "plan", "--file", str(experiment)], max_lines=80, check=False)
+        self.pause()
+        self.section("Dry run", "Print the manifest and skip kubectl apply.")
+        self.run(
+            [binary, "run", "--file", str(experiment), "--dry-run"],
+            max_lines=80,
+            check=False,
+        )
+        self.pause()
+        self.section(
+            "Execute the fault",
+            "If Chaos Mesh is installed, guardian-chaos applies the PodChaos manifest, "
+            "waits for the duration, removes it, and verifies the app recovers. If "
+            "Chaos Mesh is absent, the demo performs an equivalent real pod-kill with "
+            "kubectl so the probe/failure path is still exercised.",
+        )
+        crd = self.kubectl(
+            ["get", "crd", "podchaos.chaos-mesh.org"],
+            max_lines=6,
+            check=False,
+            capture=True,
+            show_output=False,
+        )
+        chaos_mesh = crd.returncode == 0
+        if chaos_mesh:
+            report = self.tmp / "strata-demo-chaos-report.json"
+            self.run(
+                [binary, "run", "--file", str(experiment), "--report", str(report)],
+                max_lines=80,
+                timeout=90,
+                check=False,
+            )
+            if report.exists():
+                self.note(report.read_text().strip())
+            self.note("UI: Guardian probe history and Doctor probes/alerts show the fault window.")
+        else:
+            self.warn(
+                "Chaos Mesh CRD not found; using real kubectl pod-delete fallback. "
+                "Install Chaos Mesh and enable chaos.enabled=true for CRD execution."
+            )
+            self.kubectl(
+                ["delete", "pod", "-l", f"guardian.partition={DEMO_PARTITION}", "--wait=false"],
+                max_lines=10,
+                check=False,
+            )
+            self.wait_for(
+                "demo Deployment to replace the killed pod",
+                lambda: self.kubectl(
+                    ["get", "deploy", deploy, "-o", "jsonpath={.status.readyReplicas}"],
+                    capture=True,
+                    check=False,
+                    max_lines=1,
+                    show_output=False,
+                ).stdout.strip()
+                == "1",
+                timeout=90,
+                interval=3,
+            )
+            self.kubectl(
+                ["get", "pods", "-l", f"guardian.partition={DEMO_PARTITION}", "-o", "wide"],
+                max_lines=20,
+            )
+        self.kubectl(["get", "deploy", "guardian-chaos"], max_lines=6, check=False)
+        self.note(
+            "When Chaos Mesh CRDs are installed the guardian-chaos report records: "
+            "experiment, started/ended, status, steady-state checks, recovery checks "
+            "and abortedBy. Without Chaos Mesh the demo performs the real kubectl "
+            "pod-delete fallback above; enable the worker with chaos.enabled=true "
+            "for scheduled game-days under /runs."
+        )
+
+    def step_finops(self) -> None:
+        self.banner("14 · FinOps + capacity — rightsize, forecast, anomaly")
+        self.section(
+            "Normalized billing and rightsizing",
+            "doctor-cost is a standalone CLI over FOCUS-aligned rows; the demo "
+            "uses generated sample data so it never touches a cloud bill.",
+        )
+        binary = self.lazily("doctor-cost", "doctor", "bin/doctor-cost", "./cmd/doctor-cost")
+        rows_path = self.tmp / "strata-demo-rows.json"
+        usage_path = self.tmp / "strata-demo-usage.json"
+        rows = []
+        for offset in range(35):
+            start = time.strftime(
+                "%Y-%m-%dT00:00:00Z", time.gmtime(time.time() - offset * 86400)
+            )
+            end = time.strftime(
+                "%Y-%m-%dT00:00:00Z", time.gmtime(time.time() - (offset - 1) * 86400)
+            )
+            cost = 18.0 + (offset % 5) * 0.7
+            if offset == 2:
+                cost += 35.0  # deliberate spike for the anomaly detector
+            rows.append(
+                {
+                    "billingAccount": "demo-account",
+                    "provider": "aws",
+                    "service": "ec2",
+                    "resourceId": f"i-demo-{offset:03d}",
+                    "resourceType": "compute",
+                    "region": "us-east-1",
+                    "usageStart": start,
+                    "usageEnd": end,
+                    "cost": cost,
+                    "currency": "USD",
+                    "chargeType": "Usage",
+                    "tags": {"guardian.partition": DEMO_PARTITION},
+                }
+            )
+        rows_path.write_text(json.dumps(rows, indent=2))
+        usage_path.write_text(
+            json.dumps(
+                [
+                    {
+                        "tenant": "default",
+                        "partition": DEMO_PARTITION,
+                        "namespace": self.ns,
+                        "workload": "strata-demo-web",
+                        "cpuRequestMilli": 1000,
+                        "cpuLimitMilli": 1000,
+                        "cpuP95Milli": 80,
+                        "memRequestBytes": 1 << 30,
+                        "memLimitBytes": 1 << 30,
+                        "memP95Bytes": 200 << 20,
+                    }
+                ],
+                indent=2,
+            )
+        )
+        self.run(
+            [binary, "rightsize", "--usage", str(usage_path), "--format", "json"],
+            max_lines=40,
+            check=False,
+        )
+        self.pause()
+        self.section(
+            "Forecast and anomaly",
+            "EWMA forecast over normalized rows plus a robust z-score anomaly "
+            "scan. The spike at day 2 is deliberate.",
+        )
+        self.run(
+            [binary, "forecast", "--rows", str(rows_path), "--format", "json"],
+            max_lines=30,
+            check=False,
+        )
+        self.run(
+            [
+                binary,
+                "anomaly",
+                "--rows",
+                str(rows_path),
+                "--min-days",
+                "3",
+                "--format",
+                "json",
+            ],
+            max_lines=40,
+            check=False,
+        )
+        self.pause()
+        self.section(
+            "Publish to Doctor",
+            "Doctor stores cost batches under /v1/cost and serves summary, "
+            "breakdown, budget, and forecast views.",
+        )
+        bg = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        self.forward_for("doctor")
+        self.run(
+            [
+                binary,
+                "publish",
+                "--rows",
+                str(rows_path),
+                "--period",
+                today,
+                "--url",
+                f"http://127.0.0.1:{PORTS['doctor-query']}",
+                "--tenant",
+                "default",
+                "--token",
+                bg,
+            ],
+            max_lines=20,
+            check=False,
+        )
+        self.http(
+            "GET",
+            "/v1/cost/summary?tenant=default",
+            base="doctor",
+            token=bg,
+            max_lines=40,
+            expect_ok=False,
+        )
+        self.note(
+            "Capacity planning also uses k8s-top (node/pod utilization) and the "
+            "rightsizing output above. Cost is showback, not automatic resize."
+        )
+
+    def step_roadmap(self) -> None:
+        self.banner("20 · Design-only SRE capabilities")
+        self.section(
+            "Honest boundary",
+            "These are accepted design plans or external integrations, not "
+            "runnable features in this release. They are listed so the tour is "
+            "complete rather than flattering.",
+        )
+        items = [
+            (
+                "Feature flags and error-budget release gating",
+                "docs/design/sre-gaps/P1-11-feature-flags-release-gating.md",
+                "Service-owned flag objects; fast-burn pauses, exhausted aborts.",
+            ),
+            (
+                "Browser synthetic journeys",
+                "docs/design/sre-gaps/P2-25-browser-synthetics.md",
+                "Playwright bundled; declarative + script; web-vitals SLO.",
+            ),
+            (
+                "Prometheus remote-write and Grafana import",
+                "docs/design/sre-gaps/P1-14-prom-ingest-grafana-import.md",
+                "Remote-write first; Doctor YAML remains authoritative.",
+            ),
+            (
+                "Anomaly detection and forecasting",
+                "docs/design/sre-gaps/P2-24-anomaly-detection.md",
+                "Cost anomaly ships today; metric anomaly is design-only.",
+            ),
+            (
+                "Supply-chain artifact generation (scanner/signer pipeline)",
+                "docs/design/sre-gaps/P0-05-supply-chain-security.md",
+                "Guardian policy, waivers, attestations and verification ship (see supplychain step); "
+                "automated Trivy/Syft/cosign generation is design-only.",
+            ),
+            (
+                "HA control plane / multi-region / mobile",
+                "docs/design/sre-gaps/P1-16-ha-control-plane.md",
+                "P2-30 multi-region and P2-31 mobile build on it.",
+            ),
+        ]
+        for title, doc, note in items:
+            self.note(f"{title}")
+            self.note(f"  design: {doc}")
+            self.note(f"  contract: {note}")
+        self.pause()
 
     def step_cleanup(self) -> None:
-        self.banner("9 · Cleanup")
+        self.banner("21 · Cleanup")
         self.section("Remove the demo partition", "Partition deletion destroys the assets it owns.")
         if self.args.keep:
             self.warn("--keep was set; leaving the demo partition in place.")
         else:
             self.delete_demo_partition()
             self.ok("demo partition removed")
-        self.section("Remove the demo SLO and rule group", "Use the same APIs the tour used.")
+        self.section("Remove the demo SLO and rule groups", "Use the same APIs the tour used.")
         bg = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
         try:
             _, _, data = self.http(
@@ -1564,6 +3730,18 @@ serviceAnnotations:
                 )
         except Exception as exc:
             self.warn(f"rule cleanup skipped: {exc}")
+        alert_group = getattr(self, "demo_alert_group", "")
+        try:
+            if alert_group:
+                self.http(
+                    "DELETE",
+                    f"/v1/alerts/rules/default/{DEMO_PARTITION}/{alert_group}",
+                    base="sentinel",
+                    max_lines=10,
+                    expect_ok=False,
+                )
+        except Exception as exc:
+            self.warn(f"alert rule cleanup skipped: {exc}")
         try:
             self.doctor_slo_cli(
                 ["delete", "stratademoavailability", "--partition", DEMO_PARTITION],
@@ -1580,12 +3758,24 @@ serviceAnnotations:
     STEPS = [
         ("overview", "Big picture: cluster, partitions, MonoFS, UIs", "step_overview"),
         ("state", "Guardian desired state: partition → intent → MonoFS", "step_desired_state"),
-        ("control", "Guardian control loop: push, probe, drift, heal, LB", "step_control_loop"),
-        ("monofs", "MonoFS: storage, repos, fetchers, upload/read", "step_monofs"),
-        ("doctor", "Doctor: OTLP, traces, probes, rules, SLOs", "step_doctor"),
+        ("control", "Guardian control loop: deploy, fail, heal demo app, LB", "step_control_loop"),
+        ("monofs", "MonoFS: distributed nodes, repo upload/edit/re-ingest, search", "step_monofs"),
+        ("doctor", "Doctor: OTLP, traces, privacy, probes, rules, SLOs", "step_doctor"),
+        ("appobs", "Doctor app depth: RUM, profiling, error tracking (P0-07)", "step_appobs"),
+        ("oncall", "Doctor on-call: schedules, overrides, escalation (P0-01)", "step_oncall"),
+        ("status", "Doctor status page: observations, updates (P0-02)", "step_status"),
+        ("alerts", "Sentinel log/trace alerting + previews (P0-03)", "step_alerts"),
+        ("acl", "Doctor metrics access control preview (P0-04)", "step_acl"),
+        ("supplychain", "Guardian supply-chain policy, attestation, verify (P0-05)", "step_supplychain"),
+        ("runbook", "Runbooks: validate, dry-run, approvals, worker (P0-06)", "step_runbook"),
+        ("chaos", "Chaos: plan, guards, execute fault, verify recovery (P0-08)", "step_chaos"),
+        ("finops", "FinOps + capacity: rightsize, forecast, anomaly (P0-09)", "step_finops"),
+        ("fcb", "FCB/fcm-bridge routing + device ack/nack callback", "step_fcb"),
+        ("kestrel", "Kestrel: projects, issues, reviews, checks, inbox, links", "step_kestrel"),
         ("agent", "Agent + Nightwatch", "step_agent"),
-        ("backup", "Backup + restore drill pipeline", "step_backup"),
-        ("more", "More Guardian surfaces: inventory, tags, rollouts, drains", "step_more"),
+        ("backup", "Backup + restore drill + game-day pipeline (P0-10)", "step_backup"),
+        ("more", "More surfaces: inventory, LB, audit, security", "step_more"),
+        ("roadmap", "Design-only SRE capabilities and their boundaries", "step_roadmap"),
         ("cleanup", "Cleanup demo resources", "step_cleanup"),
     ]
 
@@ -1616,23 +3806,43 @@ serviceAnnotations:
         self.ok("MonoFS router/node forwards are ready")
         self.note(
             "The tour writes only the ephemeral strata-demo partition, a tiny demo MonoFS "
-            "repo, a demo SLO/rule group, and one backup Job. The cleanup step removes "
-            "the partition, SLO, rule group, and Job."
+            "repo, a demo SLO/rule group, one backup Job, on-call schedules, a status "
+            "page, a cost batch, and sample profile/RUM records. The cleanup step "
+            "removes the partition, SLO, rule group, Job, and on-call objects; the "
+            "status page and cost batch are additive and have no delete endpoint."
         )
 
-    def run_selected(self, names: list[str]) -> None:
+    def run_selected(self, names: list[str], *, final_pause: bool = True) -> None:
         mapping = {key: (title, fn) for key, title, fn in self.STEPS}
         for name in names:
             title, fn = mapping[name]
+            self.current_step = name
+            self.ui_checks = []
+            self.step_states[name] = "running"
             try:
                 getattr(self, fn)()
+                self.step_states[name] = "done"
             except KeyboardInterrupt:
+                self.step_states[name] = "stopped"
                 raise
             except Exception as exc:
+                self.step_states[name] = "error"
                 self.error(f"{title} failed: {exc}")
+                if self.args.verbose or os.environ.get("STRATA_DEMO_TRACE"):
+                    traceback.print_exc()
                 if self.args.stop_on_error:
                     raise
-        self.pause("tour complete — press Enter to exit")
+            finally:
+                self.show_ui_for(name)
+                self.current_step = None
+        if final_pause:
+            self.pause("tour complete — press Enter to exit")
+
+    def ensure_preflight(self) -> None:
+        if getattr(self, "_preflight_done", False):
+            return
+        self.preflight()
+        self._preflight_done = True
 
     def cleanup(self) -> None:
         for key in list(self.procs):
@@ -1643,6 +3853,333 @@ serviceAnnotations:
             except Exception:
                 pass
         shutil.rmtree(self.tmp, ignore_errors=True)
+
+
+class LogTee(io.TextIOBase):
+    """Mirror stdout into the demo log buffer for the web dashboard."""
+
+    def __init__(self, stream: io.TextIOBase, demo: StrataDemo) -> None:
+        self.stream = stream
+        self.demo = demo
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, text: str) -> int:
+        if self.stream is not None:
+            try:
+                self.stream.write(text)
+            except Exception:
+                pass
+        if text:
+            with self.demo._log_lock:
+                self.demo.log_lines.append(text)
+                if len(self.demo.log_lines) > 4000:
+                    del self.demo.log_lines[: len(self.demo.log_lines) - 4000]
+        return len(text)
+
+    def flush(self) -> None:
+        if self.stream is not None:
+            try:
+                self.stream.flush()
+            except Exception:
+                pass
+
+
+class DemoWebServer:
+    """Small stdlib-only web UI for the interactive demo."""
+
+    def __init__(self, demo: StrataDemo, host: str, port: int) -> None:
+        self.demo = demo
+        self.host = host
+        self.port = port
+        self.lock = threading.Lock()
+        self.running = False
+        self.current: list[str] = []
+        self.last_error = ""
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, fmt: str, *args: Any) -> None:
+                sys.stderr.write("demo-web: " + (fmt % args) + "\n")
+
+            def _json(self, code: int, payload: Any) -> None:
+                data = json.dumps(payload).encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def _html(self, code: int, body: str) -> None:
+                data = body.encode()
+                self.send_response(code)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self) -> None:
+                if self.path in ("/", "/index.html"):
+                    self._html(200, DEMO_WEB_HTML)
+                    return
+                if self.path == "/api/steps":
+                    self._json(
+                        200,
+                        {
+                            "steps": [
+                                {
+                                    "key": key,
+                                    "title": title,
+                                    "status": server.demo.step_states.get(key, "pending"),
+                                    "ui": server.demo.ui_checks_for(key),
+                                }
+                                for key, title, _ in StrataDemo.STEPS
+                            ]
+                        },
+                    )
+                    return
+                if self.path == "/api/status":
+                    with server.lock:
+                        running = server.running
+                        current = list(server.current)
+                        error = server.last_error
+                    with server.demo._log_lock:
+                        log_text = "".join(server.demo.log_lines)
+                    self._json(
+                        200,
+                        {
+                            "running": running,
+                            "current": current,
+                            "error": error,
+                            "stepStatus": server.demo.step_states,
+                            "currentStep": server.demo.current_step,
+                            "ui": server.demo.ui_checks,
+                            "log": log_text[-80000:],
+                        },
+                    )
+                    return
+                self._json(404, {"error": "not found"})
+
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length", "0") or 0)
+                raw = self.rfile.read(length) if length else b"{}"
+                try:
+                    body = json.loads(raw.decode() or "{}")
+                except Exception:
+                    self._json(400, {"error": "invalid JSON"})
+                    return
+                if self.path == "/api/run":
+                    if body.get("all"):
+                        names = [key for key, _, _ in StrataDemo.STEPS]
+                    else:
+                        names = [str(x) for x in body.get("steps", [])]
+                    valid = {key for key, _, _ in StrataDemo.STEPS}
+                    names = [n for n in names if n in valid]
+                    if not names:
+                        self._json(400, {"error": "no valid steps selected"})
+                        return
+                    ok, msg = server.start(names)
+                    self._json(200 if ok else 409, {"ok": ok, "message": msg, "steps": names})
+                    return
+                if self.path == "/api/cleanup":
+                    ok, msg = server.start(["cleanup"])
+                    self._json(200 if ok else 409, {"ok": ok, "message": msg})
+                    return
+                self._json(404, {"error": "not found"})
+
+        self.httpd = http.server.ThreadingHTTPServer((host, port), Handler)
+        self.httpd.daemon_threads = True
+
+    def start(self, names: list[str]) -> tuple[bool, str]:
+        with self.lock:
+            if self.running:
+                return False, "a demo step is already running"
+            self.running = True
+            self.current = names
+            self.last_error = ""
+        self.demo.auto = True
+
+        def worker() -> None:
+            try:
+                with contextlib.redirect_stdout(LogTee(sys.stdout, self.demo)):
+                    self.demo.ensure_preflight()
+                    self.demo.run_selected(names)
+            except Exception as exc:
+                self.last_error = str(exc)
+                with contextlib.redirect_stdout(LogTee(sys.stdout, self.demo)):
+                    self.demo.error(f"web demo runner failed: {exc}")
+            finally:
+                with self.lock:
+                    self.running = False
+                    self.current = []
+
+        threading.Thread(target=worker, name="strata-demo-runner", daemon=True).start()
+        return True, "started"
+
+    def serve_forever(self) -> None:
+        self.httpd.serve_forever()
+
+
+DEMO_WEB_HTML = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strata Guided Demo</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #dbe4ff; }
+  header { padding: 18px 24px; border-bottom: 1px solid #263252; background: #101833; position: sticky; top: 0; z-index: 2; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  header p { margin: 0; color: #91a0c9; }
+  .wrap { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(420px, 1.25fr); gap: 16px; padding: 16px 24px 32px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  button { background: #1b2a55; color: #dbe4ff; border: 1px solid #3c5595; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 600; }
+  button:hover:not(:disabled) { background: #243a73; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.run { background: #173f35; border-color: #2b8a6d; }
+  button.all { background: #4a2a67; border-color: #8b5ac2; }
+  button.cleanup { background: #4a2525; border-color: #a34d4d; }
+  .step { background: #121c3a; border: 1px solid #263252; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .step h3 { margin: 0 0 4px; font-size: 15px; }
+  .step .key { color: #8ea1d6; font-family: ui-monospace, monospace; font-size: 12px; }
+  .badge { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-left: 6px; }
+  .pending { background: #293350; color: #a9b7dc; }
+  .running { background: #3a3170; color: #d8c8ff; }
+  .done { background: #174a38; color: #9df2ce; }
+  .error { background: #5b2020; color: #ffb3b3; }
+  .stopped { background: #5b4a20; color: #ffe0a3; }
+  .ui { margin-top: 8px; border-top: 1px dashed #2d3c68; padding-top: 8px; }
+  .ui a { color: #80c7ff; word-break: break-all; }
+  .ui ul { margin: 4px 0 6px 18px; padding: 0; color: #aab8df; }
+  .ui h4 { margin: 6px 0 2px; font-size: 12px; color: #d4c1ff; }
+  .panel { background: #0f1630; border: 1px solid #263252; border-radius: 10px; padding: 12px; position: sticky; top: 92px; height: calc(100vh - 112px); display: flex; flex-direction: column; }
+  .panel h2 { margin: 0 0 8px; font-size: 15px; }
+  .ui-live { max-height: 30vh; overflow: auto; border: 1px solid #263252; border-radius: 8px; padding: 8px; margin-bottom: 8px; background: #0b1228; }
+  .ui-live:empty { display: none; }
+  pre { flex: 1; overflow: auto; margin: 0; padding: 10px; background: #080d1d; border: 1px solid #263252; border-radius: 8px; color: #cfe0ff; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
+  .err { color: #ff9b9b; margin-bottom: 6px; white-space: pre-wrap; }
+  a { color: #80c7ff; }
+  .hint { color: #93a3cc; fontSize: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Strata Guided Demo</h1>
+  <p>Interactive tour of Doctor, Guardian, MonoFS, Kestrel, FCB and P0 SRE features. Each step lists what to check in the real UIs.</p>
+</header>
+<div class="wrap">
+  <div>
+    <div class="toolbar">
+      <button class="all" onclick="runAll()">Run all steps</button>
+      <button class="cleanup" onclick="cleanup()">Cleanup demo resources</button>
+      <button onclick="refresh(true)">Refresh</button>
+      <span class="hint" id="runstate"></span>
+    </div>
+    <div id="steps"></div>
+  </div>
+  <div class="panel">
+    <h2>Live output</h2>
+    <div class="ui-live" id="liveUi"></div>
+    <div class="err" id="err"></div>
+    <pre id="log"></pre>
+  </div>
+</div>
+<script>
+let stepsData = [];
+let busy = false;
+let localStatus = {};
+function el(tag, attrs, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') node.className = v;
+    else if (k === 'onclick') node.onclick = v;
+    else if (k === 'href') node.href = v;
+    else if (k === 'target') node.target = v;
+    else if (k === 'rel') node.rel = v;
+    else node.setAttribute(k, v);
+  }
+  for (const c of children) {
+    if (c === null || c === undefined) continue;
+    node.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+  }
+  return node;
+}
+function renderUi(container, items) {
+  container.innerHTML = '';
+  for (const item of items || []) {
+    container.appendChild(el('h4', {}, item.title || ''));
+    container.appendChild(el('div', {}, el('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.url)));
+    const ul = el('ul');
+    for (const c of item.checks || []) ul.appendChild(el('li', {}, c));
+    container.appendChild(ul);
+  }
+}
+function renderSteps() {
+  const root = document.getElementById('steps');
+  root.innerHTML = '';
+  for (const step of stepsData) {
+    const status = localStatus[step.key] || step.status || 'pending';
+    const card = el('div', { class: 'step' });
+    const h = el('h3', {}, step.title, el('span', { class: 'badge ' + status }, status));
+    card.appendChild(h);
+    card.appendChild(el('div', { class: 'key' }, step.key));
+    card.appendChild(el('div', { style: 'margin-top:8px' },
+      el('button', { class: 'run', onclick: () => runSteps([step.key]) }, 'Run step')));
+    if ((step.ui || []).length) {
+      const ui = el('div', { class: 'ui' });
+      renderUi(ui, step.ui);
+      card.appendChild(ui);
+    }
+    root.appendChild(card);
+  }
+}
+async function refresh(force) {
+  try {
+    const sr = await fetch('/api/steps');
+    if (sr.ok) {
+      const data = await sr.json();
+      const newData = data.steps || [];
+      if (force || JSON.stringify(newData.map(s => s.key + ':' + s.status)) !== JSON.stringify(stepsData.map(s => s.key + ':' + s.status))) {
+        stepsData = newData;
+        renderSteps();
+      } else {
+        stepsData = newData;
+      }
+    }
+    const st = await fetch('/api/status');
+    const s = await st.json();
+    localStatus = s.stepStatus || {};
+    busy = !!s.running;
+    document.querySelectorAll('button').forEach(b => { if (b.dataset.keep !== '1') b.disabled = busy; });
+    document.getElementById('runstate').textContent = busy ? ('running: ' + (s.current || []).join(', ')) : 'idle';
+    document.getElementById('err').textContent = s.error || '';
+    document.getElementById('log').textContent = s.log || '';
+    const log = document.getElementById('log');
+    log.scrollTop = log.scrollHeight;
+    renderUi(document.getElementById('liveUi'), s.ui || []);
+    renderSteps();
+  } catch (err) {
+    document.getElementById('err').textContent = String(err);
+  }
+}
+async function post(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) alert(data.message || data.error || ('HTTP ' + res.status));
+  await refresh(true);
+}
+function runSteps(names) { post('/api/run', {steps: names}); }
+function runAll() { post('/api/run', {all: true}); }
+function cleanup() { post('/api/cleanup', {}); }
+refresh(true);
+setInterval(() => refresh(false), 1200);
+</script>
+</body>
+</html>
+"""
 
 
 def parse_args() -> argparse.Namespace:
@@ -1672,6 +4209,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--verbose", action="store_true", help="do not trim command output")
     parser.add_argument("--chat", action="store_true", help="send a one-shot prompt to the agent")
     parser.add_argument("--no-color", action="store_true", help="disable ANSI colors")
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="start the interactive browser dashboard (default when no step is selected)",
+    )
+    parser.add_argument(
+        "--cli",
+        action="store_true",
+        help="use the terminal menu instead of the web dashboard",
+    )
+    parser.add_argument("--host", default="127.0.0.1", help="web dashboard bind address")
+    parser.add_argument("--port", type=int, default=19099, help="web dashboard port")
+    parser.add_argument("--no-open", action="store_true", help="do not open a browser automatically")
     return parser.parse_args()
 
 
@@ -1686,38 +4236,73 @@ def main() -> int:
         print("Strata demo steps:\n")
         for i, (key, title, _) in enumerate(StrataDemo.STEPS, 1):
             print(f"  {i}. {key:9} {title}")
-        print("\nUse --step <key> (repeatable) or --all.")
+        print("\nUse --step <key> (repeatable) or --all; run with no step for the web menu.")
         return 0
+
+    if not args.all and not args.step and not args.cli and not args.web:
+        args.web = True
 
     demo = StrataDemo(args)
     try:
-        demo.preflight()
+        if args.web and not args.all and not args.step:
+            server = DemoWebServer(demo, args.host, args.port)
+            url = f"http://{args.host}:{args.port}/"
+            print(f"Strata demo dashboard: {url}")
+            print("Select steps in the browser. Press Ctrl+C to stop.")
+            if not args.no_open:
+                try:
+                    webbrowser.open(url)
+                except Exception:
+                    pass
+            server.serve_forever()
+            return 0
+        demo.ensure_preflight()
         if args.all:
             selected = [key for key, _, _ in StrataDemo.STEPS]
-        elif args.step:
-            selected = args.step
-        else:
+            demo.run_selected(selected)
+            return 0
+        if args.step:
+            demo.run_selected(args.step)
+            return 0
+        # Terminal menu: keep the session alive after every step and return
+        # to the menu until the user explicitly quits.
+        valid_keys = {key for key, _, _ in StrataDemo.STEPS}
+        while True:
             print(f"\n{Color.BOLD}Select a feature:{Color.RESET}")
             for i, (key, title, _) in enumerate(StrataDemo.STEPS, 1):
                 print(f"  {i}. {title}")
             print("  a. run every step")
             print("  q. quit")
-            choice = input(f"\nChoice [1-{len(StrataDemo.STEPS)}/a/q]: ").strip().lower()
+            try:
+                choice = input(f"\nChoice [1-{len(StrataDemo.STEPS)}/a/q]: ").strip().lower()
+            except EOFError:
+                break
             if choice in ("q", "quit", ""):
-                return 0
+                break
             if choice in ("a", "all"):
                 selected = [key for key, _, _ in StrataDemo.STEPS]
+            elif choice in valid_keys:
+                selected = [choice]
             else:
                 try:
                     index = int(choice) - 1
+                    if index < 0 or index >= len(StrataDemo.STEPS):
+                        raise IndexError
                     selected = [StrataDemo.STEPS[index][0]]
                 except Exception:
                     print("invalid choice")
-                    return 2
-        demo.run_selected(selected)
+                    continue
+            try:
+                demo.run_selected(selected, final_pause=False)
+            except KeyboardInterrupt:
+                print("\nstep interrupted; returning to menu")
+            print(f"\n{Color.DIM}Returned to the menu. Press q to quit and clean up port-forwards.{Color.RESET}")
         return 0
     except KeyboardInterrupt:
-        print("\ninterrupted")
+        if args.web:
+            print("\nstopped web dashboard")
+        else:
+            print("\ninterrupted")
         return 130
     except Exception as exc:
         demo.error(str(exc))

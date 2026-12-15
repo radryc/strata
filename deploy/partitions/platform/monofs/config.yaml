@@ -5,8 +5,9 @@ metadata:
   labels:
     role: platform
 spec:
-  # Single-node MonoFS. The chart owns the Deployment and PVC; the partition
-  # observes the server/router/fetcher so Guardian reports their health.
+  # Distributed MonoFS. The chart owns the node/router/fetcher Deployments,
+  # PVCs, and bundled S3 emulator; the partition observes them so Guardian
+  # reports their health.
   defaults:
     probes:
       enabled: true

@@ -47,6 +47,10 @@ spec:
               value: "false"
             - name: KESTREL_AUTH_MODE
               value: {{ .Values.kestrel.authMode | quote }}
+            # Machine token used alongside OIDC for Doctor/Guardian/Agent and the demo.
+            - name: KESTREL_API_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
             - name: KESTREL_OIDC_ISSUER
               value: {{ .Values.kestrel.oidc.issuer | quote }}
             - name: KESTREL_OIDC_CLIENT_ID
