@@ -208,4 +208,79 @@ spec:
       volumes:
         - name: atlas-state
           emptyDir: {}
+{{- if .Values.atlas.gatewayEnabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: atlas-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: atlas
+    app.kubernetes.io/component: gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: atlas
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: atlas
+        app.kubernetes.io/component: gateway
+    spec:
+      containers:
+        - name: atlas-gateway
+          image: {{ .Values.images.registry }}/atlas-gateway:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: ATLAS_GATEWAY_LISTEN
+              value: ":{{ .Values.atlas.gatewayPort | default 8080 }}"
+            - name: ATLAS_STORE_DIR
+              value: /var/lib/atlas
+            - name: ATLAS_ATLASD_ADDR
+              value: {{ printf "atlasd.%s.svc.cluster.local:%v" .Release.Namespace (.Values.atlas.grpcPort | default 8089) | quote }}
+            - name: ATLAS_GATEWAY_ENABLED
+              value: "true"
+            - name: ATLAS_OTEL_ENDPOINT
+              value: {{ printf "http://otel-collector.otel.svc.cluster.local:4317" | quote }}
+            {{- range $env := (.Values.atlas.gatewayExtraEnv | default (list)) }}
+            - name: {{ $env.name }}
+              value: {{ $env.value | quote }}
+            {{- end }}
+          ports:
+            - { name: http, containerPort: {{ .Values.atlas.gatewayPort | default 8080 }} }
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          volumeMounts:
+            - { name: atlas-state, mountPath: /var/lib/atlas, readOnly: true }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+      volumes:
+        - name: atlas-state
+          persistentVolumeClaim:
+            claimName: atlas-state
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlas-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: atlas
+spec:
+  selector:
+    app.kubernetes.io/name: atlas
+    app.kubernetes.io/component: gateway
+  ports:
+    - { name: http, port: {{ .Values.atlas.gatewayPort | default 8080 }}, targetPort: http }
+{{- end }}
 {{- end }}

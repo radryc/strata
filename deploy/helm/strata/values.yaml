@@ -167,9 +167,12 @@ runbook:
 atlas:
   enabled: false
   mode: observe
+  gatewayEnabled: false
   host: atlas.strata.local
+  gatewayHost: atlas-gateway.strata.local
   httpPort: 8088
   grpcPort: 8089
+  gatewayPort: 8080
   pool: aws-eu
   clusterName: prod-aws-eu-1
   ownedPools: aws-eu
