@@ -105,6 +105,12 @@ data:
               url: "http://guardian.strata.local/auth/callback"
             - matching_mode: strict
               url: "http://doctor.strata.local/auth/callback"
+            - matching_mode: strict
+              url: "http://grafana.strata.local/login/generic_oauth"
+            - matching_mode: strict
+              url: "http://localhost:3000/login/generic_oauth"
+            - matching_mode: strict
+              url: "http://127.0.0.1:3000/login/generic_oauth"
           property_mappings:
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
             - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]

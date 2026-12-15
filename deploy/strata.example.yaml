@@ -16,6 +16,18 @@ monofs:
   storageClassName: ""
   storageSize: 5Gi
   searchStorageSize: 10Gi
+  # Distributed topology: 3 storage nodes (Raft quorum), 2 routers, 2 fetchers.
+  nodeCount: 3
+  routerCount: 2
+  fetcherCount: 2
+  objectStorage:
+    # Bundled lightweight S3 emulator; set enabled=false and endpoint=... for
+    # an external S3-compatible store.
+    enabled: true
+    bucket: monofs
+    region: us-east-1
+    storageSize: 5Gi
+    endpoint: ""
   logquery:
     enabled: true
 

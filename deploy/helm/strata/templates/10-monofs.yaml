@@ -1,57 +1,129 @@
+{{- $ns := .Release.Namespace -}}
+{{- $allSuffixes := list "a" "b" "c" "d" "e" -}}
+{{- $nodeCount := int .Values.monofs.nodeCount -}}
+{{- $routerCount := int .Values.monofs.routerCount -}}
+{{- $fetcherCount := int .Values.monofs.fetcherCount -}}
+{{- if or (lt $nodeCount 1) (gt $nodeCount (len $allSuffixes)) -}}
+{{- fail (printf "monofs.nodeCount must be between 1 and %d (got %d)" (len $allSuffixes) $nodeCount) -}}
+{{- end -}}
+{{- if or (lt $routerCount 1) (gt $routerCount (len $allSuffixes)) -}}
+{{- fail (printf "monofs.routerCount must be between 1 and %d (got %d)" (len $allSuffixes) $routerCount) -}}
+{{- end -}}
+{{- if or (lt $fetcherCount 1) (gt $fetcherCount (len $allSuffixes)) -}}
+{{- fail (printf "monofs.fetcherCount must be between 1 and %d (got %d)" (len $allSuffixes) $fetcherCount) -}}
+{{- end -}}
+{{- $nodeSuffixes := slice $allSuffixes 0 $nodeCount -}}
+{{- $routerSuffixes := slice $allSuffixes 0 $routerCount -}}
+{{- $fetcherSuffixes := slice $allSuffixes 0 $fetcherCount -}}
+
+{{- $nodeAddrSpecs := list -}}
+{{- $weightSpecs := list -}}
+{{- $externalSpecs := list -}}
+{{- $serverDiagSpecs := list -}}
+{{- range $suffix := $nodeSuffixes -}}
+  {{- $name := printf "node-%s" $suffix -}}
+  {{- $addr := printf "%s.%s.svc.cluster.local:9000" $name $ns -}}
+  {{- $nodeAddrSpecs = append $nodeAddrSpecs (printf "%s=%s" $name $addr) -}}
+  {{- $weightSpecs = append $weightSpecs (printf "%s=100" $name) -}}
+  {{- if eq $suffix "a" -}}
+    {{- $externalSpecs = append $externalSpecs (printf "%s=monofs-server.%s.svc.cluster.local:9000" $name $ns) -}}
+  {{- else -}}
+    {{- $externalSpecs = append $externalSpecs (printf "%s=%s.%s.svc.cluster.local:9000" $name $name $ns) -}}
+  {{- end -}}
+  {{- $serverDiagSpecs = append $serverDiagSpecs (printf "%s=%s.%s.svc.cluster.local:9100" $name $name $ns) -}}
+{{- end -}}
+{{- $nodesArg := join "," $nodeAddrSpecs -}}
+{{- $weightsArg := join "," $weightSpecs -}}
+{{- $externalArg := join "," $externalSpecs -}}
+{{- $serverDiagArg := join "," $serverDiagSpecs -}}
+
+{{- $fetcherAddrs := list -}}
+{{- $fetcherDiagAddrs := list -}}
+{{- range $suffix := $fetcherSuffixes -}}
+  {{- $name := printf "fetcher-%s" $suffix -}}
+  {{- $fetcherAddrs = append $fetcherAddrs (printf "%s.%s.svc.cluster.local:9200" $name $ns) -}}
+  {{- $fetcherDiagAddrs = append $fetcherDiagAddrs (printf "%s.%s.svc.cluster.local:9201" $name $ns) -}}
+{{- end -}}
+{{- $fetcherAddrsArg := join "," $fetcherAddrs -}}
+{{- $fetcherDiagArg := join "," $fetcherDiagAddrs -}}
+
+{{- range $suffix := $nodeSuffixes }}
+{{- $nodeName := printf "node-%s" $suffix }}
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: monofs-data
-  namespace: {{ .Release.Namespace }}
+  name: {{ $nodeName }}-data
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/component: monofs-server
 spec:
   accessModes: [ReadWriteOnce]
-  {{- if .Values.monofs.storageClassName }}
-  storageClassName: {{ .Values.monofs.storageClassName | quote }}
+  {{- if $.Values.monofs.storageClassName }}
+  storageClassName: {{ $.Values.monofs.storageClassName | quote }}
   {{- end }}
   resources:
     requests:
-      storage: {{ .Values.monofs.storageSize }}
+      storage: {{ $.Values.monofs.storageSize }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: monofs-server
-  namespace: {{ .Release.Namespace }}
-  labels: { app: monofs-server }
+  name: {{ $nodeName }}
+  namespace: {{ $ns }}
+  labels:
+    app: monofs-server
+    component: {{ $nodeName }}
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
-    matchLabels: { app: monofs-server }
+    matchLabels:
+      app: monofs-server
+      component: {{ $nodeName }}
   template:
     metadata:
-      labels: { app: monofs-server }
+      labels:
+        app: monofs-server
+        component: {{ $nodeName }}
     spec:
       containers:
-        - name: server
-          image: {{ .Values.images.registry }}/monofs-server:{{ .Values.images.tag }}
-          imagePullPolicy: {{ .Values.images.pullPolicy }}
+        - name: node
+          image: {{ $.Values.images.registry }}/monofs-server:{{ $.Values.images.tag }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
           args:
             - --addr=:9000
-            - --node-id=node-a
+            - --metrics-addr=:9100
+            - --node-id={{ $nodeName }}
             - --db-path=/data/db
             - --logengine-dir=/data/logengine
             - --logengine-retention-policy
             - --logengine-retention-interval=1h
-{{- if .Values.monofs.logquery.enabled }}
+{{- if $.Values.monofs.logquery.enabled }}
             - --logquery-sidecar=127.0.0.1:9101
 {{- end }}
             - --git-cache=/data/git
             - --kvs-data-dir=/data/kvs
-            - --kvs-api-addr=monofs-server:9000
-            - --fetcher=monofs-fetcher:9200
-            - --enable-prediction
+            - --kvs-api-addr={{ $nodeName }}.{{ $ns }}.svc.cluster.local:9000
             - --kvs-raft-addr=0.0.0.0:7000
-            - --kvs-raft-advertise-addr=127.0.0.1:7000
+            - --kvs-raft-advertise-addr={{ $nodeName }}.{{ $ns }}.svc.cluster.local:7000
+{{- if eq $suffix "a" }}
             - --kvs-bootstrap
+{{- end }}
+{{- range $peerSuffix := $nodeSuffixes }}
+{{- if ne $peerSuffix $suffix }}
+{{- $peerName := printf "node-%s" $peerSuffix }}
+            - --kvs-peer={{ $peerName }},{{ $peerName }}.{{ $ns }}.svc.cluster.local:9000,{{ $peerName }}.{{ $ns }}.svc.cluster.local:7000
+{{- end }}
+{{- end }}
+{{- range $fs := $fetcherSuffixes }}
+            - --fetcher=fetcher-{{ $fs }}.{{ $ns }}.svc.cluster.local:9200
+{{- end }}
+            - --enable-prediction
             - --db-sync=true
-{{- if .Values.backup.enabled }}
+{{- if $.Values.backup.enabled }}
             - --checkpoint-root=/data/checkpoints
 {{- end }}
             - --debug
@@ -60,26 +132,33 @@ spec:
               value: "true"
             - name: MONOFS_ENCRYPTION_KEY
               valueFrom:
-                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ENCRYPTION_KEY }
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_ENCRYPTION_KEY }
             - name: MONOFS_TOKEN
               valueFrom:
-                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_TOKEN }
             - name: STRATA_TLS_PQC
-              value: "{{ .Values.tls.pqc }}"
+              value: "{{ $.Values.tls.pqc }}"
             - name: KVS_AUTH_TOKEN
               valueFrom:
-                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
-{{- if .Values.backup.enabled }}
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_TOKEN }
+            # Non-leader nodes forward KVS RPCs to the Raft leader over the
+            # plaintext internal gRPC port. The chart does not mount STRATA_TLS_*
+            # certificates, so allow the local plaintext forward hop and present
+            # the shared KVS token.
+            - name: KVS_FORWARD_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_TOKEN }
+            - name: KVS_FORWARD_TLS_ALLOW_PLAINTEXT
+              value: "true"
+{{- if $.Values.backup.enabled }}
             - name: MONOFS_ADMIN_TOKEN
               valueFrom:
-                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ADMIN_TOKEN }
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_ADMIN_TOKEN }
 {{- end }}
           ports:
             - { name: api, containerPort: 9000 }
             - { name: raft, containerPort: 7000 }
-{{- if .Values.backup.enabled }}
-            - { name: admin, containerPort: 9100 }
-{{- end }}
+            - { name: diagnostics, containerPort: 9100 }
           readinessProbe:
             tcpSocket: { port: api }
             initialDelaySeconds: 5
@@ -99,10 +178,10 @@ spec:
             limits: { cpu: "3", memory: 6Gi }
           volumeMounts:
             - { name: data, mountPath: /data }
-{{- if .Values.monofs.logquery.enabled }}
+{{- if $.Values.monofs.logquery.enabled }}
         - name: logquery
-          image: {{ .Values.images.registry }}/monofs-logquery:{{ .Values.images.tag }}
-          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          image: {{ $.Values.images.registry }}/monofs-logquery:{{ $.Values.images.tag }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
           args:
             - --addr=:9101
             - --logengine-dir=/data/logengine
@@ -146,51 +225,90 @@ spec:
 {{- end }}
       volumes:
         - name: data
-          persistentVolumeClaim: { claimName: monofs-data }
+          persistentVolumeClaim: { claimName: {{ $nodeName }}-data }
 ---
 apiVersion: v1
 kind: Service
 metadata:
-  name: monofs-server
-  namespace: {{ .Release.Namespace }}
+  name: {{ $nodeName }}
+  namespace: {{ $ns }}
 spec:
-  selector: { app: monofs-server }
+  selector:
+    app: monofs-server
+    component: {{ $nodeName }}
   ports:
     - { name: api, port: 9000, targetPort: api }
     - { name: raft, port: 7000, targetPort: raft }
-{{- if .Values.backup.enabled }}
-    - { name: admin, port: 9100, targetPort: admin }
+    - { name: diagnostics, port: 9100, targetPort: diagnostics }
+{{- end }}
+---
+# Compatibility alias for single-node tooling/backup/probes: always targets
+# node-a rather than load-balancing across Raft peers.
+apiVersion: v1
+kind: Service
+metadata:
+  name: monofs-server
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: monofs-server
+    component: node-a
+  ports:
+    - { name: api, port: 9000, targetPort: api }
+    - { name: raft, port: 7000, targetPort: raft }
+    - { name: diagnostics, port: 9100, targetPort: diagnostics }
+{{- range $routerIndex, $suffix := $routerSuffixes }}
+{{- $routerName := printf "router-%s" $suffix }}
+{{- $peers := list }}
+{{- range $peerSuffix := $routerSuffixes }}
+{{- if ne $peerSuffix $suffix }}
+{{- $peerName := printf "router-%s" $peerSuffix }}
+{{- $peers = append $peers (printf "%s=http://%s.%s.svc.cluster.local:8080" $peerName $peerName $ns) }}
+{{- end }}
 {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: monofs-router
-  namespace: {{ .Release.Namespace }}
-  labels: { app: monofs-router }
+  name: {{ $routerName }}
+  namespace: {{ $ns }}
+  labels:
+    app: monofs-router
+    component: {{ $routerName }}
 spec:
   replicas: 1
   selector:
-    matchLabels: { app: monofs-router }
+    matchLabels:
+      app: monofs-router
+      component: {{ $routerName }}
   template:
     metadata:
-      labels: { app: monofs-router }
+      labels:
+        app: monofs-router
+        component: {{ $routerName }}
     spec:
       containers:
         - name: router
-          image: {{ .Values.images.registry }}/monofs-router:{{ .Values.images.tag }}
-          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          image: {{ $.Values.images.registry }}/monofs-router:{{ $.Values.images.tag }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
           args:
             - --port=9090
             - --http-port=8080
-            - --router-name=router-a
-            - --search-addr=monofs-search.{{ .Release.Namespace }}.svc.cluster.local:9100
-            - --search-diagnostics-addr=monofs-search.{{ .Release.Namespace }}.svc.cluster.local:9101
+            - --router-name={{ $routerName }}
+            - --search-addr=monofs-search.{{ $ns }}.svc.cluster.local:9100
+            - --search-diagnostics-addr=monofs-search.{{ $ns }}.svc.cluster.local:9101
             - --cluster-id=strata-dev
-            - --nodes=node-a=monofs-server:9000
-            - --weights=node-a=100
-            - --external-addrs=node-a=monofs-server:9000
-            - --fetcher-addrs=monofs-fetcher:9200
+{{- if $peers }}
+            - --peer-routers={{ join "," $peers }}
+{{- end }}
+            - --nodes={{ $nodesArg }}
+            - --weights={{ $weightsArg }}
+            - --external-addrs={{ $externalArg }}
+            - --fetcher-addrs={{ $fetcherAddrsArg }}
+            - --fetcher-diagnostics-addrs={{ $fetcherDiagArg }}
+            - --server-diagnostics-addrs={{ $serverDiagArg }}
+            - --auto-refresh-shards={{ len $routerSuffixes }}
+            - --auto-refresh-shard={{ $routerIndex }}
             # Keep pipeline configs, tasks, and worker heartbeats in the
             # shared KVS store, matching the partition-based deployments.
             - --guardian-version-backend=kvs
@@ -202,12 +320,12 @@ spec:
               value: "true"
             - name: MONOFS_ENCRYPTION_KEY
               valueFrom:
-                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ENCRYPTION_KEY }
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_ENCRYPTION_KEY }
             - name: MONOFS_TOKEN
               valueFrom:
-                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_TOKEN }
             - name: STRATA_TLS_PQC
-              value: "{{ .Values.tls.pqc }}"
+              value: "{{ $.Values.tls.pqc }}"
             - name: MONOFS_PQ_KEM_KEY_JSON
               valueFrom:
                 secretKeyRef: { name: strata-pq, key: at-rest.kem.json, optional: true }
@@ -218,30 +336,30 @@ spec:
               valueFrom:
                 secretKeyRef: { name: strata-pq, key: verifier.json, optional: true }
             - name: MONOFS_PQ_REQUIRE_COMMIT_SIG
-              value: "{{ .Values.monofs.pqRequireCommitSig }}"
-{{- if .Values.auth.oidc.enabled }}
+              value: "{{ $.Values.monofs.pqRequireCommitSig }}"
+{{- if $.Values.auth.oidc.enabled }}
             - name: MONOFS_OIDC_ISSUER
-              value: {{ .Values.auth.oidc.issuer | quote }}
+              value: {{ $.Values.auth.oidc.issuer | quote }}
             - name: MONOFS_OIDC_AUDIENCE
-              value: {{ .Values.auth.oidc.audience | quote }}
+              value: {{ $.Values.auth.oidc.audience | quote }}
             - name: MONOFS_OIDC_CLIENT_ID
-              value: {{ .Values.auth.oidc.clientId | quote }}
+              value: {{ $.Values.auth.oidc.clientId | quote }}
             - name: MONOFS_OIDC_CLIENT_SECRET
-              value: {{ .Values.auth.oidc.clientSecret | quote }}
+              value: {{ $.Values.auth.oidc.clientSecret | quote }}
             - name: MONOFS_OIDC_REDIRECT_URL
-              value: {{ .Values.auth.oidc.monofsRedirectURL | quote }}
+              value: {{ $.Values.auth.oidc.monofsRedirectURL | quote }}
             - name: MONOFS_ROUTER_OIDC_REDIRECT_URL
-              value: {{ .Values.auth.oidc.monofsRedirectURL | quote }}
+              value: {{ $.Values.auth.oidc.monofsRedirectURL | quote }}
             - name: MONOFS_OIDC_AUTH_URL
-              value: {{ .Values.auth.oidc.authUrl | quote }}
+              value: {{ $.Values.auth.oidc.authUrl | quote }}
             - name: MONOFS_ROUTER_OIDC_AUTH_URL
-              value: {{ .Values.auth.oidc.authUrl | quote }}
+              value: {{ $.Values.auth.oidc.authUrl | quote }}
             - name: MONOFS_OIDC_TOKEN_URL
-              value: {{ .Values.auth.oidc.tokenUrl | quote }}
+              value: {{ $.Values.auth.oidc.tokenUrl | quote }}
             - name: MONOFS_OIDC_END_SESSION_URL
-              value: {{ .Values.auth.oidc.endSessionUrl | quote }}
+              value: {{ $.Values.auth.oidc.endSessionUrl | quote }}
             - name: MONOFS_ROUTER_OIDC_END_SESSION_URL
-              value: {{ .Values.auth.oidc.endSessionUrl | quote }}
+              value: {{ $.Values.auth.oidc.endSessionUrl | quote }}
             - name: MONOFS_OIDC_SCOPES
               value: "openid email profile"
 {{- end }}
@@ -263,8 +381,22 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: {{ $routerName }}
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: monofs-router
+    component: {{ $routerName }}
+  ports:
+    - { name: grpc, port: 9090, targetPort: grpc }
+    - { name: http, port: 8080, targetPort: http }
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: monofs-router
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
 spec:
   selector: { app: monofs-router }
   ports:

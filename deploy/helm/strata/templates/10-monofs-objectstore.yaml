@@ -1,0 +1,71 @@
+{{- if .Values.monofs.objectStorage.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: monofs-s3-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/component: monofs-s3
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.monofs.objectStorage.storageClassName }}
+  storageClassName: {{ .Values.monofs.objectStorage.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.monofs.objectStorage.storageSize }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: monofs-s3
+  namespace: {{ .Release.Namespace }}
+  labels: { app: monofs-s3 }
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: monofs-s3 }
+  template:
+    metadata:
+      labels: { app: monofs-s3 }
+    spec:
+      containers:
+        - name: s3
+          image: {{ .Values.images.registry }}/s3-emulator:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          args:
+            - --addr=:9000
+            - --data-dir=/data
+            - --bucket={{ .Values.monofs.objectStorage.bucket }}
+          ports:
+            - { name: s3, containerPort: 9000 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: s3 }
+            initialDelaySeconds: 2
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /healthz, port: s3 }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: monofs-s3-data }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monofs-s3
+  namespace: {{ .Release.Namespace }}
+spec:
+  selector: { app: monofs-s3 }
+  ports:
+    - { name: s3, port: 9000, targetPort: s3 }
+{{- end }}

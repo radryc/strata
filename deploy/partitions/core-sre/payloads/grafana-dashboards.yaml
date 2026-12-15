@@ -1,0 +1,1751 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-doctor
+  namespace: strata
+data:
+  doctor-comprehensive-health.json: "{\n  \"uid\": \"doctor-comprehensive-health\"\
+    ,\n  \"title\": \"Doctor - Telemetry Intake Cockpit\",\n  \"tags\": [\n    \"\
+    doctor\",\n    \"health\",\n    \"buffers\",\n    \"grafana-12.4.5\",\n    \"\
+    logs\",\n    \"traces\"\n  ],\n  \"schemaVersion\": 39,\n  \"version\": 6,\n \
+    \ \"refresh\": \"15s\",\n  \"time\": {\n    \"from\": \"now-5m\",\n    \"to\"\
+    : \"now\"\n  },\n  \"editable\": true,\n  \"links\": [\n    {\n      \"title\"\
+    : \"Guardian\",\n      \"type\": \"dashboards\",\n      \"tags\": [\n        \"\
+    guardian\"\n      ]\n    },\n    {\n      \"title\": \"MonoFS\",\n      \"type\"\
+    : \"dashboards\",\n      \"tags\": [\n        \"monofs\"\n      ]\n    },\n  \
+    \  {\n      \"title\": \"System Graph\",\n      \"type\": \"dashboards\",\n  \
+    \    \"tags\": [\n        \"system\",\n        \"topology\"\n      ]\n    }\n\
+    \  ],\n  \"annotations\": {\n    \"list\": [\n      {\n        \"datasource\"\
+    : {\n          \"type\": \"loki\",\n          \"uid\": \"doctor-logs\"\n     \
+    \   },\n        \"enable\": true,\n        \"expr\": \"{service=\\\"guardian-configs.guardian.guardiand\\\
+    \"} |= \\\"results: release\\\" | logfmt | status=\\\"Succeeded\\\"\",\n     \
+    \   \"hide\": false,\n        \"iconColor\": \"#FF780A\",\n        \"name\": \"\
+    Releases\",\n        \"titleFormat\": \"{{partition}}/{{intent}} {{release}}\"\
+    ,\n        \"textFormat\": \"deployment: {{deployment_revision}}\"\n      }\n\
+    \    ]\n  },\n  \"templating\": {\n    \"list\": [\n      {\n        \"name\"\
+    : \"filters\",\n        \"label\": \"Metric filters\",\n        \"type\": \"adhoc\"\
+    ,\n        \"datasource\": {\n          \"type\": \"prometheus\",\n          \"\
+    uid\": \"prometheus\"\n        },\n        \"hide\": 0\n      },\n      {\n  \
+    \      \"name\": \"traceId\",\n        \"label\": \"Trace ID\",\n        \"type\"\
+    : \"textbox\",\n        \"query\": \"ad00646f63746f720000000000000000\",\n   \
+    \     \"current\": {\n          \"text\": \"ad00646f63746f720000000000000000\"\
+    ,\n          \"value\": \"ad00646f63746f720000000000000000\"\n        },\n   \
+    \     \"hide\": 0\n      }\n    ]\n  },\n  \"panels\": [\n    {\n      \"id\"\
+    : 1,\n      \"type\": \"text\",\n      \"title\": \"Doctor Health Model\",\n \
+    \     \"gridPos\": {\n        \"h\": 5,\n        \"w\": 8,\n        \"x\": 0,\n\
+    \        \"y\": 0\n      },\n      \"options\": {\n        \"mode\": \"markdown\"\
+    ,\n        \"content\": \"### Doctor telemetry intake\\nDoctor is split into `doctor-ingest`\
+    \ and `doctor-query`. This cockpit puts component readiness, accepted telemetry\
+    \ rate, and backlog first, then breaks the ingest stream down by logs, metrics,\
+    \ and traces.\\n\\nThe direct `guardian_component` label matcher is intentionally\
+    \ avoided here because this Doctor PromQL backend currently returns empty vectors\
+    \ for that matcher; readiness cards use the verified join workaround.\"\n    \
+    \  }\n    },\n    {\n      \"id\": 2,\n      \"type\": \"stat\",\n      \"title\"\
+    : \"Doctor Query\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 5,\n        \"w\": 4,\n        \"x\": 8,\n        \"y\": 0\n      },\n  \
+    \    \"fieldConfig\": {\n        \"defaults\": {\n          \"mappings\": [\n\
+    \            {\n              \"type\": \"value\",\n              \"options\"\
+    : {\n                \"0\": {\n                  \"text\": \"Down\"\n        \
+    \        },\n                \"1\": {\n                  \"text\": \"Up\"\n  \
+    \              }\n              }\n            }\n          ],\n          \"thresholds\"\
+    : {\n            \"mode\": \"absolute\",\n            \"steps\": [\n         \
+    \     {\n                \"color\": \"red\",\n                \"value\": 0\n \
+    \             },\n              {\n                \"color\": \"green\",\n   \
+    \             \"value\": 1\n              }\n            ]\n          }\n    \
+    \    },\n        \"overrides\": []\n      },\n      \"options\": {\n        \"\
+    reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\n    \
+    \      ],\n          \"fields\": \"\",\n          \"values\": false\n        },\n\
+    \        \"textMode\": \"auto\",\n        \"colorMode\": \"background\",\n   \
+    \     \"graphMode\": \"none\",\n        \"justifyMode\": \"auto\",\n        \"\
+    orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\n         \
+    \ \"refId\": \"A\",\n          \"expr\": \"sum((max by (guardian_component) (doctor_component_up))\
+    \ * on(guardian_component) group_left() label_replace(vector(1), \\\"guardian_component\\\
+    \", \\\"doctor-query\\\", \\\"__name__\\\", \\\".*\\\")) OR vector(0)\",\n   \
+    \       \"legendFormat\": \"query\"\n        }\n      ]\n    },\n    {\n     \
+    \ \"id\": 3,\n      \"type\": \"stat\",\n      \"title\": \"Doctor Ingest\",\n\
+    \      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\":\
+    \ \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\": 5,\n        \"\
+    w\": 4,\n        \"x\": 12,\n        \"y\": 0\n      },\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"mappings\": [\n            {\n     \
+    \         \"type\": \"value\",\n              \"options\": {\n               \
+    \ \"0\": {\n                  \"text\": \"Down\"\n                },\n       \
+    \         \"1\": {\n                  \"text\": \"Up\"\n                }\n  \
+    \            }\n            }\n          ],\n          \"thresholds\": {\n   \
+    \         \"mode\": \"absolute\",\n            \"steps\": [\n              {\n\
+    \                \"color\": \"red\",\n                \"value\": 0\n         \
+    \     },\n              {\n                \"color\": \"green\",\n           \
+    \     \"value\": 1\n              }\n            ]\n          }\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"reduceOptions\"\
+    : {\n          \"calcs\": [\n            \"lastNotNull\"\n          ],\n     \
+    \     \"fields\": \"\",\n          \"values\": false\n        },\n        \"textMode\"\
+    : \"auto\",\n        \"colorMode\": \"background\",\n        \"graphMode\": \"\
+    none\",\n        \"justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\
+    \n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n   \
+    \       \"expr\": \"sum((max by (guardian_component) (doctor_component_up)) *\
+    \ on(guardian_component) group_left() label_replace(vector(1), \\\"guardian_component\\\
+    \", \\\"doctor-ingest\\\", \\\"__name__\\\", \\\".*\\\")) OR vector(0)\",\n  \
+    \        \"legendFormat\": \"ingest\"\n        }\n      ]\n    },\n    {\n   \
+    \   \"id\": 4,\n      \"type\": \"stat\",\n      \"title\": \"Accepted Requests\
+    \ / s\",\n      \"datasource\": {\n        \"type\": \"prometheus\",\n       \
+    \ \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\": 5,\n\
+    \        \"w\": 4,\n        \"x\": 16,\n        \"y\": 0\n      },\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"ops\"\n        },\n      \
+    \  \"overrides\": []\n      },\n      \"options\": {\n        \"reduceOptions\"\
+    : {\n          \"calcs\": [\n            \"lastNotNull\"\n          ],\n     \
+    \     \"fields\": \"\",\n          \"values\": false\n        },\n        \"textMode\"\
+    : \"auto\",\n        \"colorMode\": \"value\",\n        \"graphMode\": \"area\"\
+    ,\n        \"justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\n   \
+    \   },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n       \
+    \   \"expr\": \"sum(rate(doctor_ingest_requests_accepted[$__rate_interval])) OR\
+    \ vector(0)\",\n          \"legendFormat\": \"requests/s\"\n        }\n      ]\n\
+    \    },\n    {\n      \"id\": 5,\n      \"type\": \"stat\",\n      \"title\":\
+    \ \"Accepted Records / s\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 5,\n        \"w\": 4,\n        \"x\": 20,\n        \"y\": 0\n      },\n \
+    \     \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"ops\"\
+    \n        },\n        \"overrides\": []\n      },\n      \"options\": {\n    \
+    \    \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\
+    \n          ],\n          \"fields\": \"\",\n          \"values\": false\n   \
+    \     },\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\n    \
+    \      \"refId\": \"A\",\n          \"expr\": \"sum(rate(doctor_ingest_records_accepted[$__rate_interval]))\
+    \ OR vector(0)\",\n          \"legendFormat\": \"records/s\"\n        }\n    \
+    \  ]\n    },\n    {\n      \"id\": 6,\n      \"type\": \"stat\",\n      \"title\"\
+    : \"Trace Buffer Bytes\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 4,\n        \"w\": 8,\n        \"x\": 0,\n        \"y\": 5\n      },\n  \
+    \    \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"bytes\"\
+    \n        },\n        \"overrides\": []\n      },\n      \"options\": {\n    \
+    \    \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\
+    \n          ],\n          \"fields\": \"\",\n          \"values\": false\n   \
+    \     },\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\n    \
+    \      \"refId\": \"A\",\n          \"expr\": \"max(doctor_ingest_buffer_pending_bytes{signal=\\\
+    \"traces\\\"}) OR vector(0)\",\n          \"legendFormat\": \"traces\"\n     \
+    \   }\n      ]\n    },\n    {\n      \"id\": 7,\n      \"type\": \"stat\",\n \
+    \     \"title\": \"Log Buffer Bytes\",\n      \"datasource\": {\n        \"type\"\
+    : \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\"\
+    : {\n        \"h\": 4,\n        \"w\": 8,\n        \"x\": 8,\n        \"y\": 5\n\
+    \      },\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\"\
+    : \"bytes\"\n        },\n        \"overrides\": []\n      },\n      \"options\"\
+    : {\n        \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\
+    \n          ],\n          \"fields\": \"\",\n          \"values\": false\n   \
+    \     },\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\n    \
+    \      \"refId\": \"A\",\n          \"expr\": \"max(doctor_ingest_buffer_pending_bytes{signal=\\\
+    \"logs\\\"}) OR vector(0)\",\n          \"legendFormat\": \"logs\"\n        }\n\
+    \      ]\n    },\n    {\n      \"id\": 8,\n      \"type\": \"stat\",\n      \"\
+    title\": \"Metric Buffer Bytes\",\n      \"datasource\": {\n        \"type\":\
+    \ \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\"\
+    : {\n        \"h\": 4,\n        \"w\": 8,\n        \"x\": 16,\n        \"y\":\
+    \ 5\n      },\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"\
+    unit\": \"bytes\"\n        },\n        \"overrides\": []\n      },\n      \"options\"\
+    : {\n        \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\
+    \n          ],\n          \"fields\": \"\",\n          \"values\": false\n   \
+    \     },\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\n    \
+    \      \"refId\": \"A\",\n          \"expr\": \"max(doctor_ingest_buffer_pending_bytes{signal=\\\
+    \"metrics\\\"}) OR vector(0)\",\n          \"legendFormat\": \"metrics\"\n   \
+    \     }\n      ]\n    },\n    {\n      \"id\": 100,\n      \"type\": \"row\",\n\
+    \      \"title\": \"Ingest Pipeline\",\n      \"collapsed\": false,\n      \"\
+    gridPos\": {\n        \"h\": 1,\n        \"w\": 24,\n        \"x\": 0,\n     \
+    \   \"y\": 9\n      },\n      \"panels\": []\n    },\n    {\n      \"id\": 10,\n\
+    \      \"type\": \"timeseries\",\n      \"title\": \"Accepted Records By Signal\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\": 8,\n        \"\
+    w\": 12,\n        \"x\": 0,\n        \"y\": 10\n      },\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"ops\",\n          \"custom\"\
+    : {\n            \"drawStyle\": \"line\",\n            \"lineInterpolation\":\
+    \ \"smooth\",\n            \"fillOpacity\": 18,\n            \"gradientMode\"\
+    : \"opacity\",\n            \"showPoints\": \"never\",\n            \"axisPlacement\"\
+    : \"auto\"\n          }\n        },\n        \"overrides\": []\n      },\n   \
+    \   \"options\": {\n        \"legend\": {\n          \"displayMode\": \"table\"\
+    ,\n          \"placement\": \"bottom\",\n          \"calcs\": [\n            \"\
+    lastNotNull\",\n            \"max\"\n          ],\n          \"maxItems\": 8\n\
+    \        },\n        \"tooltip\": {\n          \"mode\": \"multi\",\n        \
+    \  \"sort\": \"desc\"\n        }\n      },\n      \"targets\": [\n        {\n\
+    \          \"refId\": \"A\",\n          \"expr\": \"sum by (signal) (rate(doctor_ingest_records_accepted[$__rate_interval]))\
+    \ OR label_replace(vector(0), \\\"signal\\\", \\\"logs\\\", \\\"__name__\\\",\
+    \ \\\".*\\\") OR label_replace(vector(0), \\\"signal\\\", \\\"metrics\\\", \\\"\
+    __name__\\\", \\\".*\\\") OR label_replace(vector(0), \\\"signal\\\", \\\"traces\\\
+    \", \\\"__name__\\\", \\\".*\\\")\",\n          \"legendFormat\": \"{{signal}}\"\
+    \n        }\n      ]\n    },\n    {\n      \"id\": 11,\n      \"type\": \"timeseries\"\
+    ,\n      \"title\": \"Accepted Requests By Signal\",\n      \"datasource\": {\n\
+    \        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n\
+    \      \"gridPos\": {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 12,\n\
+    \        \"y\": 10\n      },\n      \"fieldConfig\": {\n        \"defaults\":\
+    \ {\n          \"unit\": \"ops\",\n          \"custom\": {\n            \"drawStyle\"\
+    : \"line\",\n            \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\"\
+    : 18,\n            \"gradientMode\": \"opacity\",\n            \"showPoints\"\
+    : \"never\",\n            \"axisPlacement\": \"auto\"\n          }\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\"\
+    : {\n          \"displayMode\": \"table\",\n          \"placement\": \"bottom\"\
+    ,\n          \"calcs\": [\n            \"lastNotNull\",\n            \"max\"\n\
+    \          ],\n          \"maxItems\": 8\n        },\n        \"tooltip\": {\n\
+    \          \"mode\": \"multi\",\n          \"sort\": \"desc\"\n        }\n   \
+    \   },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n       \
+    \   \"expr\": \"sum by (signal) (rate(doctor_ingest_requests_accepted[$__rate_interval]))\
+    \ OR label_replace(vector(0), \\\"signal\\\", \\\"logs\\\", \\\"__name__\\\",\
+    \ \\\".*\\\") OR label_replace(vector(0), \\\"signal\\\", \\\"metrics\\\", \\\"\
+    __name__\\\", \\\".*\\\") OR label_replace(vector(0), \\\"signal\\\", \\\"traces\\\
+    \", \\\"__name__\\\", \\\".*\\\")\",\n          \"legendFormat\": \"{{signal}}\"\
+    \n        }\n      ]\n    },\n    {\n      \"id\": 12,\n      \"type\": \"timeseries\"\
+    ,\n      \"title\": \"Pending Buffer Bytes\",\n      \"datasource\": {\n     \
+    \   \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n   \
+    \   \"gridPos\": {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 0,\n\
+    \        \"y\": 18\n      },\n      \"fieldConfig\": {\n        \"defaults\":\
+    \ {\n          \"unit\": \"bytes\",\n          \"custom\": {\n            \"drawStyle\"\
+    : \"line\",\n            \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\"\
+    : 22,\n            \"gradientMode\": \"opacity\",\n            \"showPoints\"\
+    : \"never\",\n            \"axisPlacement\": \"auto\"\n          }\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\"\
+    : {\n          \"displayMode\": \"table\",\n          \"placement\": \"bottom\"\
+    ,\n          \"calcs\": [\n            \"lastNotNull\",\n            \"max\"\n\
+    \          ],\n          \"maxItems\": 8\n        },\n        \"tooltip\": {\n\
+    \          \"mode\": \"multi\",\n          \"sort\": \"desc\"\n        }\n   \
+    \   },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n       \
+    \   \"expr\": \"max by (signal) (doctor_ingest_buffer_pending_bytes) OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"logs\\\", \\\"__name__\\\", \\\".*\\\") OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"metrics\\\", \\\"__name__\\\", \\\".*\\\") OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"traces\\\", \\\"__name__\\\", \\\".*\\\")\",\n         \
+    \ \"legendFormat\": \"{{signal}}\"\n        }\n      ]\n    },\n    {\n      \"\
+    id\": 13,\n      \"type\": \"bargauge\",\n      \"title\": \"Pending Buffer Batches\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\": 8,\n        \"\
+    w\": 12,\n        \"x\": 12,\n        \"y\": 18\n      },\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"short\",\n          \"min\"\
+    : 0,\n          \"thresholds\": {\n            \"mode\": \"absolute\",\n     \
+    \       \"steps\": [\n              {\n                \"color\": \"green\",\n\
+    \                \"value\": 0\n              },\n              {\n           \
+    \     \"color\": \"yellow\",\n                \"value\": 1\n              },\n\
+    \              {\n                \"color\": \"red\",\n                \"value\"\
+    : 100\n              }\n            ]\n          }\n        },\n        \"overrides\"\
+    : []\n      },\n      \"options\": {\n        \"reduceOptions\": {\n         \
+    \ \"calcs\": [\n            \"lastNotNull\"\n          ],\n          \"fields\"\
+    : \"\",\n          \"values\": false\n        },\n        \"orientation\": \"\
+    horizontal\",\n        \"displayMode\": \"gradient\",\n        \"showUnfilled\"\
+    : true,\n        \"minVizWidth\": 12,\n        \"minVizHeight\": 8\n      },\n\
+    \      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\"\
+    : \"max by (signal) (doctor_ingest_buffer_pending_batches) OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"logs\\\", \\\"__name__\\\", \\\".*\\\") OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"metrics\\\", \\\"__name__\\\", \\\".*\\\") OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"traces\\\", \\\"__name__\\\", \\\".*\\\")\",\n         \
+    \ \"legendFormat\": \"{{signal}}\"\n        }\n      ]\n    },\n    {\n      \"\
+    id\": 14,\n      \"type\": \"timeseries\",\n      \"title\": \"Buffer Flushes\
+    \ By Signal\",\n      \"datasource\": {\n        \"type\": \"prometheus\",\n \
+    \       \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\"\
+    : 8,\n        \"w\": 12,\n        \"x\": 0,\n        \"y\": 26\n      },\n   \
+    \   \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"ops\",\n\
+    \          \"custom\": {\n            \"drawStyle\": \"line\",\n            \"\
+    lineInterpolation\": \"smooth\",\n            \"fillOpacity\": 16,\n         \
+    \   \"gradientMode\": \"opacity\",\n            \"showPoints\": \"never\",\n \
+    \           \"axisPlacement\": \"auto\"\n          }\n        },\n        \"overrides\"\
+    : []\n      },\n      \"options\": {\n        \"legend\": {\n          \"displayMode\"\
+    : \"table\",\n          \"placement\": \"bottom\",\n          \"calcs\": [\n \
+    \           \"lastNotNull\",\n            \"max\"\n          ],\n          \"\
+    maxItems\": 8\n        },\n        \"tooltip\": {\n          \"mode\": \"multi\"\
+    ,\n          \"sort\": \"desc\"\n        }\n      },\n      \"targets\": [\n \
+    \       {\n          \"refId\": \"A\",\n          \"expr\": \"sum by (signal)\
+    \ (rate(doctor_ingest_buffer_flushes[$__rate_interval])) OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"logs\\\", \\\"__name__\\\", \\\".*\\\") OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"metrics\\\", \\\"__name__\\\", \\\".*\\\") OR label_replace(vector(0),\
+    \ \\\"signal\\\", \\\"traces\\\", \\\"__name__\\\", \\\".*\\\")\",\n         \
+    \ \"legendFormat\": \"{{signal}}\"\n        }\n      ]\n    },\n    {\n      \"\
+    id\": 15,\n      \"type\": \"bargauge\",\n      \"title\": \"Component Readiness\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\": 8,\n        \"\
+    w\": 12,\n        \"x\": 12,\n        \"y\": 26\n      },\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"none\",\n          \"min\"\
+    : 0,\n          \"max\": 1\n        },\n        \"overrides\": []\n      },\n\
+    \      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n\
+    \            \"lastNotNull\"\n          ],\n          \"fields\": \"\",\n    \
+    \      \"values\": false\n        },\n        \"orientation\": \"horizontal\"\
+    ,\n        \"displayMode\": \"gradient\",\n        \"showUnfilled\": true,\n \
+    \       \"minVizWidth\": 12,\n        \"minVizHeight\": 8\n      },\n      \"\
+    targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"max\
+    \ by (guardian_component) (doctor_component_up) OR label_replace(vector(0), \\\
+    \"guardian_component\\\", \\\"doctor-ingest\\\", \\\"__name__\\\", \\\".*\\\"\
+    ) OR label_replace(vector(0), \\\"guardian_component\\\", \\\"doctor-query\\\"\
+    , \\\"__name__\\\", \\\".*\\\")\",\n          \"legendFormat\": \"{{guardian_component}}\"\
+    \n        }\n      ]\n    },\n    {\n      \"id\": 101,\n      \"type\": \"row\"\
+    ,\n      \"title\": \"Logs And Traces\",\n      \"collapsed\": false,\n      \"\
+    gridPos\": {\n        \"h\": 1,\n        \"w\": 24,\n        \"x\": 0,\n     \
+    \   \"y\": 34\n      },\n      \"panels\": []\n    },\n    {\n      \"id\": 20,\n\
+    \      \"type\": \"logs\",\n      \"title\": \"Recent Doctor Logs\",\n      \"\
+    datasource\": {\n        \"type\": \"loki\",\n        \"uid\": \"doctor-logs\"\
+    \n      },\n      \"gridPos\": {\n        \"h\": 12,\n        \"w\": 24,\n   \
+    \     \"x\": 0,\n        \"y\": 35\n      },\n      \"options\": {\n        \"\
+    showTime\": true,\n        \"showLabels\": true,\n        \"showCommonLabels\"\
+    : false,\n        \"wrapLogMessage\": true,\n        \"enableLogDetails\": true,\n\
+    \        \"dedupStrategy\": \"signature\",\n        \"sortOrder\": \"Descending\"\
+    \n      },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n   \
+    \       \"expr\": \"{guardian_partition=\\\"doctor\\\"}\",\n          \"queryType\"\
+    : \"range\",\n          \"direction\": \"backward\"\n        }\n      ]\n    },\n\
+    \    {\n      \"id\": 21,\n      \"type\": \"traces\",\n      \"title\": \"Doctor\
+    \ Trace Waterfall\",\n      \"datasource\": {\n        \"type\": \"tempo\",\n\
+    \        \"uid\": \"doctor-traces\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 18,\n        \"w\": 24,\n        \"x\": 0,\n        \"y\": 47\n      },\n\
+    \      \"options\": {},\n      \"targets\": [\n        {\n          \"refId\"\
+    : \"A\",\n          \"queryType\": \"traceql\",\n          \"query\": \"$traceId\"\
+    \n        }\n      ]\n    }\n  ]\n}\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-guardian
+  namespace: strata
+data:
+  guardian-comprehensive-health.json: "{\n  \"uid\": \"guardian-comprehensive-health\"\
+    ,\n  \"title\": \"Guardian - Control Loop Flight Deck\",\n  \"tags\": [\"guardian\"\
+    , \"health\", \"control-loop\", \"grafana-12.4.5\", \"logs\", \"traces\"],\n \
+    \ \"schemaVersion\": 39,\n  \"version\": 4,\n  \"refresh\": \"30s\",\n  \"time\"\
+    : {\"from\": \"now-5m\", \"to\": \"now\"},\n  \"editable\": true,\n  \"links\"\
+    : [\n    {\"title\": \"MonoFS\", \"type\": \"dashboards\", \"tags\": [\"monofs\"\
+    ]},\n    {\"title\": \"Doctor\", \"type\": \"dashboards\", \"tags\": [\"doctor\"\
+    ]},\n    {\"title\": \"System Graph\", \"type\": \"dashboards\", \"tags\": [\"\
+    system\", \"topology\"]}\n  ],\n  \"annotations\": {\n    \"list\": [\n      {\n\
+    \        \"datasource\": {\"type\": \"loki\", \"uid\": \"doctor-logs\"},\n   \
+    \     \"enable\": true,\n        \"expr\": \"{service=\\\"guardian-configs.guardian.guardiand\\\
+    \"} |= \\\"results: release\\\" | logfmt | status=\\\"Succeeded\\\"\",\n     \
+    \   \"hide\": false,\n        \"iconColor\": \"#FF780A\",\n        \"name\": \"\
+    Releases\",\n        \"titleFormat\": \"{{partition}}/{{intent}} {{release}}\"\
+    ,\n        \"textFormat\": \"deployment: {{deployment_revision}}\"\n      }\n\
+    \    ]\n  },\n  \"templating\": {\"list\": [\n    {\"name\": \"filters\", \"label\"\
+    : \"Metric filters\", \"type\": \"adhoc\", \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"}, \"hide\": 0},\n    {\"name\": \"traceId\", \"label\"\
+    : \"Trace ID\", \"type\": \"textbox\", \"query\": \"\", \"current\": {\"text\"\
+    : \"\", \"value\": \"\"}, \"hide\": 0}\n  ]},\n  \"panels\": [\n    {\n      \"\
+    id\": 1,\n      \"type\": \"text\",\n      \"title\": \"Control Loop Flight Deck\"\
+    ,\n      \"gridPos\": {\"h\": 5, \"w\": 8, \"x\": 0, \"y\": 0},\n      \"options\"\
+    : {\n        \"mode\": \"markdown\",\n        \"content\": \"### Guardian control\
+    \ loop\\nThis page is organized as an operator flight deck: health cards first,\
+    \ distribution gauges second, then throughput and cumulative work. It avoids per-task\
+    \ rate charts because Guardian task/result counters are one-shot series.\\n\\\
+    nUse **Metric filters** for ad hoc Prometheus filtering, then jump to signature-deduped\
+    \ logs or trace-linked logs for the exact rollout span.\"\n      }\n    },\n \
+    \   {\n      \"id\": 2,\n      \"type\": \"stat\",\n      \"title\": \"Guardiand\
+    \ Telemetry\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 8, \"y\": 0},\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"percentunit\",\n         \
+    \ \"min\": 0,\n          \"max\": 1,\n          \"thresholds\": {\n          \
+    \  \"mode\": \"absolute\",\n            \"steps\": [\n              {\"color\"\
+    : \"red\", \"value\": 0},\n              {\"color\": \"yellow\", \"value\": 0.9},\n\
+    \              {\"color\": \"green\", \"value\": 0.99}\n            ]\n      \
+    \    }\n        },\n        \"overrides\": []\n      },\n      \"options\": {\n\
+    \        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"\
+    values\": false},\n        \"textMode\": \"auto\",\n        \"colorMode\": \"\
+    value\",\n        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\"\
+    ,\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n       \
+    \ {\"refId\": \"A\", \"expr\": \"clamp_max(count(guardian_dispatcher_partition_status_current),\
+    \ 1) OR vector(0)\", \"legendFormat\": \"guardiand\"}\n      ]\n    },\n    {\n\
+    \      \"id\": 3,\n      \"type\": \"stat\",\n      \"title\": \"Healthy Partitions\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 12, \"y\": 0},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\"\
+    : {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\"\
+    , \"values\": false},\n        \"textMode\": \"auto\",\n        \"colorMode\"\
+    : \"value\",\n        \"graphMode\": \"none\",\n        \"justifyMode\": \"auto\"\
+    ,\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n       \
+    \ {\"refId\": \"A\", \"expr\": \"sum(guardian_dispatcher_partition_status_current{status=\\\
+    \"Healthy\\\"}) OR vector(0)\", \"legendFormat\": \"healthy\"}\n      ]\n    },\n\
+    \    {\n      \"id\": 4,\n      \"type\": \"stat\",\n      \"title\": \"Healthy\
+    \ Intents\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 16, \"y\": 0},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\"\
+    : {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\"\
+    , \"values\": false},\n        \"textMode\": \"auto\",\n        \"colorMode\"\
+    : \"value\",\n        \"graphMode\": \"none\",\n        \"justifyMode\": \"auto\"\
+    ,\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n       \
+    \ {\"refId\": \"A\", \"expr\": \"sum(guardian_dispatcher_intent_status_current{status=\\\
+    \"Healthy\\\"}) OR vector(0)\", \"legendFormat\": \"healthy\"}\n      ]\n    },\n\
+    \    {\n      \"id\": 5,\n      \"type\": \"stat\",\n      \"title\": \"Reconciles\
+    \ / s\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 20, \"y\": 0},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"ops\"}, \"overrides\": []},\n      \"options\":\
+    \ {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\"\
+    , \"values\": false},\n        \"textMode\": \"auto\",\n        \"colorMode\"\
+    : \"value\",\n        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\"\
+    ,\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n       \
+    \ {\"refId\": \"A\", \"expr\": \"sum(rate(guardian_reconciler_partition_executions[$__rate_interval]))\
+    \ OR vector(0)\", \"legendFormat\": \"reconciles\"}\n      ]\n    },\n    {\n\
+    \      \"id\": 6,\n      \"type\": \"stat\",\n      \"title\": \"Non-Healthy Partitions\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 4, \"w\": 6, \"x\": 0, \"y\": 5},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\"\
+    : {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\"\
+    , \"values\": false},\n        \"textMode\": \"auto\",\n        \"colorMode\"\
+    : \"value\",\n        \"graphMode\": \"none\",\n        \"justifyMode\": \"auto\"\
+    ,\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n       \
+    \ {\"refId\": \"A\", \"expr\": \"sum(guardian_dispatcher_partition_status_current{status!=\\\
+    \"Healthy\\\"}) OR vector(0)\", \"legendFormat\": \"attention\"}\n      ]\n  \
+    \  },\n    {\n      \"id\": 7,\n      \"type\": \"stat\",\n      \"title\": \"\
+    Non-Healthy Intents\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\"\
+    : \"prometheus\"},\n      \"gridPos\": {\"h\": 4, \"w\": 6, \"x\": 6, \"y\": 5},\n\
+    \      \"fieldConfig\": {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n\
+    \      \"options\": {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"\
+    ], \"fields\": \"\", \"values\": false},\n        \"textMode\": \"auto\",\n  \
+    \      \"colorMode\": \"value\",\n        \"graphMode\": \"none\",\n        \"\
+    justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\n      },\n      \"\
+    targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum(guardian_dispatcher_intent_status_current{status!=\\\
+    \"Healthy\\\"}) OR vector(0)\", \"legendFormat\": \"attention\"}\n      ]\n  \
+    \  },\n    {\n      \"id\": 8,\n      \"type\": \"stat\",\n      \"title\": \"\
+    Failed Results\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"\
+    prometheus\"},\n      \"gridPos\": {\"h\": 4, \"w\": 6, \"x\": 12, \"y\": 5},\n\
+    \      \"fieldConfig\": {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n\
+    \      \"options\": {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"\
+    ], \"fields\": \"\", \"values\": false},\n        \"textMode\": \"auto\",\n  \
+    \      \"colorMode\": \"value\",\n        \"graphMode\": \"area\",\n        \"\
+    justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\n      },\n      \"\
+    targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum(guardian_results_executions{guardian_status!=\\\
+    \"Succeeded\\\"}) OR vector(0)\", \"legendFormat\": \"failed results\"}\n    \
+    \  ]\n    },\n    {\n      \"id\": 9,\n      \"type\": \"stat\",\n      \"title\"\
+    : \"Dispatcher Write B/s\",\n      \"datasource\": {\"type\": \"prometheus\",\
+    \ \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 4, \"w\": 6, \"x\": 18,\
+    \ \"y\": 5},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"Bps\"}, \"overrides\"\
+    : []},\n      \"options\": {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"\
+    ], \"fields\": \"\", \"values\": false},\n        \"textMode\": \"auto\",\n  \
+    \      \"colorMode\": \"value\",\n        \"graphMode\": \"area\",\n        \"\
+    justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\n      },\n      \"\
+    targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum(rate(guardian_dispatcher_write_bytes_total[$__rate_interval]))\
+    \ OR vector(0)\", \"legendFormat\": \"dispatcher write\"}\n      ]\n    },\n \
+    \   {\n      \"id\": 100,\n      \"type\": \"row\",\n      \"title\": \"Control\
+    \ Loop\",\n      \"collapsed\": false,\n      \"gridPos\": {\"h\": 1, \"w\": 24,\
+    \ \"x\": 0, \"y\": 9},\n      \"panels\": []\n    },\n    {\n      \"id\": 10,\n\
+    \      \"type\": \"bargauge\",\n      \"title\": \"Partition Status Distribution\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 10},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\", \"min\": 0, \"thresholds\": {\"mode\":\
+    \ \"absolute\", \"steps\": [{\"color\": \"red\", \"value\": 0}, {\"color\": \"\
+    green\", \"value\": 1}]}}, \"overrides\": []},\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\"\
+    : \"horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"sum by (status) (guardian_dispatcher_partition_status_current)\"\
+    , \"legendFormat\": \"{{status}}\"}\n      ]\n    },\n    {\n      \"id\": 11,\n\
+    \      \"type\": \"bargauge\",\n      \"title\": \"Intent Status Distribution\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 10},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\", \"min\": 0, \"thresholds\": {\"mode\":\
+    \ \"absolute\", \"steps\": [{\"color\": \"red\", \"value\": 0}, {\"color\": \"\
+    green\", \"value\": 1}]}}, \"overrides\": []},\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\"\
+    : \"horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"sum by (status) (guardian_dispatcher_intent_status_current)\", \"\
+    legendFormat\": \"{{status}}\"}\n      ]\n    },\n    {\n      \"id\": 12,\n \
+    \     \"type\": \"timeseries\",\n      \"title\": \"Reconcile Throughput By Partition\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 18},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"ops\", \"custom\": {\"drawStyle\": \"line\", \"\
+    lineInterpolation\": \"smooth\", \"fillOpacity\": 16, \"gradientMode\": \"opacity\"\
+    , \"showPoints\": \"never\", \"axisPlacement\": \"auto\"}}, \"overrides\": []},\n\
+    \      \"options\": {\"legend\": {\"displayMode\": \"table\", \"placement\": \"\
+    bottom\", \"calcs\": [\"lastNotNull\", \"max\"], \"maxItems\": 12}, \"tooltip\"\
+    : {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"\
+    refId\": \"A\", \"expr\": \"sum by (guardian_target_partition) (rate(guardian_reconciler_partition_executions[$__rate_interval]))\"\
+    , \"legendFormat\": \"{{guardian_target_partition}}\"}\n      ]\n    },\n    {\n\
+    \      \"id\": 13,\n      \"type\": \"timeseries\",\n      \"title\": \"Result\
+    \ Totals By Operation And Status\",\n      \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12,\
+    \ \"y\": 18},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"short\", \"\
+    custom\": {\"drawStyle\": \"bars\", \"fillOpacity\": 40, \"gradientMode\": \"\
+    scheme\", \"showPoints\": \"never\", \"axisPlacement\": \"auto\"}}, \"overrides\"\
+    : []},\n      \"options\": {\"legend\": {\"displayMode\": \"table\", \"placement\"\
+    : \"bottom\", \"calcs\": [\"lastNotNull\", \"max\"], \"maxItems\": 12}, \"tooltip\"\
+    : {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"\
+    refId\": \"A\", \"expr\": \"sum by (guardian_operation, guardian_status) (guardian_results_executions)\"\
+    , \"legendFormat\": \"{{guardian_operation}} {{guardian_status}}\", \"instant\"\
+    : true, \"range\": false}\n      ]\n    },\n    {\n      \"id\": 14,\n      \"\
+    type\": \"timeseries\",\n      \"title\": \"Task Totals By Operation\",\n    \
+    \  \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n    \
+    \  \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 26},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\", \"custom\": {\"drawStyle\": \"bars\", \"\
+    fillOpacity\": 35, \"gradientMode\": \"scheme\", \"showPoints\": \"never\", \"\
+    axisPlacement\": \"auto\"}}, \"overrides\": []},\n      \"options\": {\"legend\"\
+    : {\"displayMode\": \"table\", \"placement\": \"bottom\", \"calcs\": [\"lastNotNull\"\
+    , \"max\"], \"maxItems\": 12}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"\
+    desc\"}},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum by\
+    \ (guardian_operation) (guardian_pusher_task_executions)\", \"legendFormat\":\
+    \ \"{{guardian_operation}}\", \"instant\": true, \"range\": false}\n      ]\n\
+    \    },\n    {\n      \"id\": 15,\n      \"type\": \"timeseries\",\n      \"title\"\
+    : \"Dispatcher Write Load By Operation\",\n      \"datasource\": {\"type\": \"\
+    prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\":\
+    \ 12, \"x\": 12, \"y\": 26},\n      \"fieldConfig\": {\"defaults\": {\"unit\"\
+    : \"Bps\", \"custom\": {\"drawStyle\": \"line\", \"lineInterpolation\": \"smooth\"\
+    , \"fillOpacity\": 18, \"gradientMode\": \"opacity\", \"showPoints\": \"never\"\
+    , \"axisPlacement\": \"auto\"}}, \"overrides\": []},\n      \"options\": {\"legend\"\
+    : {\"displayMode\": \"table\", \"placement\": \"bottom\", \"calcs\": [\"lastNotNull\"\
+    , \"max\"], \"maxItems\": 10}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"\
+    desc\"}},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum by\
+    \ (operation) (rate(guardian_dispatcher_write_bytes_total[$__rate_interval]))\"\
+    , \"legendFormat\": \"{{operation}}\"}\n      ]\n    },\n    {\n      \"id\":\
+    \ 16,\n      \"type\": \"timeseries\",\n      \"title\": \"Runtime Loads By Source\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 34},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"ops\", \"custom\": {\"drawStyle\": \"line\", \"\
+    lineInterpolation\": \"smooth\", \"fillOpacity\": 14, \"gradientMode\": \"opacity\"\
+    , \"showPoints\": \"never\", \"axisPlacement\": \"auto\"}}, \"overrides\": []},\n\
+    \      \"options\": {\"legend\": {\"displayMode\": \"table\", \"placement\": \"\
+    bottom\", \"calcs\": [\"lastNotNull\", \"max\"], \"maxItems\": 10}, \"tooltip\"\
+    : {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"\
+    refId\": \"A\", \"expr\": \"sum by (source) (rate(guardian_runtime_partition_loads_total[$__rate_interval]))\"\
+    , \"legendFormat\": \"{{source}}\"}\n      ]\n    },\n    {\n      \"id\": 17,\n\
+    \      \"type\": \"timeseries\",\n      \"title\": \"Result Totals By Partition\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 34},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\", \"custom\": {\"drawStyle\": \"bars\", \"\
+    fillOpacity\": 35, \"gradientMode\": \"scheme\", \"showPoints\": \"never\", \"\
+    axisPlacement\": \"auto\"}}, \"overrides\": []},\n      \"options\": {\"legend\"\
+    : {\"displayMode\": \"table\", \"placement\": \"bottom\", \"calcs\": [\"lastNotNull\"\
+    , \"max\"], \"maxItems\": 12}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"\
+    desc\"}},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum by\
+    \ (guardian_target_partition) (guardian_results_executions)\", \"legendFormat\"\
+    : \"{{guardian_target_partition}}\", \"instant\": true, \"range\": false}\n  \
+    \    ]\n    },\n    {\n      \"id\": 101,\n      \"type\": \"row\",\n      \"\
+    title\": \"Logs And Traces\",\n      \"collapsed\": false,\n      \"gridPos\"\
+    : {\"h\": 1, \"w\": 24, \"x\": 0, \"y\": 42},\n      \"panels\": []\n    },\n\
+    \    {\n      \"id\": 20,\n      \"type\": \"logs\",\n      \"title\": \"Recent\
+    \ Guardian Logs\",\n      \"datasource\": {\"type\": \"loki\", \"uid\": \"doctor-logs\"\
+    },\n      \"gridPos\": {\"h\": 12, \"w\": 24, \"x\": 0, \"y\": 43},\n      \"\
+    options\": {\n        \"showTime\": true,\n        \"showLabels\": true,\n   \
+    \     \"showCommonLabels\": false,\n        \"wrapLogMessage\": true,\n      \
+    \  \"enableLogDetails\": true,\n        \"dedupStrategy\": \"signature\",\n  \
+    \      \"sortOrder\": \"Descending\"\n      },\n      \"targets\": [\n       \
+    \ {\"refId\": \"A\", \"expr\": \"{guardian_partition=~\\\"guardian|guardian-configs\\\
+    \"}\", \"queryType\": \"range\", \"direction\": \"backward\"}\n      ]\n    },\n\
+    \    {\n      \"id\": 21,\n      \"type\": \"traces\",\n      \"title\": \"Guardian\
+    \ Trace Waterfall\",\n      \"datasource\": {\"type\": \"tempo\", \"uid\": \"\
+    doctor-traces\"},\n      \"gridPos\": {\"h\": 18, \"w\": 24, \"x\": 0, \"y\":\
+    \ 55},\n      \"options\": {},\n      \"targets\": [\n        {\"refId\": \"A\"\
+    , \"queryType\": \"traceql\", \"query\": \"$traceId\"}\n      ]\n    }\n  ]\n\
+    }\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-monofs
+  namespace: strata
+data:
+  monofs-comprehensive-health.json: "{\n  \"uid\": \"monofs-comprehensive-health\"\
+    ,\n  \"title\": \"MonoFS - Storage Command Center\",\n  \"tags\": [\n    \"monofs\"\
+    ,\n    \"health\",\n    \"storage\",\n    \"grafana-12.4.5\",\n    \"logs\",\n\
+    \    \"traces\",\n    \"sequencer\",\n    \"commit\"\n  ],\n  \"schemaVersion\"\
+    : 39,\n  \"version\": 5,\n  \"refresh\": \"30s\",\n  \"time\": {\n    \"from\"\
+    : \"now-5m\",\n    \"to\": \"now\"\n  },\n  \"editable\": true,\n  \"links\":\
+    \ [\n    {\n      \"title\": \"Guardian\",\n      \"type\": \"dashboards\",\n\
+    \      \"tags\": [\n        \"guardian\"\n      ]\n    },\n    {\n      \"title\"\
+    : \"Doctor\",\n      \"type\": \"dashboards\",\n      \"tags\": [\n        \"\
+    doctor\"\n      ]\n    },\n    {\n      \"title\": \"System Graph\",\n      \"\
+    type\": \"dashboards\",\n      \"tags\": [\n        \"system\",\n        \"topology\"\
+    \n      ]\n    }\n  ],\n  \"annotations\": {\n    \"list\": [\n      {\n     \
+    \   \"datasource\": {\n          \"type\": \"loki\",\n          \"uid\": \"doctor-logs\"\
+    \n        },\n        \"enable\": true,\n        \"expr\": \"{service=\\\"guardian-configs.guardian.guardiand\\\
+    \"} |= \\\"results: release\\\" | logfmt | status=\\\"Succeeded\\\"\",\n     \
+    \   \"hide\": false,\n        \"iconColor\": \"#FF780A\",\n        \"name\": \"\
+    Releases\",\n        \"titleFormat\": \"{{partition}}/{{intent}} {{release}}\"\
+    ,\n        \"textFormat\": \"deployment: {{deployment_revision}}\"\n      }\n\
+    \    ]\n  },\n  \"templating\": {\n    \"list\": [\n      {\n        \"name\"\
+    : \"filters\",\n        \"label\": \"Metric filters\",\n        \"type\": \"adhoc\"\
+    ,\n        \"datasource\": {\n          \"type\": \"prometheus\",\n          \"\
+    uid\": \"prometheus\"\n        },\n        \"hide\": 0\n      },\n      {\n  \
+    \      \"name\": \"traceId\",\n        \"label\": \"Trace ID\",\n        \"type\"\
+    : \"textbox\",\n        \"query\": \"\",\n        \"current\": {\n          \"\
+    text\": \"\",\n          \"value\": \"\"\n        },\n        \"hide\": 0\n  \
+    \    }\n    ]\n  },\n  \"panels\": [\n    {\n      \"id\": 1,\n      \"type\"\
+    : \"text\",\n      \"title\": \"Storage Command Center\",\n      \"gridPos\":\
+    \ {\n        \"h\": 5,\n        \"w\": 8,\n        \"x\": 0,\n        \"y\": 0\n\
+    \      },\n      \"options\": {\n        \"mode\": \"markdown\",\n        \"content\"\
+    : \"### MonoFS live storage\\nA compact read/write operations room for the storage\
+    \ path. Top cards show scrape coverage and KVS pressure; the flow rows compare\
+    \ ingress, server writes, KVS persistence, and read volume.\\n\\nUse the **Metric\
+    \ filters** control for ad hoc Prometheus filtering. Logs are signature-deduped\
+    \ below so repeated router health or fetcher noise does not dominate investigation.\"\
+    \n      }\n    },\n    {\n      \"id\": 2,\n      \"type\": \"stat\",\n      \"\
+    title\": \"Router Scrape Health\",\n      \"datasource\": {\n        \"type\"\
+    : \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\"\
+    : {\n        \"h\": 5,\n        \"w\": 4,\n        \"x\": 8,\n        \"y\": 0\n\
+    \      },\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\"\
+    : \"percentunit\",\n          \"min\": 0,\n          \"max\": 1,\n          \"\
+    thresholds\": {\n            \"mode\": \"absolute\",\n            \"steps\": [\n\
+    \              {\n                \"color\": \"red\",\n                \"value\"\
+    : 0\n              },\n              {\n                \"color\": \"yellow\"\
+    ,\n                \"value\": 0.9\n              },\n              {\n       \
+    \         \"color\": \"green\",\n                \"value\": 0.99\n           \
+    \   }\n            ]\n          }\n        },\n        \"overrides\": []\n   \
+    \   },\n      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\"\
+    : [\n            \"lastNotNull\"\n          ],\n          \"fields\": \"\",\n\
+    \          \"values\": false\n        },\n        \"textMode\": \"auto\",\n  \
+    \      \"colorMode\": \"value\",\n        \"graphMode\": \"area\",\n        \"\
+    justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\n      },\n      \"\
+    targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\": \"avg(up{component=\\\
+    \"monofs-router\\\"}) OR vector(0)\",\n          \"legendFormat\": \"router\"\n\
+    \        }\n      ]\n    },\n    {\n      \"id\": 3,\n      \"type\": \"stat\"\
+    ,\n      \"title\": \"Server Scrape Health\",\n      \"datasource\": {\n     \
+    \   \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n   \
+    \   \"gridPos\": {\n        \"h\": 5,\n        \"w\": 4,\n        \"x\": 12,\n\
+    \        \"y\": 0\n      },\n      \"fieldConfig\": {\n        \"defaults\": {\n\
+    \          \"unit\": \"percentunit\",\n          \"min\": 0,\n          \"max\"\
+    : 1,\n          \"thresholds\": {\n            \"mode\": \"absolute\",\n     \
+    \       \"steps\": [\n              {\n                \"color\": \"red\",\n \
+    \               \"value\": 0\n              },\n              {\n            \
+    \    \"color\": \"yellow\",\n                \"value\": 0.9\n              },\n\
+    \              {\n                \"color\": \"green\",\n                \"value\"\
+    : 0.99\n              }\n            ]\n          }\n        },\n        \"overrides\"\
+    : []\n      },\n      \"options\": {\n        \"reduceOptions\": {\n         \
+    \ \"calcs\": [\n            \"lastNotNull\"\n          ],\n          \"fields\"\
+    : \"\",\n          \"values\": false\n        },\n        \"textMode\": \"auto\"\
+    ,\n        \"colorMode\": \"value\",\n        \"graphMode\": \"area\",\n     \
+    \   \"justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\n      },\n\
+    \      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\"\
+    : \"avg(up{component=\\\"monofs-server\\\"}) OR vector(0)\",\n          \"legendFormat\"\
+    : \"server\"\n        }\n      ]\n    },\n    {\n      \"id\": 4,\n      \"type\"\
+    : \"stat\",\n      \"title\": \"Storage Write B/s\",\n      \"datasource\": {\n\
+    \        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n\
+    \      \"gridPos\": {\n        \"h\": 5,\n        \"w\": 4,\n        \"x\": 16,\n\
+    \        \"y\": 0\n      },\n      \"fieldConfig\": {\n        \"defaults\": {\n\
+    \          \"unit\": \"Bps\"\n        },\n        \"overrides\": []\n      },\n\
+    \      \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n\
+    \            \"lastNotNull\"\n          ],\n          \"fields\": \"\",\n    \
+    \      \"values\": false\n        },\n        \"textMode\": \"auto\",\n      \
+    \  \"colorMode\": \"value\",\n        \"graphMode\": \"area\",\n        \"justifyMode\"\
+    : \"auto\",\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n\
+    \        {\n          \"refId\": \"A\",\n          \"expr\": \"sum(rate(kvs_write_bytes_total[$__rate_interval]))\
+    \ OR vector(0)\",\n          \"legendFormat\": \"kvs write\"\n        }\n    \
+    \  ]\n    },\n    {\n      \"id\": 5,\n      \"type\": \"stat\",\n      \"title\"\
+    : \"Active Keys\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 5,\n        \"w\": 4,\n        \"x\": 20,\n        \"y\": 0\n      },\n \
+    \     \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"short\"\
+    \n        },\n        \"overrides\": []\n      },\n      \"options\": {\n    \
+    \    \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\
+    \n          ],\n          \"fields\": \"\",\n          \"values\": false\n   \
+    \     },\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\n    \
+    \      \"refId\": \"A\",\n          \"expr\": \"max(kvs_active_keys) OR vector(0)\"\
+    ,\n          \"legendFormat\": \"active keys\"\n        }\n      ]\n    },\n \
+    \   {\n      \"id\": 100,\n      \"type\": \"row\",\n      \"title\": \"Signals\"\
+    ,\n      \"collapsed\": false,\n      \"gridPos\": {\n        \"h\": 1,\n    \
+    \    \"w\": 24,\n        \"x\": 0,\n        \"y\": 5\n      },\n      \"panels\"\
+    : []\n    },\n    {\n      \"id\": 10,\n      \"type\": \"timeseries\",\n    \
+    \  \"title\": \"Ingress And Write Throughput\",\n      \"datasource\": {\n   \
+    \     \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n \
+    \     \"gridPos\": {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 0,\n\
+    \        \"y\": 6\n      },\n      \"fieldConfig\": {\n        \"defaults\": {\n\
+    \          \"unit\": \"Bps\",\n          \"custom\": {\n            \"drawStyle\"\
+    : \"line\",\n            \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\"\
+    : 18,\n            \"gradientMode\": \"opacity\",\n            \"showPoints\"\
+    : \"never\",\n            \"axisPlacement\": \"auto\"\n          }\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\"\
+    : {\n          \"displayMode\": \"table\",\n          \"placement\": \"bottom\"\
+    ,\n          \"calcs\": [\n            \"lastNotNull\",\n            \"max\"\n\
+    \          ],\n          \"maxItems\": 12\n        },\n        \"tooltip\": {\n\
+    \          \"mode\": \"multi\",\n          \"sort\": \"desc\"\n        }\n   \
+    \   },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n       \
+    \   \"expr\": \"sum(rate(monofs_router_guardian_upsert_bytes_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"router ingest B/s\"\n        },\n        {\n\
+    \          \"refId\": \"B\",\n          \"expr\": \"sum(rate(monofs_server_ingest_bytes_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"server write B/s\"\n        },\n        {\n \
+    \         \"refId\": \"C\",\n          \"expr\": \"sum(rate(kvs_write_bytes_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"kvs write B/s\"\n        }\n      ]\n    },\n\
+    \    {\n      \"id\": 11,\n      \"type\": \"timeseries\",\n      \"title\": \"\
+    Read Path Volume\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 8,\n        \"w\": 12,\n        \"x\": 12,\n        \"y\": 6\n      },\n\
+    \      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"Bps\"\
+    ,\n          \"custom\": {\n            \"drawStyle\": \"line\",\n           \
+    \ \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\": 14,\n     \
+    \       \"gradientMode\": \"opacity\",\n            \"showPoints\": \"never\"\
+    ,\n            \"axisPlacement\": \"auto\"\n          }\n        },\n        \"\
+    overrides\": []\n      },\n      \"options\": {\n        \"legend\": {\n     \
+    \     \"displayMode\": \"table\",\n          \"placement\": \"bottom\",\n    \
+    \      \"calcs\": [\n            \"lastNotNull\",\n            \"max\"\n     \
+    \     ],\n          \"maxItems\": 12\n        },\n        \"tooltip\": {\n   \
+    \       \"mode\": \"multi\",\n          \"sort\": \"desc\"\n        }\n      },\n\
+    \      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\"\
+    : \"sum(rate(monofs_router_native_read_bytes_total[$__rate_interval]))\",\n  \
+    \        \"legendFormat\": \"router read B/s\"\n        },\n        {\n      \
+    \    \"refId\": \"B\",\n          \"expr\": \"sum(rate(monofs_server_read_bytes_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"server read B/s\"\n        },\n        {\n  \
+    \        \"refId\": \"C\",\n          \"expr\": \"sum(rate(kvs_read_bytes_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"kvs read B/s\"\n        }\n      ]\n    },\n\
+    \    {\n      \"id\": 12,\n      \"type\": \"bargauge\",\n      \"title\": \"\
+    Storage Mutations\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 8,\n        \"w\": 12,\n        \"x\": 0,\n        \"y\": 14\n      },\n\
+    \      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"ops\"\
+    ,\n          \"min\": 0,\n          \"thresholds\": {\n            \"mode\": \"\
+    absolute\",\n            \"steps\": [\n              {\n                \"color\"\
+    : \"green\",\n                \"value\": 0\n              },\n              {\n\
+    \                \"color\": \"blue\",\n                \"value\": 1\n        \
+    \      },\n              {\n                \"color\": \"orange\",\n         \
+    \       \"value\": 50\n              }\n            ]\n          }\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"reduceOptions\"\
+    : {\n          \"calcs\": [\n            \"lastNotNull\"\n          ],\n     \
+    \     \"fields\": \"\",\n          \"values\": false\n        },\n        \"orientation\"\
+    : \"horizontal\",\n        \"displayMode\": \"gradient\",\n        \"showUnfilled\"\
+    : true,\n        \"minVizWidth\": 12,\n        \"minVizHeight\": 8\n      },\n\
+    \      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\"\
+    : \"sum by (op) (rate(kvs_write_files_total[$__rate_interval]))\",\n         \
+    \ \"legendFormat\": \"kvs {{op}}\"\n        },\n        {\n          \"refId\"\
+    : \"B\",\n          \"expr\": \"sum by (op) (rate(kvs_pebble_batch_commits_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"pebble {{op}}\"\n        }\n      ]\n    },\n\
+    \    {\n      \"id\": 13,\n      \"type\": \"timeseries\",\n      \"title\": \"\
+    Guardian Traffic Through Router\",\n      \"datasource\": {\n        \"type\"\
+    : \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\"\
+    : {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 12,\n        \"y\"\
+    : 14\n      },\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"\
+    unit\": \"Bps\",\n          \"custom\": {\n            \"drawStyle\": \"line\"\
+    ,\n            \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\"\
+    : 18,\n            \"gradientMode\": \"opacity\",\n            \"showPoints\"\
+    : \"never\",\n            \"axisPlacement\": \"auto\"\n          }\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\"\
+    : {\n          \"displayMode\": \"table\",\n          \"placement\": \"bottom\"\
+    ,\n          \"calcs\": [\n            \"lastNotNull\",\n            \"max\"\n\
+    \          ],\n          \"maxItems\": 10\n        },\n        \"tooltip\": {\n\
+    \          \"mode\": \"multi\",\n          \"sort\": \"desc\"\n        }\n   \
+    \   },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n       \
+    \   \"expr\": \"sum(rate(monofs_router_guardian_upsert_bytes_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"guardian upsert B/s\"\n        },\n        {\n\
+    \          \"refId\": \"B\",\n          \"expr\": \"sum(rate(monofs_router_guardian_version_store_write_bytes_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"version store B/s\"\n        }\n      ]\n   \
+    \ },\n    {\n      \"id\": 14,\n      \"type\": \"bargauge\",\n      \"title\"\
+    : \"Server Operations By Op\",\n      \"datasource\": {\n        \"type\": \"\
+    prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n\
+    \        \"h\": 8,\n        \"w\": 12,\n        \"x\": 0,\n        \"y\": 22\n\
+    \      },\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\"\
+    : \"ops\",\n          \"min\": 0,\n          \"thresholds\": {\n            \"\
+    mode\": \"absolute\",\n            \"steps\": [\n              {\n           \
+    \     \"color\": \"green\",\n                \"value\": 0\n              },\n\
+    \              {\n                \"color\": \"blue\",\n                \"value\"\
+    : 1\n              },\n              {\n                \"color\": \"orange\"\
+    ,\n                \"value\": 100\n              }\n            ]\n          }\n\
+    \        },\n        \"overrides\": []\n      },\n      \"options\": {\n     \
+    \   \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\n\
+    \          ],\n          \"fields\": \"\",\n          \"values\": false\n    \
+    \    },\n        \"orientation\": \"horizontal\",\n        \"displayMode\": \"\
+    gradient\",\n        \"showUnfilled\": true,\n        \"minVizWidth\": 12,\n \
+    \       \"minVizHeight\": 8\n      },\n      \"targets\": [\n        {\n     \
+    \     \"refId\": \"A\",\n          \"expr\": \"sum by (op) (rate(monofs_server_ops_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"{{op}}\"\n        }\n      ]\n    },\n    {\n\
+    \      \"id\": 15,\n      \"type\": \"timeseries\",\n      \"title\": \"Scrape\
+    \ Health By Job\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 8,\n        \"w\": 12,\n        \"x\": 12,\n        \"y\": 22\n      },\n\
+    \      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"percentunit\"\
+    ,\n          \"min\": 0,\n          \"max\": 1\n        },\n        \"overrides\"\
+    : []\n      },\n      \"options\": {\n        \"legend\": {\n          \"displayMode\"\
+    : \"table\",\n          \"placement\": \"bottom\",\n          \"calcs\": [\n \
+    \           \"lastNotNull\"\n          ],\n          \"maxItems\": 16\n      \
+    \  },\n        \"tooltip\": {\n          \"mode\": \"multi\",\n          \"sort\"\
+    : \"desc\"\n        }\n      },\n      \"targets\": [\n        {\n          \"\
+    refId\": \"A\",\n          \"expr\": \"avg by (component, pod) (up) * on(component)\
+    \ group_left() (label_replace(vector(1), \\\"component\\\", \\\"monofs-router\\\
+    \", \\\"__name__\\\", \\\".*\\\") OR label_replace(vector(1), \\\"component\\\"\
+    , \\\"monofs-server\\\", \\\"__name__\\\", \\\".*\\\"))\",\n          \"legendFormat\"\
+    : \"{{component}}/{{pod}}\"\n        }\n      ]\n    },\n    {\n      \"id\":\
+    \ 200,\n      \"type\": \"row\",\n      \"title\": \"Commit Pipeline & Sequencer\"\
+    ,\n      \"collapsed\": false,\n      \"gridPos\": {\n        \"h\": 1,\n    \
+    \    \"w\": 24,\n        \"x\": 0,\n        \"y\": 30\n      },\n      \"panels\"\
+    : []\n    },\n    {\n      \"id\": 201,\n      \"type\": \"stat\",\n      \"title\"\
+    : \"Commit Rate\",\n      \"datasource\": {\n        \"type\": \"prometheus\"\
+    ,\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 5,\n        \"w\": 6,\n        \"x\": 0,\n        \"y\": 31\n      },\n \
+    \     \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"reqps\"\
+    ,\n          \"thresholds\": {\n            \"mode\": \"absolute\",\n        \
+    \    \"steps\": [\n              {\n                \"color\": \"green\",\n  \
+    \              \"value\": null\n              }\n            ]\n          }\n\
+    \        },\n        \"overrides\": []\n      },\n      \"options\": {\n     \
+    \   \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\n\
+    \          ],\n          \"fields\": \"\",\n          \"values\": false\n    \
+    \    },\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\n    \
+    \      \"refId\": \"A\",\n          \"expr\": \"sum(rate(monofs_sequencer_pushes_total[$__rate_interval]))\"\
+    ,\n          \"legendFormat\": \"\"\n        }\n      ]\n    },\n    {\n     \
+    \ \"id\": 202,\n      \"type\": \"stat\",\n      \"title\": \"OCC Conflicts/s\"\
+    ,\n      \"datasource\": {\n        \"type\": \"prometheus\",\n        \"uid\"\
+    : \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\": 5,\n        \"\
+    w\": 6,\n        \"x\": 6,\n        \"y\": 31\n      },\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"reqps\",\n          \"thresholds\"\
+    : {\n            \"mode\": \"absolute\",\n            \"steps\": [\n         \
+    \     {\n                \"color\": \"green\",\n                \"value\": 0\n\
+    \              },\n              {\n                \"color\": \"yellow\",\n \
+    \               \"value\": 0.1\n              },\n              {\n          \
+    \      \"color\": \"red\",\n                \"value\": 1\n              }\n  \
+    \          ]\n          }\n        },\n        \"overrides\": []\n      },\n \
+    \     \"options\": {\n        \"reduceOptions\": {\n          \"calcs\": [\n \
+    \           \"lastNotNull\"\n          ],\n          \"fields\": \"\",\n     \
+    \     \"values\": false\n        },\n        \"textMode\": \"auto\",\n       \
+    \ \"colorMode\": \"value\",\n        \"graphMode\": \"area\",\n        \"justifyMode\"\
+    : \"auto\",\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n\
+    \        {\n          \"refId\": \"A\",\n          \"expr\": \"sum(rate(monofs_sequencer_conflicts_total[$__rate_interval]))\
+    \ OR vector(0)\",\n          \"legendFormat\": \"\"\n        }\n      ]\n    },\n\
+    \    {\n      \"id\": 203,\n      \"type\": \"stat\",\n      \"title\": \"WAL\
+    \ Queue Depth\",\n      \"datasource\": {\n        \"type\": \"prometheus\",\n\
+    \        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n        \"h\"\
+    : 5,\n        \"w\": 6,\n        \"x\": 12,\n        \"y\": 31\n      },\n   \
+    \   \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\": \"short\"\
+    ,\n          \"thresholds\": {\n            \"mode\": \"absolute\",\n        \
+    \    \"steps\": [\n              {\n                \"color\": \"green\",\n  \
+    \              \"value\": 0\n              },\n              {\n             \
+    \   \"color\": \"yellow\",\n                \"value\": 50\n              },\n\
+    \              {\n                \"color\": \"red\",\n                \"value\"\
+    : 500\n              }\n            ]\n          }\n        },\n        \"overrides\"\
+    : []\n      },\n      \"options\": {\n        \"reduceOptions\": {\n         \
+    \ \"calcs\": [\n            \"lastNotNull\"\n          ],\n          \"fields\"\
+    : \"\",\n          \"values\": false\n        },\n        \"textMode\": \"auto\"\
+    ,\n        \"colorMode\": \"value\",\n        \"graphMode\": \"area\",\n     \
+    \   \"justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\n      },\n\
+    \      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\"\
+    : \"max(monofs_sequencer_wal_queue_depth) OR vector(0)\",\n          \"legendFormat\"\
+    : \"\"\n        }\n      ]\n    },\n    {\n      \"id\": 204,\n      \"type\"\
+    : \"stat\",\n      \"title\": \"Signature Verify p95\",\n      \"datasource\"\
+    : {\n        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n    \
+    \  },\n      \"gridPos\": {\n        \"h\": 5,\n        \"w\": 6,\n        \"\
+    x\": 18,\n        \"y\": 31\n      },\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"ms\",\n          \"thresholds\": {\n            \"\
+    mode\": \"absolute\",\n            \"steps\": [\n              {\n           \
+    \     \"color\": \"green\",\n                \"value\": 0\n              },\n\
+    \              {\n                \"color\": \"yellow\",\n                \"value\"\
+    : 5\n              },\n              {\n                \"color\": \"red\",\n\
+    \                \"value\": 25\n              }\n            ]\n          }\n\
+    \        },\n        \"overrides\": []\n      },\n      \"options\": {\n     \
+    \   \"reduceOptions\": {\n          \"calcs\": [\n            \"lastNotNull\"\n\
+    \          ],\n          \"fields\": \"\",\n          \"values\": false\n    \
+    \    },\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\n    \
+    \      \"refId\": \"A\",\n          \"expr\": \"histogram_quantile(0.95, sum(rate(monofs_sequencer_signature_verify_seconds_bucket[$__rate_interval]))\
+    \ by (le)) * 1000\",\n          \"legendFormat\": \"\"\n        }\n      ]\n \
+    \   },\n    {\n      \"id\": 205,\n      \"type\": \"timeseries\",\n      \"title\"\
+    : \"Commit Throughput by Outcome\",\n      \"datasource\": {\n        \"type\"\
+    : \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\"\
+    : {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 0,\n        \"y\":\
+    \ 36\n      },\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"\
+    unit\": \"reqps\",\n          \"custom\": {\n            \"drawStyle\": \"line\"\
+    ,\n            \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\"\
+    : 18,\n            \"gradientMode\": \"opacity\",\n            \"showPoints\"\
+    : \"never\",\n            \"axisPlacement\": \"auto\"\n          }\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\"\
+    : {\n          \"displayMode\": \"table\",\n          \"placement\": \"bottom\"\
+    ,\n          \"calcs\": [\n            \"lastNotNull\",\n            \"max\"\n\
+    \          ],\n          \"maxItems\": 12\n        },\n        \"tooltip\": {\n\
+    \          \"mode\": \"multi\",\n          \"sort\": \"desc\"\n        }\n   \
+    \   },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n       \
+    \   \"expr\": \"sum(rate(monofs_sequencer_pushes_total[$__rate_interval])) by\
+    \ (outcome)\",\n          \"legendFormat\": \"{{outcome}}\"\n        }\n     \
+    \ ]\n    },\n    {\n      \"id\": 206,\n      \"type\": \"timeseries\",\n    \
+    \  \"title\": \"Materialization Lag (generations)\",\n      \"datasource\": {\n\
+    \        \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n\
+    \      \"gridPos\": {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 12,\n\
+    \        \"y\": 36\n      },\n      \"fieldConfig\": {\n        \"defaults\":\
+    \ {\n          \"unit\": \"short\",\n          \"custom\": {\n            \"drawStyle\"\
+    : \"line\",\n            \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\"\
+    : 18,\n            \"gradientMode\": \"opacity\",\n            \"showPoints\"\
+    : \"never\",\n            \"axisPlacement\": \"auto\"\n          },\n        \
+    \  \"thresholds\": {\n            \"mode\": \"absolute\",\n            \"steps\"\
+    : [\n              {\n                \"color\": \"green\",\n                \"\
+    value\": 0\n              },\n              {\n                \"color\": \"yellow\"\
+    ,\n                \"value\": 10\n              },\n              {\n        \
+    \        \"color\": \"red\",\n                \"value\": 100\n              }\n\
+    \            ]\n          }\n        },\n        \"overrides\": []\n      },\n\
+    \      \"options\": {\n        \"legend\": {\n          \"displayMode\": \"table\"\
+    ,\n          \"placement\": \"bottom\",\n          \"calcs\": [\n            \"\
+    lastNotNull\",\n            \"max\"\n          ],\n          \"maxItems\": 12\n\
+    \        },\n        \"tooltip\": {\n          \"mode\": \"multi\",\n        \
+    \  \"sort\": \"desc\"\n        }\n      },\n      \"targets\": [\n        {\n\
+    \          \"refId\": \"A\",\n          \"expr\": \"max by (repo, branch) (monofs_sequencer_head_generation)\
+    \ - on (repo, branch) max by (repo, branch) (monofs_packer_materialized_generation)\"\
+    ,\n          \"legendFormat\": \"{{repo}}/{{branch}}\"\n        }\n      ]\n \
+    \   },\n    {\n      \"id\": 207,\n      \"type\": \"timeseries\",\n      \"title\"\
+    : \"WAL Flush and Verify p95\",\n      \"datasource\": {\n        \"type\": \"\
+    prometheus\",\n        \"uid\": \"prometheus\"\n      },\n      \"gridPos\": {\n\
+    \        \"h\": 8,\n        \"w\": 12,\n        \"x\": 0,\n        \"y\": 44\n\
+    \      },\n      \"fieldConfig\": {\n        \"defaults\": {\n          \"unit\"\
+    : \"ms\",\n          \"custom\": {\n            \"drawStyle\": \"line\",\n   \
+    \         \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\": 18,\n\
+    \            \"gradientMode\": \"opacity\",\n            \"showPoints\": \"never\"\
+    ,\n            \"axisPlacement\": \"auto\"\n          }\n        },\n        \"\
+    overrides\": []\n      },\n      \"options\": {\n        \"legend\": {\n     \
+    \     \"displayMode\": \"table\",\n          \"placement\": \"bottom\",\n    \
+    \      \"calcs\": [\n            \"lastNotNull\",\n            \"max\"\n     \
+    \     ],\n          \"maxItems\": 12\n        },\n        \"tooltip\": {\n   \
+    \       \"mode\": \"multi\",\n          \"sort\": \"desc\"\n        }\n      },\n\
+    \      \"targets\": [\n        {\n          \"refId\": \"A\",\n          \"expr\"\
+    : \"histogram_quantile(0.95, sum(rate(monofs_sequencer_wal_flush_seconds_bucket[$__rate_interval]))\
+    \ by (le)) * 1000\",\n          \"legendFormat\": \"WAL flush\"\n        },\n\
+    \        {\n          \"refId\": \"B\",\n          \"expr\": \"histogram_quantile(0.95,\
+    \ sum(rate(monofs_sequencer_signature_verify_seconds_bucket[$__rate_interval]))\
+    \ by (le)) * 1000\",\n          \"legendFormat\": \"signature verify\"\n     \
+    \   }\n      ]\n    },\n    {\n      \"id\": 208,\n      \"type\": \"timeseries\"\
+    ,\n      \"title\": \"Packer Backpressure\",\n      \"datasource\": {\n      \
+    \  \"type\": \"prometheus\",\n        \"uid\": \"prometheus\"\n      },\n    \
+    \  \"gridPos\": {\n        \"h\": 8,\n        \"w\": 12,\n        \"x\": 12,\n\
+    \        \"y\": 44\n      },\n      \"fieldConfig\": {\n        \"defaults\":\
+    \ {\n          \"unit\": \"short\",\n          \"custom\": {\n            \"drawStyle\"\
+    : \"line\",\n            \"lineInterpolation\": \"smooth\",\n            \"fillOpacity\"\
+    : 18,\n            \"gradientMode\": \"opacity\",\n            \"showPoints\"\
+    : \"never\",\n            \"axisPlacement\": \"auto\"\n          }\n        },\n\
+    \        \"overrides\": []\n      },\n      \"options\": {\n        \"legend\"\
+    : {\n          \"displayMode\": \"table\",\n          \"placement\": \"bottom\"\
+    ,\n          \"calcs\": [\n            \"lastNotNull\",\n            \"max\"\n\
+    \          ],\n          \"maxItems\": 12\n        },\n        \"tooltip\": {\n\
+    \          \"mode\": \"multi\",\n          \"sort\": \"desc\"\n        }\n   \
+    \   },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n       \
+    \   \"expr\": \"max(monofs_packer_queue_depth) OR vector(0)\",\n          \"legendFormat\"\
+    : \"inbound queue\"\n        },\n        {\n          \"refId\": \"B\",\n    \
+    \      \"expr\": \"max(monofs_packer_worker_queue_depth) OR vector(0)\",\n   \
+    \       \"legendFormat\": \"max shard queue\"\n        },\n        {\n       \
+    \   \"refId\": \"C\",\n          \"expr\": \"sum(rate(monofs_packer_batches_failed_total[$__rate_interval]))\
+    \ OR vector(0)\",\n          \"legendFormat\": \"batch failures/s\"\n        },\n\
+    \        {\n          \"refId\": \"D\",\n          \"expr\": \"sum(rate(monofs_packer_commits_dropped_total[$__rate_interval]))\
+    \ OR vector(0)\",\n          \"legendFormat\": \"dropped commits/s\"\n       \
+    \ }\n      ]\n    },\n    {\n      \"id\": 101,\n      \"type\": \"row\",\n  \
+    \    \"title\": \"Logs And Traces\",\n      \"collapsed\": false,\n      \"gridPos\"\
+    : {\n        \"h\": 1,\n        \"w\": 24,\n        \"x\": 0,\n        \"y\":\
+    \ 52\n      },\n      \"panels\": []\n    },\n    {\n      \"id\": 20,\n     \
+    \ \"type\": \"logs\",\n      \"title\": \"Recent MonoFS Logs\",\n      \"datasource\"\
+    : {\n        \"type\": \"loki\",\n        \"uid\": \"doctor-logs\"\n      },\n\
+    \      \"gridPos\": {\n        \"h\": 12,\n        \"w\": 24,\n        \"x\":\
+    \ 0,\n        \"y\": 53\n      },\n      \"options\": {\n        \"showTime\"\
+    : true,\n        \"showLabels\": true,\n        \"showCommonLabels\": false,\n\
+    \        \"wrapLogMessage\": true,\n        \"enableLogDetails\": true,\n    \
+    \    \"dedupStrategy\": \"signature\",\n        \"sortOrder\": \"Descending\"\n\
+    \      },\n      \"targets\": [\n        {\n          \"refId\": \"A\",\n    \
+    \      \"expr\": \"{guardian_partition=\\\"monofs\\\"}\",\n          \"queryType\"\
+    : \"range\",\n          \"direction\": \"backward\"\n        }\n      ]\n    },\n\
+    \    {\n      \"id\": 21,\n      \"type\": \"traces\",\n      \"title\": \"MonoFS\
+    \ Trace Waterfall\",\n      \"datasource\": {\n        \"type\": \"tempo\",\n\
+    \        \"uid\": \"doctor-traces\"\n      },\n      \"gridPos\": {\n        \"\
+    h\": 18,\n        \"w\": 24,\n        \"x\": 0,\n        \"y\": 65\n      },\n\
+    \      \"options\": {},\n      \"targets\": [\n        {\n          \"refId\"\
+    : \"A\",\n          \"queryType\": \"traceql\",\n          \"query\": \"$traceId\"\
+    \n        }\n      ]\n    }\n  ]\n}\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-system
+  namespace: strata
+data:
+  k8s-cluster-resource-watch.json: "{\n  \"uid\": \"k8s-cluster-resource-watch\",\n\
+    \  \"title\": \"K8s - Cluster Resource Watch\",\n  \"tags\": [\"k8s\", \"cluster\"\
+    , \"resources\", \"grafana-12.4.5\", \"metrics\", \"logs\", \"traces\"],\n  \"\
+    schemaVersion\": 39,\n  \"version\": 2,\n  \"refresh\": \"15s\",\n  \"time\":\
+    \ {\"from\": \"now-5m\", \"to\": \"now\"},\n  \"editable\": true,\n  \"links\"\
+    : [\n    {\"title\": \"System Graph\", \"type\": \"dashboards\", \"tags\": [\"\
+    system\", \"topology\"]},\n    {\"title\": \"Doctor\", \"type\": \"dashboards\"\
+    , \"tags\": [\"doctor\"]},\n    {\"title\": \"Guardian\", \"type\": \"dashboards\"\
+    , \"tags\": [\"guardian\"]}\n  ],\n  \"annotations\": {\n    \"list\": [\n   \
+    \   {\n        \"datasource\": {\"type\": \"loki\", \"uid\": \"doctor-logs\"},\n\
+    \        \"enable\": true,\n        \"expr\": \"{service=\\\"guardian-configs.guardian.guardiand\\\
+    \"} |= \\\"results: release\\\" | logfmt | status=\\\"Succeeded\\\"\",\n     \
+    \   \"hide\": false,\n        \"iconColor\": \"#FF780A\",\n        \"name\": \"\
+    Releases\",\n        \"titleFormat\": \"{{partition}}/{{intent}} {{release}}\"\
+    ,\n        \"textFormat\": \"deployment: {{deployment_revision}}\"\n      }\n\
+    \    ]\n  },\n  \"templating\": {\"list\": [\n    {\"name\": \"filters\", \"label\"\
+    : \"Metric filters\", \"type\": \"adhoc\", \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"}, \"hide\": 0},\n    {\"name\": \"traceId\", \"label\"\
+    : \"Trace ID\", \"type\": \"textbox\", \"query\": \"\", \"current\": {\"text\"\
+    : \"\", \"value\": \"\"}, \"hide\": 0}\n  ]},\n  \"panels\": [\n    {\n      \"\
+    id\": 1,\n      \"type\": \"text\",\n      \"title\": \"Cluster Resource Watch\"\
+    ,\n      \"gridPos\": {\"h\": 5, \"w\": 8, \"x\": 0, \"y\": 0},\n      \"options\"\
+    : {\n        \"mode\": \"markdown\",\n        \"content\": \"### Kubernetes memory\
+    \ and CPU watch\\nThis board is fed by the standalone `k8s-top` exporter, which\
+    \ polls the Kubernetes metrics API and forwards OTLP metrics, logs, and traces.\
+    \ It is the Grafana surface for the same cluster load you would usually inspect\
+    \ with `kubectl top pod -A --containers`, but kept in Doctor-backed history.\\\
+    n\\nIf the cards stay empty, check that bootstrap installed `metrics-server` and\
+    \ that the `k8s-top` partition is healthy.\"\n      }\n    },\n    {\n      \"\
+    id\": 2,\n      \"type\": \"stat\",\n      \"title\": \"Observed Pods\",\n   \
+    \   \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n   \
+    \   \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 8, \"y\": 0},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\"\
+    : {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\"\
+    , \"values\": false},\n        \"textMode\": \"auto\",\n        \"colorMode\"\
+    : \"value\",\n        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\"\
+    ,\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n       \
+    \ {\"refId\": \"A\", \"expr\": \"max(k8s_top_observed_pods) OR vector(0)\", \"\
+    legendFormat\": \"pods\"}\n      ]\n    },\n    {\n      \"id\": 3,\n      \"\
+    type\": \"stat\",\n      \"title\": \"Observed Containers\",\n      \"datasource\"\
+    : {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"\
+    h\": 5, \"w\": 4, \"x\": 12, \"y\": 0},\n      \"fieldConfig\": {\"defaults\"\
+    : {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\": {\n        \"\
+    reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\":\
+    \ false},\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\"refId\"\
+    : \"A\", \"expr\": \"max(k8s_top_observed_containers) OR vector(0)\", \"legendFormat\"\
+    : \"containers\"}\n      ]\n    },\n    {\n      \"id\": 4,\n      \"type\": \"\
+    stat\",\n      \"title\": \"Scrape Lag\",\n      \"datasource\": {\"type\": \"\
+    prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 5, \"w\":\
+    \ 4, \"x\": 16, \"y\": 0},\n      \"fieldConfig\": {\n        \"defaults\": {\n\
+    \          \"unit\": \"s\",\n          \"thresholds\": {\n            \"mode\"\
+    : \"absolute\",\n            \"steps\": [\n              {\"color\": \"green\"\
+    , \"value\": 0},\n              {\"color\": \"yellow\", \"value\": 30},\n    \
+    \          {\"color\": \"red\", \"value\": 90}\n            ]\n          }\n \
+    \       },\n        \"overrides\": []\n      },\n      \"options\": {\n      \
+    \  \"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\"\
+    : false},\n        \"textMode\": \"auto\",\n        \"colorMode\": \"background\"\
+    ,\n        \"graphMode\": \"none\",\n        \"justifyMode\": \"auto\",\n    \
+    \    \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\"refId\"\
+    : \"A\", \"expr\": \"time() - max(k8s_top_scrape_last_success_unix) OR vector(0)\"\
+    , \"legendFormat\": \"lag\"}\n      ]\n    },\n    {\n      \"id\": 5,\n     \
+    \ \"type\": \"stat\",\n      \"title\": \"Scrape Failures / s\",\n      \"datasource\"\
+    : {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"\
+    h\": 5, \"w\": 4, \"x\": 20, \"y\": 0},\n      \"fieldConfig\": {\"defaults\"\
+    : {\"unit\": \"ops\"}, \"overrides\": []},\n      \"options\": {\n        \"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false},\n     \
+    \   \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n        \"graphMode\"\
+    : \"area\",\n        \"justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\
+    \n      },\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum(rate(k8s_top_scrape_failures[$__rate_interval]))\
+    \ OR vector(0)\", \"legendFormat\": \"failures\"}\n      ]\n    },\n    {\n  \
+    \    \"id\": 100,\n      \"type\": \"row\",\n      \"title\": \"Resource Signals\"\
+    ,\n      \"collapsed\": false,\n      \"gridPos\": {\"h\": 1, \"w\": 24, \"x\"\
+    : 0, \"y\": 5},\n      \"panels\": []\n    },\n    {\n      \"id\": 10,\n    \
+    \  \"type\": \"timeseries\",\n      \"title\": \"Namespace CPU Load\",\n     \
+    \ \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n     \
+    \ \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 6},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"m\", \"custom\": {\"drawStyle\": \"line\", \"lineInterpolation\"\
+    : \"smooth\", \"fillOpacity\": 18, \"gradientMode\": \"opacity\", \"showPoints\"\
+    : \"never\", \"axisPlacement\": \"auto\"}}, \"overrides\": []},\n      \"options\"\
+    : {\"legend\": {\"displayMode\": \"table\", \"placement\": \"bottom\", \"calcs\"\
+    : [\"lastNotNull\", \"max\"], \"maxItems\": 12}, \"tooltip\": {\"mode\": \"multi\"\
+    , \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\"\
+    : \"sum by (k8s_namespace_name) (k8s_top_pod_cpu_usage_millicores)\", \"legendFormat\"\
+    : \"{{k8s_namespace_name}}\"}\n      ]\n    },\n    {\n      \"id\": 11,\n   \
+    \   \"type\": \"timeseries\",\n      \"title\": \"Namespace Memory Working Set\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 6},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"bytes\", \"custom\": {\"drawStyle\": \"line\", \"\
+    lineInterpolation\": \"smooth\", \"fillOpacity\": 18, \"gradientMode\": \"opacity\"\
+    , \"showPoints\": \"never\", \"axisPlacement\": \"auto\"}}, \"overrides\": []},\n\
+    \      \"options\": {\"legend\": {\"displayMode\": \"table\", \"placement\": \"\
+    bottom\", \"calcs\": [\"lastNotNull\", \"max\"], \"maxItems\": 12}, \"tooltip\"\
+    : {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"\
+    refId\": \"A\", \"expr\": \"sum by (k8s_namespace_name) (k8s_top_pod_memory_usage_bytes)\"\
+    , \"legendFormat\": \"{{k8s_namespace_name}}\"}\n      ]\n    },\n    {\n    \
+    \  \"id\": 12,\n      \"type\": \"bargauge\",\n      \"title\": \"Top Pods By\
+    \ Memory\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 14},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"bytes\", \"min\": 0}, \"overrides\": []},\n    \
+    \  \"options\": {\"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\"\
+    : \"\", \"values\": false}, \"orientation\": \"horizontal\", \"displayMode\":\
+    \ \"gradient\", \"showUnfilled\": true, \"minVizWidth\": 12, \"minVizHeight\"\
+    : 8},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"topk(10, max\
+    \ by (guardian_target_partition, guardian_target_intent, guardian_target_asset,\
+    \ k8s_namespace_name, k8s_pod_name) (k8s_top_pod_memory_usage_bytes))\", \"legendFormat\"\
+    : \"{{guardian_target_asset}} · {{k8s_namespace_name}}/{{k8s_pod_name}}\"}\n \
+    \     ]\n    },\n    {\n      \"id\": 13,\n      \"type\": \"bargauge\",\n   \
+    \   \"title\": \"Top Pods By CPU\",\n      \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12,\
+    \ \"y\": 14},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"m\", \"min\"\
+    : 0}, \"overrides\": []},\n      \"options\": {\"reduceOptions\": {\"calcs\":\
+    \ [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\": \"\
+    horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"topk(10, max by (guardian_target_partition, guardian_target_intent,\
+    \ guardian_target_asset, k8s_namespace_name, k8s_pod_name) (k8s_top_pod_cpu_usage_millicores))\"\
+    , \"legendFormat\": \"{{guardian_target_asset}} · {{k8s_namespace_name}}/{{k8s_pod_name}}\"\
+    }\n      ]\n    },\n    {\n      \"id\": 14,\n      \"type\": \"bargauge\",\n\
+    \      \"title\": \"Top Containers By Memory\",\n      \"datasource\": {\"type\"\
+    : \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"\
+    w\": 12, \"x\": 0, \"y\": 22},\n      \"fieldConfig\": {\"defaults\": {\"unit\"\
+    : \"bytes\", \"min\": 0}, \"overrides\": []},\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\"\
+    : \"horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"topk(10, max by (guardian_target_partition, guardian_target_intent,\
+    \ guardian_target_asset, k8s_namespace_name, k8s_pod_name, k8s_container_name)\
+    \ (k8s_top_container_memory_usage_bytes))\", \"legendFormat\": \"{{guardian_target_asset}}\
+    \ · {{k8s_namespace_name}}/{{k8s_pod_name}}/{{k8s_container_name}}\"}\n      ]\n\
+    \    },\n    {\n      \"id\": 15,\n      \"type\": \"bargauge\",\n      \"title\"\
+    : \"Top Containers By CPU\",\n      \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12,\
+    \ \"y\": 22},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"m\", \"min\"\
+    : 0}, \"overrides\": []},\n      \"options\": {\"reduceOptions\": {\"calcs\":\
+    \ [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\": \"\
+    horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"topk(10, max by (guardian_target_partition, guardian_target_intent,\
+    \ guardian_target_asset, k8s_namespace_name, k8s_pod_name, k8s_container_name)\
+    \ (k8s_top_container_cpu_usage_millicores))\", \"legendFormat\": \"{{guardian_target_asset}}\
+    \ · {{k8s_namespace_name}}/{{k8s_pod_name}}/{{k8s_container_name}}\"}\n      ]\n\
+    \    },\n    {\n      \"id\": 101,\n      \"type\": \"row\",\n      \"title\"\
+    : \"Logs And Traces\",\n      \"collapsed\": false,\n      \"gridPos\": {\"h\"\
+    : 1, \"w\": 24, \"x\": 0, \"y\": 30},\n      \"panels\": []\n    },\n    {\n \
+    \     \"id\": 20,\n      \"type\": \"logs\",\n      \"title\": \"Recent k8s-top\
+    \ Logs\",\n      \"datasource\": {\"type\": \"loki\", \"uid\": \"doctor-logs\"\
+    },\n      \"gridPos\": {\"h\": 12, \"w\": 24, \"x\": 0, \"y\": 31},\n      \"\
+    options\": {\n        \"showTime\": true,\n        \"showLabels\": true,\n   \
+    \     \"showCommonLabels\": false,\n        \"wrapLogMessage\": true,\n      \
+    \  \"enableLogDetails\": true,\n        \"dedupStrategy\": \"signature\",\n  \
+    \      \"sortOrder\": \"Descending\"\n      },\n      \"targets\": [\n       \
+    \ {\"refId\": \"A\", \"expr\": \"{service=\\\"k8s-top.k8s-top.k8s-top\\\"}\",\
+    \ \"queryType\": \"range\", \"direction\": \"backward\"}\n      ]\n    },\n  \
+    \  {\n      \"id\": 21,\n      \"type\": \"traces\",\n      \"title\": \"k8s-top\
+    \ Trace Waterfall\",\n      \"datasource\": {\"type\": \"tempo\", \"uid\": \"\
+    doctor-traces\"},\n      \"gridPos\": {\"h\": 18, \"w\": 24, \"x\": 0, \"y\":\
+    \ 43},\n      \"options\": {},\n      \"targets\": [\n        {\"refId\": \"A\"\
+    , \"queryType\": \"traceql\", \"query\": \"$traceId\"}\n      ]\n    }\n  ]\n\
+    }\n"
+  k8s-namespace-pod-stats.json: "{\n  \"uid\": \"k8s-namespace-pod-stats\",\n  \"\
+    title\": \"K8s - Namespace And Pod Stats\",\n  \"tags\": [\"k8s\", \"cluster\"\
+    , \"stats\", \"k8s-top\", \"grafana-12.4.5\", \"metrics\"],\n  \"schemaVersion\"\
+    : 39,\n  \"version\": 2,\n  \"refresh\": \"15s\",\n  \"time\": {\"from\": \"now-5m\"\
+    , \"to\": \"now\"},\n  \"editable\": true,\n  \"links\": [\n    {\"title\": \"\
+    Cluster Watch\", \"type\": \"dashboards\", \"tags\": [\"k8s\", \"resources\"]},\n\
+    \    {\"title\": \"System Graph\", \"type\": \"dashboards\", \"tags\": [\"system\"\
+    , \"topology\"]},\n    {\"title\": \"Doctor\", \"type\": \"dashboards\", \"tags\"\
+    : [\"doctor\"]}\n  ],\n  \"annotations\": {\n    \"list\": [\n      {\n      \
+    \  \"datasource\": {\"type\": \"loki\", \"uid\": \"doctor-logs\"},\n        \"\
+    enable\": true,\n        \"expr\": \"{service=\\\"guardian-configs.guardian.guardiand\\\
+    \"} |= \\\"results: release\\\" | logfmt | status=\\\"Succeeded\\\"\",\n     \
+    \   \"hide\": false,\n        \"iconColor\": \"#FF780A\",\n        \"name\": \"\
+    Releases\",\n        \"titleFormat\": \"{{partition}}/{{intent}} {{release}}\"\
+    ,\n        \"textFormat\": \"deployment: {{deployment_revision}}\"\n      }\n\
+    \    ]\n  },\n  \"templating\": {\"list\": [\n    {\"name\": \"filters\", \"label\"\
+    : \"Metric filters\", \"type\": \"adhoc\", \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"}, \"hide\": 0}\n  ]},\n  \"panels\": [\n    {\n    \
+    \  \"id\": 1,\n      \"type\": \"text\",\n      \"title\": \"K8s Stats Explorer\"\
+    ,\n      \"gridPos\": {\"h\": 5, \"w\": 8, \"x\": 0, \"y\": 0},\n      \"options\"\
+    : {\n        \"mode\": \"markdown\",\n        \"content\": \"### Namespace and\
+    \ pod stats\\nThis board is a metrics-only companion to the main `k8s-top` watch\
+    \ dashboard. It emphasizes namespace pressure, pod density, and scrape cadence\
+    \ so you can spot cluster imbalance quickly before jumping into logs or traces.\"\
+    \n      }\n    },\n    {\n      \"id\": 2,\n      \"type\": \"stat\",\n      \"\
+    title\": \"Observed Namespaces\",\n      \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 8,\
+    \ \"y\": 0},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"short\"}, \"\
+    overrides\": []},\n      \"options\": {\n        \"reduceOptions\": {\"calcs\"\
+    : [\"lastNotNull\"], \"fields\": \"\", \"values\": false},\n        \"textMode\"\
+    : \"auto\",\n        \"colorMode\": \"value\",\n        \"graphMode\": \"area\"\
+    ,\n        \"justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\n   \
+    \   },\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"count(count\
+    \ by (k8s_namespace_name) (k8s_top_pod_cpu_usage_millicores)) OR vector(0)\",\
+    \ \"legendFormat\": \"namespaces\"}\n      ]\n    },\n    {\n      \"id\": 3,\n\
+    \      \"type\": \"stat\",\n      \"title\": \"Observed Pods\",\n      \"datasource\"\
+    : {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"\
+    h\": 5, \"w\": 4, \"x\": 12, \"y\": 0},\n      \"fieldConfig\": {\"defaults\"\
+    : {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\": {\n        \"\
+    reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\":\
+    \ false},\n        \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n\
+    \        \"graphMode\": \"area\",\n        \"justifyMode\": \"auto\",\n      \
+    \  \"orientation\": \"auto\"\n      },\n      \"targets\": [\n        {\"refId\"\
+    : \"A\", \"expr\": \"max(k8s_top_observed_pods) OR vector(0)\", \"legendFormat\"\
+    : \"pods\"}\n      ]\n    },\n    {\n      \"id\": 4,\n      \"type\": \"stat\"\
+    ,\n      \"title\": \"Observed Containers\",\n      \"datasource\": {\"type\"\
+    : \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 5, \"\
+    w\": 4, \"x\": 16, \"y\": 0},\n      \"fieldConfig\": {\"defaults\": {\"unit\"\
+    : \"short\"}, \"overrides\": []},\n      \"options\": {\n        \"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false},\n     \
+    \   \"textMode\": \"auto\",\n        \"colorMode\": \"value\",\n        \"graphMode\"\
+    : \"area\",\n        \"justifyMode\": \"auto\",\n        \"orientation\": \"auto\"\
+    \n      },\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"max(k8s_top_observed_containers)\
+    \ OR vector(0)\", \"legendFormat\": \"containers\"}\n      ]\n    },\n    {\n\
+    \      \"id\": 5,\n      \"type\": \"stat\",\n      \"title\": \"Scrape Lag\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 20, \"y\": 0},\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"s\",\n          \"thresholds\"\
+    : {\n            \"mode\": \"absolute\",\n            \"steps\": [\n         \
+    \     {\"color\": \"green\", \"value\": 0},\n              {\"color\": \"yellow\"\
+    , \"value\": 30},\n              {\"color\": \"red\", \"value\": 90}\n       \
+    \     ]\n          }\n        },\n        \"overrides\": []\n      },\n      \"\
+    options\": {\n        \"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\"\
+    : \"\", \"values\": false},\n        \"textMode\": \"auto\",\n        \"colorMode\"\
+    : \"background\",\n        \"graphMode\": \"none\",\n        \"justifyMode\":\
+    \ \"auto\",\n        \"orientation\": \"auto\"\n      },\n      \"targets\": [\n\
+    \        {\"refId\": \"A\", \"expr\": \"time() - max(k8s_top_scrape_last_success_unix)\
+    \ OR vector(0)\", \"legendFormat\": \"lag\"}\n      ]\n    },\n    {\n      \"\
+    id\": 100,\n      \"type\": \"row\",\n      \"title\": \"Scrape And Density\"\
+    ,\n      \"collapsed\": false,\n      \"gridPos\": {\"h\": 1, \"w\": 24, \"x\"\
+    : 0, \"y\": 5},\n      \"panels\": []\n    },\n    {\n      \"id\": 10,\n    \
+    \  \"type\": \"timeseries\",\n      \"title\": \"Scrape Cadence And Failures\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 6},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"ops\", \"custom\": {\"drawStyle\": \"line\", \"\
+    lineInterpolation\": \"smooth\", \"fillOpacity\": 18, \"gradientMode\": \"opacity\"\
+    , \"showPoints\": \"never\", \"axisPlacement\": \"auto\"}}, \"overrides\": []},\n\
+    \      \"options\": {\"legend\": {\"displayMode\": \"table\", \"placement\": \"\
+    bottom\", \"calcs\": [\"lastNotNull\", \"max\"]}, \"tooltip\": {\"mode\": \"multi\"\
+    , \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\"\
+    : \"sum(rate(k8s_top_scrape_executions[$__rate_interval])) OR vector(0)\", \"\
+    legendFormat\": \"scrapes/s\"},\n        {\"refId\": \"B\", \"expr\": \"sum(rate(k8s_top_scrape_failures[$__rate_interval]))\
+    \ OR vector(0)\", \"legendFormat\": \"failures/s\"}\n      ]\n    },\n    {\n\
+    \      \"id\": 11,\n      \"type\": \"timeseries\",\n      \"title\": \"Pods And\
+    \ Containers By Namespace\",\n      \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12,\
+    \ \"y\": 6},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"short\", \"custom\"\
+    : {\"drawStyle\": \"line\", \"lineInterpolation\": \"smooth\", \"fillOpacity\"\
+    : 10, \"gradientMode\": \"opacity\", \"showPoints\": \"never\", \"axisPlacement\"\
+    : \"auto\"}}, \"overrides\": []},\n      \"options\": {\"legend\": {\"displayMode\"\
+    : \"table\", \"placement\": \"bottom\", \"calcs\": [\"lastNotNull\", \"max\"],\
+    \ \"maxItems\": 16}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"}},\n\
+    \      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"count by (k8s_namespace_name)\
+    \ (k8s_top_pod_cpu_usage_millicores)\", \"legendFormat\": \"pods {{k8s_namespace_name}}\"\
+    },\n        {\"refId\": \"B\", \"expr\": \"count by (k8s_namespace_name) (k8s_top_container_cpu_usage_millicores)\"\
+    , \"legendFormat\": \"containers {{k8s_namespace_name}}\"}\n      ]\n    },\n\
+    \    {\n      \"id\": 101,\n      \"type\": \"row\",\n      \"title\": \"Namespace\
+    \ Pressure\",\n      \"collapsed\": false,\n      \"gridPos\": {\"h\": 1, \"w\"\
+    : 24, \"x\": 0, \"y\": 14},\n      \"panels\": []\n    },\n    {\n      \"id\"\
+    : 12,\n      \"type\": \"timeseries\",\n      \"title\": \"Namespace CPU Trend\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 15},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"m\", \"custom\": {\"drawStyle\": \"line\", \"lineInterpolation\"\
+    : \"smooth\", \"fillOpacity\": 18, \"gradientMode\": \"opacity\", \"showPoints\"\
+    : \"never\", \"axisPlacement\": \"auto\"}}, \"overrides\": []},\n      \"options\"\
+    : {\"legend\": {\"displayMode\": \"table\", \"placement\": \"bottom\", \"calcs\"\
+    : [\"lastNotNull\", \"max\"], \"maxItems\": 12}, \"tooltip\": {\"mode\": \"multi\"\
+    , \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\"\
+    : \"sum by (k8s_namespace_name) (k8s_top_pod_cpu_usage_millicores)\", \"legendFormat\"\
+    : \"{{k8s_namespace_name}}\"}\n      ]\n    },\n    {\n      \"id\": 13,\n   \
+    \   \"type\": \"timeseries\",\n      \"title\": \"Namespace Memory Trend\",\n\
+    \      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 15},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"bytes\", \"custom\": {\"drawStyle\": \"line\", \"\
+    lineInterpolation\": \"smooth\", \"fillOpacity\": 18, \"gradientMode\": \"opacity\"\
+    , \"showPoints\": \"never\", \"axisPlacement\": \"auto\"}}, \"overrides\": []},\n\
+    \      \"options\": {\"legend\": {\"displayMode\": \"table\", \"placement\": \"\
+    bottom\", \"calcs\": [\"lastNotNull\", \"max\"], \"maxItems\": 12}, \"tooltip\"\
+    : {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"\
+    refId\": \"A\", \"expr\": \"sum by (k8s_namespace_name) (k8s_top_pod_memory_usage_bytes)\"\
+    , \"legendFormat\": \"{{k8s_namespace_name}}\"}\n      ]\n    },\n    {\n    \
+    \  \"id\": 14,\n      \"type\": \"bargauge\",\n      \"title\": \"Top Namespaces\
+    \ By CPU\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 23},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"m\", \"min\": 0}, \"overrides\": []},\n      \"\
+    options\": {\"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\"\
+    , \"values\": false}, \"orientation\": \"horizontal\", \"displayMode\": \"gradient\"\
+    , \"showUnfilled\": true, \"minVizWidth\": 12, \"minVizHeight\": 8},\n      \"\
+    targets\": [\n        {\"refId\": \"A\", \"expr\": \"topk(12, sum by (k8s_namespace_name)\
+    \ (k8s_top_pod_cpu_usage_millicores))\", \"legendFormat\": \"{{k8s_namespace_name}}\"\
+    }\n      ]\n    },\n    {\n      \"id\": 15,\n      \"type\": \"bargauge\",\n\
+    \      \"title\": \"Top Namespaces By Memory\",\n      \"datasource\": {\"type\"\
+    : \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"\
+    w\": 12, \"x\": 12, \"y\": 23},\n      \"fieldConfig\": {\"defaults\": {\"unit\"\
+    : \"bytes\", \"min\": 0}, \"overrides\": []},\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\"\
+    : \"horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"topk(12, sum by (k8s_namespace_name) (k8s_top_pod_memory_usage_bytes))\"\
+    , \"legendFormat\": \"{{k8s_namespace_name}}\"}\n      ]\n    },\n    {\n    \
+    \  \"id\": 102,\n      \"type\": \"row\",\n      \"title\": \"Hot Pods And Containers\"\
+    ,\n      \"collapsed\": false,\n      \"gridPos\": {\"h\": 1, \"w\": 24, \"x\"\
+    : 0, \"y\": 31},\n      \"panels\": []\n    },\n    {\n      \"id\": 16,\n   \
+    \   \"type\": \"bargauge\",\n      \"title\": \"Top Pods By CPU\",\n      \"datasource\"\
+    : {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"\
+    h\": 8, \"w\": 12, \"x\": 0, \"y\": 32},\n      \"fieldConfig\": {\"defaults\"\
+    : {\"unit\": \"m\", \"min\": 0}, \"overrides\": []},\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\"\
+    : \"horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"topk(15, max by (guardian_target_partition, guardian_target_intent,\
+    \ guardian_target_asset, k8s_namespace_name, k8s_pod_name) (k8s_top_pod_cpu_usage_millicores))\"\
+    , \"legendFormat\": \"{{guardian_target_asset}} · {{k8s_namespace_name}}/{{k8s_pod_name}}\"\
+    }\n      ]\n    },\n    {\n      \"id\": 17,\n      \"type\": \"bargauge\",\n\
+    \      \"title\": \"Top Pods By Memory\",\n      \"datasource\": {\"type\": \"\
+    prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\":\
+    \ 12, \"x\": 12, \"y\": 32},\n      \"fieldConfig\": {\"defaults\": {\"unit\"\
+    : \"bytes\", \"min\": 0}, \"overrides\": []},\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\"\
+    : \"horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"topk(15, max by (guardian_target_partition, guardian_target_intent,\
+    \ guardian_target_asset, k8s_namespace_name, k8s_pod_name) (k8s_top_pod_memory_usage_bytes))\"\
+    , \"legendFormat\": \"{{guardian_target_asset}} · {{k8s_namespace_name}}/{{k8s_pod_name}}\"\
+    }\n      ]\n    },\n    {\n      \"id\": 18,\n      \"type\": \"bargauge\",\n\
+    \      \"title\": \"Top Containers By CPU\",\n      \"datasource\": {\"type\"\
+    : \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"\
+    w\": 12, \"x\": 0, \"y\": 40},\n      \"fieldConfig\": {\"defaults\": {\"unit\"\
+    : \"m\", \"min\": 0}, \"overrides\": []},\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\"\
+    : \"horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"topk(15, max by (guardian_target_partition, guardian_target_intent,\
+    \ guardian_target_asset, k8s_namespace_name, k8s_pod_name, k8s_container_name)\
+    \ (k8s_top_container_cpu_usage_millicores))\", \"legendFormat\": \"{{guardian_target_asset}}\
+    \ · {{k8s_namespace_name}}/{{k8s_pod_name}}/{{k8s_container_name}}\"}\n      ]\n\
+    \    },\n    {\n      \"id\": 19,\n      \"type\": \"bargauge\",\n      \"title\"\
+    : \"Top Containers By Memory\",\n      \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12,\
+    \ \"y\": 40},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"bytes\", \"\
+    min\": 0}, \"overrides\": []},\n      \"options\": {\"reduceOptions\": {\"calcs\"\
+    : [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"orientation\": \"\
+    horizontal\", \"displayMode\": \"gradient\", \"showUnfilled\": true, \"minVizWidth\"\
+    : 12, \"minVizHeight\": 8},\n      \"targets\": [\n        {\"refId\": \"A\",\
+    \ \"expr\": \"topk(15, max by (guardian_target_partition, guardian_target_intent,\
+    \ guardian_target_asset, k8s_namespace_name, k8s_pod_name, k8s_container_name)\
+    \ (k8s_top_container_memory_usage_bytes))\", \"legendFormat\": \"{{guardian_target_asset}}\
+    \ · {{k8s_namespace_name}}/{{k8s_pod_name}}/{{k8s_container_name}}\"}\n      ]\n\
+    \    }\n  ]\n}\n"
+  system-live-topology.json: '{"uid": "system-live-topology", "title": "System - Live
+    Service Graph", "tags": ["system", "topology", "nodegraph", "service-graph", "grafana-12.4.5",
+    "metrics", "logs", "traces"], "schemaVersion": 39, "version": 6, "refresh": "15s",
+    "time": {"from": "now-5m", "to": "now"}, "editable": true, "links": [{"title":
+    "Guardian", "type": "dashboards", "tags": ["guardian"]}, {"title": "MonoFS", "type":
+    "dashboards", "tags": ["monofs"]}, {"title": "Doctor", "type": "dashboards", "tags":
+    ["doctor"]}], "annotations": {"list": [{"datasource": {"type": "loki", "uid":
+    "doctor-logs"}, "enable": true, "expr": "{service=\"guardian-configs.guardian.guardiand\"}
+    |= \"results: release\" | logfmt | status=\"Succeeded\"", "hide": false, "iconColor":
+    "#FF780A", "name": "Releases", "titleFormat": "{{partition}}/{{intent}} {{release}}",
+    "textFormat": "deployment: {{deployment_revision}}"}]}, "templating": {"list":
+    [{"name": "filters", "label": "Metric filters", "type": "adhoc", "datasource":
+    {"type": "prometheus", "uid": "prometheus"}, "hide": 0}, {"name": "traceId", "label":
+    "Trace ID", "type": "textbox", "query": "", "current": {"text": "", "value": ""},
+    "hide": 0}]}, "panels": [{"id": 1, "type": "text", "title": "System Entry Points",
+    "gridPos": {"h": 4, "w": 24, "x": 0, "y": 0}, "options": {"mode": "markdown",
+    "content": "### Main system views\n[Guardian - Control Loop Flight Deck](/d/guardian-comprehensive-health)  |  [MonoFS
+    - Storage Command Center](/d/monofs-comprehensive-health)  |  [Doctor - Telemetry
+    Intake Cockpit](/d/doctor-comprehensive-health)  |  [K8s - Namespace And Pod Stats](/d/k8s-namespace-pod-stats)\n\nThe
+    graph below uses traffic-or-health edges: active paths show their live rate, and
+    idle but recently seen paths keep a small ready-state signal so the topology stays
+    visible."}}, {"id": 2, "type": "gauge", "title": "Guardian Unhealthy Partitions",
+    "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 4,
+    "w": 4, "x": 0, "y": 4}, "fieldConfig": {"defaults": {"unit": "short", "thresholds":
+    {"mode": "absolute", "steps": [{"color": "green", "value": 0}, {"color": "yellow",
+    "value": 1}, {"color": "red", "value": 3}]}}, "overrides": []}, "options": {"reduceOptions":
+    {"calcs": ["lastNotNull"], "fields": "", "values": false}, "orientation": "auto",
+    "showThresholdLabels": false, "showThresholdMarkers": true}, "targets": [{"refId":
+    "A", "expr": "sum(guardian_dispatcher_partition_status_current{status!=\"Healthy\"})
+    OR vector(0)", "legendFormat": "partitions"}]}, {"id": 3, "type": "stat", "title":
+    "Guardian Stable Partitions", "datasource": {"type": "prometheus", "uid": "prometheus"},
+    "gridPos": {"h": 4, "w": 4, "x": 4, "y": 4}, "fieldConfig": {"defaults": {"unit":
+    "short", "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value":
+    0}, {"color": "yellow", "value": 1}, {"color": "green", "value": 3}]}}, "overrides":
+    []}, "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values":
+    false}, "textMode": "auto", "colorMode": "background", "graphMode": "area", "justifyMode":
+    "auto", "orientation": "auto"}, "targets": [{"refId": "A", "expr": "sum(guardian_dispatcher_partition_status_current{status=\"Healthy\"})
+    OR vector(0)", "legendFormat": "healthy"}]}, {"id": 4, "type": "stat", "title":
+    "MonoFS Router Nodes", "datasource": {"type": "prometheus", "uid": "prometheus"},
+    "gridPos": {"h": 4, "w": 4, "x": 8, "y": 4}, "fieldConfig": {"defaults": {"unit":
+    "short", "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value":
+    0}, {"color": "yellow", "value": 1}, {"color": "green", "value": 2}]}}, "overrides":
+    []}, "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values":
+    false}, "textMode": "auto", "colorMode": "background", "graphMode": "area", "justifyMode":
+    "auto", "orientation": "auto"}, "targets": [{"refId": "A", "expr": "count(count
+    by (node) (max_over_time(monofs_router_guardian_upsert_bytes_total[1h]))) OR vector(0)",
+    "legendFormat": "routers"}]}, {"id": 5, "type": "stat", "title": "MonoFS Server
+    Nodes", "datasource": {"type": "prometheus", "uid": "prometheus"}, "gridPos":
+    {"h": 4, "w": 4, "x": 12, "y": 4}, "fieldConfig": {"defaults": {"unit": "short",
+    "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value": 0}, {"color":
+    "yellow", "value": 1}, {"color": "green", "value": 4}]}}, "overrides": []}, "options":
+    {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "textMode":
+    "auto", "colorMode": "background", "graphMode": "area", "justifyMode": "auto",
+    "orientation": "auto"}, "targets": [{"refId": "A", "expr": "count(count by (node)
+    (max_over_time(monofs_server_ingest_bytes_total[1h]))) OR vector(0)", "legendFormat":
+    "servers"}]}, {"id": 6, "type": "gauge", "title": "Doctor Pending Bytes", "datasource":
+    {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 4, "w": 4, "x":
+    16, "y": 4}, "fieldConfig": {"defaults": {"unit": "bytes", "thresholds": {"mode":
+    "absolute", "steps": [{"color": "green", "value": 0}, {"color": "yellow", "value":
+    1048576}, {"color": "red", "value": 16777216}]}}, "overrides": []}, "options":
+    {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values": false}, "orientation":
+    "auto", "showThresholdLabels": false, "showThresholdMarkers": true}, "targets":
+    [{"refId": "A", "expr": "max(doctor_ingest_buffer_pending_bytes) OR vector(0)",
+    "legendFormat": "pending bytes"}]}, {"id": 7, "type": "stat", "title": "Doctor
+    Ready Components", "datasource": {"type": "prometheus", "uid": "prometheus"},
+    "gridPos": {"h": 4, "w": 4, "x": 20, "y": 4}, "fieldConfig": {"defaults": {"unit":
+    "short", "thresholds": {"mode": "absolute", "steps": [{"color": "red", "value":
+    0}, {"color": "yellow", "value": 1}, {"color": "green", "value": 2}]}}, "overrides":
+    []}, "options": {"reduceOptions": {"calcs": ["lastNotNull"], "fields": "", "values":
+    false}, "textMode": "auto", "colorMode": "background", "graphMode": "area", "justifyMode":
+    "auto", "orientation": "auto"}, "targets": [{"refId": "A", "expr": "sum(max by
+    (guardian_component) (doctor_component_up)) OR vector(0)", "legendFormat": "ready"}]},
+    {"id": 10, "type": "nodeGraph", "title": "System Service Graph", "datasource":
+    {"type": "prometheus", "uid": "prometheus"}, "gridPos": {"h": 22, "w": 24, "x":
+    0, "y": 8}, "options": {"zoomMode": "cooperative", "layoutAlgorithm": "layered",
+    "nodes": {"mainStatUnit": "short"}, "edges": {"mainStatUnit": "short"}}, "targets":
+    [{"refId": "nodes", "editorMode": "code", "expr": "label_replace(label_replace(label_replace(label_replace(label_replace(label_replace((sum(guardian_dispatcher_partition_status_current{status=\"Healthy\"})
+    OR vector(0)), \"id\", \"guardian\", \"__name__\", \".*\"), \"title\", \"guardian\",
+    \"__name__\", \".*\"), \"subtitle\", \"control plane\", \"__name__\", \".*\"),
+    \"secondarystat\", \"healthy partitions\", \"__name__\", \".*\"), \"color\", \"#276749\",
+    \"__name__\", \".*\"), \"detail__kind\", \"Guardian dispatcher\", \"__name__\",
+    \".*\") OR label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(max
+    by (node) (last_over_time(up{component=\"monofs-router\"}[1h])), \"id\", \"$1\",
+    \"node\", \"(.+)\"), \"title\", \"$1\", \"node\", \"(.+)\"), \"subtitle\", \"monofs
+    router\", \"__name__\", \".*\"), \"secondarystat\", \"up\", \"__name__\", \".*\"),
+    \"color\", \"#2B6CB0\", \"__name__\", \".*\"), \"detail__kind\", \"MonoFS router
+    node\", \"node\", \"(.+)\") OR label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(max
+    by (node) (kvs_active_keys), \"id\", \"$1\", \"node\", \"(.+)\"), \"title\", \"$1\",
+    \"node\", \"(.+)\"), \"subtitle\", \"monofs server\", \"__name__\", \".*\"), \"secondarystat\",
+    \"active keys\", \"__name__\", \".*\"), \"color\", \"#3182CE\", \"__name__\",
+    \".*\"), \"detail__kind\", \"MonoFS storage node\", \"node\", \"(.+)\") OR label_replace(label_replace(label_replace(label_replace(label_replace(label_replace((sum((max
+    by (guardian_component) (last_over_time(doctor_component_up[1h]))) * on(guardian_component)
+    group_left() label_replace(vector(1),\"guardian_component\",\"doctor-ingest\",\"__name__\",\".*\"))
+    OR vector(0)), \"id\", \"doctor-ingest\", \"__name__\", \".*\"), \"title\", \"doctor-ingest\",
+    \"__name__\", \".*\"), \"subtitle\", \"otlp ingest\", \"__name__\", \".*\"), \"secondarystat\",
+    \"ready\", \"__name__\", \".*\"), \"color\", \"#0F766E\", \"__name__\", \".*\"),
+    \"detail__kind\", \"Doctor OTLP ingest\", \"__name__\", \".*\") OR label_replace(label_replace(label_replace(label_replace(label_replace(label_replace((sum((max
+    by (guardian_component) (last_over_time(doctor_component_up[1h]))) * on(guardian_component)
+    group_left() label_replace(vector(1),\"guardian_component\",\"doctor-query\",\"__name__\",\".*\"))
+    OR vector(0)), \"id\", \"doctor-query\", \"__name__\", \".*\"), \"title\", \"doctor-query\",
+    \"__name__\", \".*\"), \"subtitle\", \"query api\", \"__name__\", \".*\"), \"secondarystat\",
+    \"ready\", \"__name__\", \".*\"), \"color\", \"#9C4221\", \"__name__\", \".*\"),
+    \"detail__kind\", \"Doctor query API\", \"__name__\", \".*\")", "format": "table",
+    "instant": true, "range": false}, {"refId": "edges", "editorMode": "code", "expr":
+    "label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(max
+    by (node) (last_over_time(up{component=\"monofs-router\"}[1h])), \"id\", \"guardian__$1\",
+    \"node\", \"(.+)\"), \"source\", \"guardian\", \"node\", \".*\"), \"target\",
+    \"$1\", \"node\", \"(.+)\"), \"secondarystat\", \"pushes config\", \"__name__\",
+    \".*\"), \"color\", \"#276749\", \"__name__\", \".*\"), \"detail__kind\", \"Guardian
+    \u2192 router\", \"node\", \"(.+)\") OR label_replace(label_replace(label_replace(label_replace(label_replace(label_replace((sum((max
+    by (guardian_component) (last_over_time(doctor_component_up[1h]))) * on(guardian_component)
+    group_left() label_replace(vector(1),\"guardian_component\",\"doctor-ingest\",\"__name__\",\".*\"))
+    OR vector(0)), \"id\", \"doctor-ingest__doctor-query\", \"__name__\", \".*\"),
+    \"source\", \"doctor-ingest\", \"__name__\", \".*\"), \"target\", \"doctor-query\",
+    \"__name__\", \".*\"), \"secondarystat\", \"telemetry pipeline\", \"__name__\",
+    \".*\"), \"color\", \"#0F766E\", \"__name__\", \".*\"), \"detail__kind\", \"ingest
+    to query\", \"__name__\", \".*\") OR label_replace(label_replace(label_replace(label_replace(label_replace(label_replace(max
+    by (node) (last_over_time(up{component=\"monofs-router\"}[1h])), \"id\", \"doctor-query__$1\",
+    \"node\", \"(.+)\"), \"source\", \"doctor-query\", \"node\", \".*\"), \"target\",
+    \"$1\", \"node\", \"(.+)\"), \"secondarystat\", \"reads storage\", \"__name__\",
+    \".*\"), \"color\", \"#9C4221\", \"__name__\", \".*\"), \"detail__kind\", \"Doctor
+    query \u2192 router\", \"node\", \"(.+)\")", "format": "table", "instant": true,
+    "range": false}], "transformations": [{"id": "labelsToFields", "filter": {"id":
+    "byRefId", "options": "nodes"}, "options": {}}, {"id": "organize", "filter": {"id":
+    "byRefId", "options": "nodes"}, "options": {"excludeByName": {}, "includeByName":
+    {"id": true, "title": true, "subtitle": true, "Value #nodes": true, "mainstat":
+    true, "secondarystat": true, "color": true, "detail__kind": true}, "indexByName":
+    {"id": 0, "title": 1, "subtitle": 2, "Value #nodes": 3, "mainstat": 3, "secondarystat":
+    4, "color": 5, "detail__kind": 6}, "renameByName": {"Value #nodes": "mainstat"}}},
+    {"id": "labelsToFields", "filter": {"id": "byRefId", "options": "edges"}, "options":
+    {}}, {"id": "organize", "filter": {"id": "byRefId", "options": "edges"}, "options":
+    {"excludeByName": {}, "includeByName": {"id": true, "source": true, "target":
+    true, "Value #edges": true, "mainstat": true, "secondarystat": true, "color":
+    true, "detail__kind": true}, "indexByName": {"id": 0, "source": 1, "target": 2,
+    "Value #edges": 3, "mainstat": 3, "secondarystat": 4, "color": 5, "detail__kind":
+    6}, "renameByName": {"Value #edges": "mainstat"}}}]}, {"id": 101, "type": "row",
+    "title": "Logs And Traces", "collapsed": false, "gridPos": {"h": 1, "w": 24, "x":
+    0, "y": 22}, "panels": []}, {"id": 20, "type": "logs", "title": "Cross-System
+    Logs", "datasource": {"type": "loki", "uid": "doctor-logs"}, "gridPos": {"h":
+    12, "w": 24, "x": 0, "y": 23}, "options": {"showTime": true, "showLabels": true,
+    "showCommonLabels": false, "wrapLogMessage": true, "enableLogDetails": true, "dedupStrategy":
+    "signature", "sortOrder": "Descending"}, "targets": [{"refId": "A", "expr": "{guardian_partition=~\"guardian|guardian-configs|monofs|doctor\"}",
+    "queryType": "range", "direction": "backward"}]}, {"id": 21, "type": "traces",
+    "title": "Cross-System Trace Waterfall", "datasource": {"type": "tempo", "uid":
+    "doctor-traces"}, "gridPos": {"h": 18, "w": 24, "x": 0, "y": 35}, "options": {},
+    "targets": [{"refId": "A", "queryType": "traceql", "query": "$traceId"}]}]}'
+  clickhouse-health.json: "{\n  \"uid\": \"clickhouse-health\",\n  \"title\": \"ClickHouse\
+    \ - Health & Status\",\n  \"tags\": [\"system\", \"clickhouse\", \"observability\"\
+    , \"grafana-12.4.5\", \"metrics\"],\n  \"schemaVersion\": 39,\n  \"version\":\
+    \ 1,\n  \"refresh\": \"15s\",\n  \"time\": {\"from\": \"now-5m\", \"to\": \"now\"\
+    },\n  \"editable\": true,\n  \"links\": [\n    {\"title\": \"System Graph\", \"\
+    type\": \"dashboards\", \"tags\": [\"system\", \"topology\"]},\n    {\"title\"\
+    : \"Guardian Health\", \"type\": \"dashboards\", \"tags\": [\"guardian\"]},\n\
+    \    {\"title\": \"MonoFS\", \"type\": \"dashboards\", \"tags\": [\"monofs\"]},\n\
+    \    {\"title\": \"Doctor\", \"type\": \"dashboards\", \"tags\": [\"doctor\"]},\n\
+    \    {\"title\": \"Fleet Probes & Pushers\", \"type\": \"link\", \"url\": \"/d/fleet-probes\"\
+    , \"icon\": \"external link\"}\n  ],\n  \"annotations\": {\n    \"list\": [\n\
+    \      {\n        \"datasource\": {\"type\": \"loki\", \"uid\": \"doctor-logs\"\
+    },\n        \"enable\": true,\n        \"expr\": \"{service=\\\"guardian-configs.guardian.guardiand\\\
+    \"} |= \\\"results: release\\\" | logfmt | status=\\\"Succeeded\\\" | partition=\\\
+    \"clickhouse\\\"\",\n        \"hide\": false,\n        \"iconColor\": \"#FF780A\"\
+    ,\n        \"name\": \"ClickHouse Releases\",\n        \"titleFormat\": \"{{partition}}/{{intent}}\
+    \ {{release}}\",\n        \"textFormat\": \"deployment: {{deployment_revision}}\"\
+    \n      }\n    ]\n  },\n  \"templating\": {\n    \"list\": [\n      {\"name\"\
+    : \"filters\", \"label\": \"Metric filters\", \"type\": \"adhoc\", \"datasource\"\
+    : {\"type\": \"prometheus\", \"uid\": \"prometheus\"}, \"hide\": 0},\n      {\"\
+    name\": \"traceId\", \"label\": \"Trace ID\", \"type\": \"textbox\", \"query\"\
+    : \"\", \"current\": {\"text\": \"\", \"value\": \"\"}, \"hide\": 0}\n    ]\n\
+    \  },\n  \"panels\": [\n    {\n      \"id\": 1,\n      \"type\": \"text\",\n \
+    \     \"title\": \"ClickHouse health and status\",\n      \"gridPos\": {\"h\"\
+    : 5, \"w\": 24, \"x\": 0, \"y\": 0},\n      \"options\": {\n        \"mode\":\
+    \ \"markdown\",\n        \"content\": \"### ClickHouse health and status\\nThis\
+    \ board covers the ClickHouse instance used by MonoFS when `MONOFS_SPANENGINE=clickhouse`.\\\
+    n\\n- **Probes** come from Guardian (`guardian_probe_*`).\\n- **Server metrics**\
+    \ are scraped from ClickHouse `:9363/metrics` by the OTel collector.\\n- **Play\
+    \ UI:** `kubectl -n lb-edge port-forward svc/monofs-external 8123:8123`, then\
+    \ open http://localhost:8123/play (user `strata`).\\n\\nIf metric panels are empty,\
+    \ check the `clickhouse` scrape job in `stratatools/partitions/opentelemetry/payloads/otel-collector.yaml`\
+    \ and confirm the ClickHouse service exposes port `9363`.\"\n      }\n    },\n\
+    \    {\n      \"id\": 2,\n      \"type\": \"stat\",\n      \"title\": \"Healthy\
+    \ Probes\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 0, \"y\": 5},\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"short\",\n          \"thresholds\"\
+    : {\"mode\": \"absolute\", \"steps\": [{\"color\": \"red\", \"value\": null},\
+    \ {\"color\": \"yellow\", \"value\": 1}, {\"color\": \"green\", \"value\": 2}]}\n\
+    \        },\n        \"overrides\": []\n      },\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"textMode\"\
+    : \"auto\", \"colorMode\": \"background\", \"graphMode\": \"area\", \"justifyMode\"\
+    : \"auto\", \"orientation\": \"auto\"},\n      \"targets\": [{\"refId\": \"A\"\
+    , \"expr\": \"sum(guardian_probe_up{guardian_partition=\\\"clickhouse\\\"})\"\
+    , \"legendFormat\": \"healthy probes\"}]\n    },\n    {\n      \"id\": 3,\n  \
+    \    \"type\": \"stat\",\n      \"title\": \"Probe Success Age\",\n      \"datasource\"\
+    : {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"\
+    h\": 5, \"w\": 4, \"x\": 4, \"y\": 5},\n      \"fieldConfig\": {\n        \"defaults\"\
+    : {\n          \"unit\": \"s\",\n          \"thresholds\": {\"mode\": \"absolute\"\
+    , \"steps\": [{\"color\": \"green\", \"value\": null}, {\"color\": \"yellow\"\
+    , \"value\": 120}, {\"color\": \"red\", \"value\": 300}]}\n        },\n      \
+    \  \"overrides\": []\n      },\n      \"options\": {\"reduceOptions\": {\"calcs\"\
+    : [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"textMode\": \"auto\"\
+    , \"colorMode\": \"value\", \"graphMode\": \"area\", \"justifyMode\": \"auto\"\
+    , \"orientation\": \"auto\"},\n      \"targets\": [{\"refId\": \"A\", \"expr\"\
+    : \"time() - max(guardian_probe_last_success_timestamp_seconds{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"seconds since last success\"}]\n   \
+    \ },\n    {\n      \"id\": 4,\n      \"type\": \"stat\",\n      \"title\": \"\
+    Uptime\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 8, \"y\": 5},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"s\"}, \"overrides\": []},\n      \"options\": {\"\
+    reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\":\
+    \ false}, \"textMode\": \"auto\", \"colorMode\": \"value\", \"graphMode\": \"\
+    area\", \"justifyMode\": \"auto\", \"orientation\": \"auto\"},\n      \"targets\"\
+    : [{\"refId\": \"A\", \"expr\": \"max(ClickHouseAsyncMetrics_Uptime{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"uptime\"}]\n    },\n    {\n      \"\
+    id\": 5,\n      \"type\": \"stat\",\n      \"title\": \"Read-only Replica\",\n\
+    \      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 12, \"y\": 5},\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"short\",\n          \"mappings\"\
+    : [{\"type\": \"value\", \"options\": {\"0\": {\"text\": \"OK\", \"color\": \"\
+    green\"}, \"1\": {\"text\": \"READONLY\", \"color\": \"red\"}}}],\n          \"\
+    thresholds\": {\"mode\": \"absolute\", \"steps\": [{\"color\": \"green\", \"value\"\
+    : null}, {\"color\": \"red\", \"value\": 1}]}\n        },\n        \"overrides\"\
+    : []\n      },\n      \"options\": {\"reduceOptions\": {\"calcs\": [\"lastNotNull\"\
+    ], \"fields\": \"\", \"values\": false}, \"textMode\": \"auto\", \"colorMode\"\
+    : \"background\", \"graphMode\": \"area\", \"justifyMode\": \"auto\", \"orientation\"\
+    : \"auto\"},\n      \"targets\": [{\"refId\": \"A\", \"expr\": \"max(ClickHouseMetrics_ReadonlyReplica{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"readonly\"}]\n    },\n    {\n      \"\
+    id\": 6,\n      \"type\": \"stat\",\n      \"title\": \"Memory Tracking\",\n \
+    \     \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n \
+    \     \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 16, \"y\": 5},\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"bytes\",\n          \"thresholds\"\
+    : {\"mode\": \"absolute\", \"steps\": [{\"color\": \"green\", \"value\": null},\
+    \ {\"color\": \"yellow\", \"value\": 2684354560}, {\"color\": \"red\", \"value\"\
+    : 3221225472}]}\n        },\n        \"overrides\": []\n      },\n      \"options\"\
+    : {\"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\"\
+    : false}, \"textMode\": \"auto\", \"colorMode\": \"value\", \"graphMode\": \"\
+    area\", \"justifyMode\": \"auto\", \"orientation\": \"auto\"},\n      \"targets\"\
+    : [{\"refId\": \"A\", \"expr\": \"max(ClickHouseMetrics_MemoryTracking{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"memory\"}]\n    },\n    {\n      \"\
+    id\": 7,\n      \"type\": \"stat\",\n      \"title\": \"Max Parts / Partition\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 5, \"w\": 4, \"x\": 20, \"y\": 5},\n      \"fieldConfig\"\
+    : {\n        \"defaults\": {\n          \"unit\": \"short\",\n          \"thresholds\"\
+    : {\"mode\": \"absolute\", \"steps\": [{\"color\": \"green\", \"value\": null},\
+    \ {\"color\": \"yellow\", \"value\": 300}, {\"color\": \"red\", \"value\": 1000}]}\n\
+    \        },\n        \"overrides\": []\n      },\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"textMode\"\
+    : \"auto\", \"colorMode\": \"value\", \"graphMode\": \"area\", \"justifyMode\"\
+    : \"auto\", \"orientation\": \"auto\"},\n      \"targets\": [{\"refId\": \"A\"\
+    , \"expr\": \"max(ClickHouseAsyncMetrics_MaxPartCountForPartition{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"parts\"}]\n    },\n    {\n      \"id\"\
+    : 8,\n      \"type\": \"stat\",\n      \"title\": \"Disk Free\",\n      \"datasource\"\
+    : {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"\
+    h\": 5, \"w\": 6, \"x\": 0, \"y\": 10},\n      \"fieldConfig\": {\n        \"\
+    defaults\": {\n          \"unit\": \"percent\",\n          \"thresholds\": {\"\
+    mode\": \"absolute\", \"steps\": [{\"color\": \"red\", \"value\": null}, {\"color\"\
+    : \"yellow\", \"value\": 15}, {\"color\": \"green\", \"value\": 25}]}\n      \
+    \  },\n        \"overrides\": []\n      },\n      \"options\": {\"reduceOptions\"\
+    : {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\": false}, \"textMode\"\
+    : \"auto\", \"colorMode\": \"background\", \"graphMode\": \"area\", \"justifyMode\"\
+    : \"auto\", \"orientation\": \"auto\"},\n      \"targets\": [{\"refId\": \"A\"\
+    , \"expr\": \"max(ClickHouseAsyncMetrics_DiskAvailable_default{guardian_partition=\\\
+    \"clickhouse\\\"}) / max(ClickHouseAsyncMetrics_DiskTotal_default{guardian_partition=\\\
+    \"clickhouse\\\"}) * 100\", \"legendFormat\": \"free %\"}]\n    },\n    {\n  \
+    \    \"id\": 9,\n      \"type\": \"stat\",\n      \"title\": \"MergeTree Rows\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 5, \"w\": 6, \"x\": 6, \"y\": 10},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\"\
+    : {\"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\"\
+    : false}, \"textMode\": \"auto\", \"colorMode\": \"value\", \"graphMode\": \"\
+    area\", \"justifyMode\": \"auto\", \"orientation\": \"auto\"},\n      \"targets\"\
+    : [{\"refId\": \"A\", \"expr\": \"max(ClickHouseAsyncMetrics_TotalRowsOfMergeTreeTables{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"rows\"}]\n    },\n    {\n      \"id\"\
+    : 10,\n      \"type\": \"stat\",\n      \"title\": \"MergeTree Bytes\",\n    \
+    \  \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n    \
+    \  \"gridPos\": {\"h\": 5, \"w\": 6, \"x\": 12, \"y\": 10},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"bytes\"}, \"overrides\": []},\n      \"options\"\
+    : {\"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\"\
+    : false}, \"textMode\": \"auto\", \"colorMode\": \"value\", \"graphMode\": \"\
+    area\", \"justifyMode\": \"auto\", \"orientation\": \"auto\"},\n      \"targets\"\
+    : [{\"refId\": \"A\", \"expr\": \"max(ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTables{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"bytes\"}]\n    },\n    {\n      \"id\"\
+    : 11,\n      \"type\": \"stat\",\n      \"title\": \"Active Queries\",\n     \
+    \ \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n     \
+    \ \"gridPos\": {\"h\": 5, \"w\": 3, \"x\": 18, \"y\": 10},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\"\
+    : {\"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\"\
+    : false}, \"textMode\": \"auto\", \"colorMode\": \"value\", \"graphMode\": \"\
+    area\", \"justifyMode\": \"auto\", \"orientation\": \"auto\"},\n      \"targets\"\
+    : [{\"refId\": \"A\", \"expr\": \"max(ClickHouseMetrics_Query{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"queries\"}]\n    },\n    {\n      \"\
+    id\": 12,\n      \"type\": \"stat\",\n      \"title\": \"Background Merges\",\n\
+    \      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 5, \"w\": 3, \"x\": 21, \"y\": 10},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\"}, \"overrides\": []},\n      \"options\"\
+    : {\"reduceOptions\": {\"calcs\": [\"lastNotNull\"], \"fields\": \"\", \"values\"\
+    : false}, \"textMode\": \"auto\", \"colorMode\": \"value\", \"graphMode\": \"\
+    area\", \"justifyMode\": \"auto\", \"orientation\": \"auto\"},\n      \"targets\"\
+    : [{\"refId\": \"A\", \"expr\": \"max(ClickHouseMetrics_Merge{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"merges\"}]\n    },\n    {\n      \"\
+    id\": 13,\n      \"type\": \"row\",\n      \"title\": \"Query Throughput\",\n\
+    \      \"gridPos\": {\"h\": 1, \"w\": 24, \"x\": 0, \"y\": 15},\n      \"collapsed\"\
+    : false,\n      \"panels\": []\n    },\n    {\n      \"id\": 14,\n      \"type\"\
+    : \"timeseries\",\n      \"title\": \"Queries / sec\",\n      \"datasource\":\
+    \ {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"\
+    h\": 8, \"w\": 12, \"x\": 0, \"y\": 16},\n      \"fieldConfig\": {\"defaults\"\
+    : {\"unit\": \"ops\"}, \"overrides\": []},\n      \"options\": {\"legend\": {\"\
+    displayMode\": \"list\", \"placement\": \"bottom\", \"showLegend\": true}, \"\
+    tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n\
+    \        {\"refId\": \"A\", \"expr\": \"sum(rate(ClickHouseProfileEvents_Query{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"queries/s\"},\n \
+    \       {\"refId\": \"B\", \"expr\": \"sum(rate(ClickHouseProfileEvents_InsertQuery{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"inserts/s\"},\n \
+    \       {\"refId\": \"C\", \"expr\": \"sum(rate(ClickHouseProfileEvents_SelectQuery{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"selects/s\"}\n  \
+    \    ]\n    },\n    {\n      \"id\": 15,\n      \"type\": \"timeseries\",\n  \
+    \    \"title\": \"Failed Queries / sec\",\n      \"datasource\": {\"type\": \"\
+    prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\":\
+    \ 12, \"x\": 12, \"y\": 16},\n      \"fieldConfig\": {\"defaults\": {\"unit\"\
+    : \"ops\"}, \"overrides\": []},\n      \"options\": {\"legend\": {\"displayMode\"\
+    : \"list\", \"placement\": \"bottom\", \"showLegend\": true}, \"tooltip\": {\"\
+    mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"refId\"\
+    : \"A\", \"expr\": \"sum(rate(ClickHouseProfileEvents_FailedQuery{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"failed queries/s\"\
+    },\n        {\"refId\": \"B\", \"expr\": \"sum(rate(ClickHouseProfileEvents_RejectedInserts{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"rejected inserts/s\"\
+    }\n      ]\n    },\n    {\n      \"id\": 16,\n      \"type\": \"timeseries\",\n\
+    \      \"title\": \"Rows / sec\",\n      \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0,\
+    \ \"y\": 24},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"ops\"}, \"overrides\"\
+    : []},\n      \"options\": {\"legend\": {\"displayMode\": \"list\", \"placement\"\
+    : \"bottom\", \"showLegend\": true}, \"tooltip\": {\"mode\": \"multi\", \"sort\"\
+    : \"desc\"}},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum(rate(ClickHouseProfileEvents_InsertedRows{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"inserted rows/s\"\
+    },\n        {\"refId\": \"B\", \"expr\": \"sum(rate(ClickHouseProfileEvents_SelectedRows{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"selected rows/s\"\
+    }\n      ]\n    },\n    {\n      \"id\": 17,\n      \"type\": \"timeseries\",\n\
+    \      \"title\": \"Bytes / sec\",\n      \"datasource\": {\"type\": \"prometheus\"\
+    , \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12,\
+    \ \"y\": 24},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"Bps\"}, \"overrides\"\
+    : []},\n      \"options\": {\"legend\": {\"displayMode\": \"list\", \"placement\"\
+    : \"bottom\", \"showLegend\": true}, \"tooltip\": {\"mode\": \"multi\", \"sort\"\
+    : \"desc\"}},\n      \"targets\": [\n        {\"refId\": \"A\", \"expr\": \"sum(rate(ClickHouseProfileEvents_InsertedBytes{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"inserted bytes/s\"\
+    },\n        {\"refId\": \"B\", \"expr\": \"sum(rate(ClickHouseProfileEvents_SelectedBytes{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"selected bytes/s\"\
+    }\n      ]\n    },\n    {\n      \"id\": 18,\n      \"type\": \"timeseries\",\n\
+    \      \"title\": \"Average Query Latency\",\n      \"datasource\": {\"type\"\
+    : \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"\
+    w\": 12, \"x\": 0, \"y\": 32},\n      \"fieldConfig\": {\"defaults\": {\"unit\"\
+    : \"s\"}, \"overrides\": []},\n      \"options\": {\"legend\": {\"displayMode\"\
+    : \"list\", \"placement\": \"bottom\", \"showLegend\": true}, \"tooltip\": {\"\
+    mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n        {\"refId\"\
+    : \"A\", \"expr\": \"sum(rate(ClickHouseProfileEvents_QueryTimeMicroseconds{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval])) / clamp_min(sum(rate(ClickHouseProfileEvents_Query{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval])), 1e-9) / 1000000\", \"legendFormat\": \"\
+    avg query time\"}\n      ]\n    },\n    {\n      \"id\": 19,\n      \"type\":\
+    \ \"timeseries\",\n      \"title\": \"Delayed and Rejected Inserts\",\n      \"\
+    datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\"\
+    : {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 32},\n      \"fieldConfig\": {\"defaults\"\
+    : {\"unit\": \"ops\"}, \"overrides\": []},\n      \"options\": {\"legend\": {\"\
+    displayMode\": \"list\", \"placement\": \"bottom\", \"showLegend\": true}, \"\
+    tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\": [\n\
+    \        {\"refId\": \"A\", \"expr\": \"sum(rate(ClickHouseProfileEvents_DelayedInserts{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"delayed inserts/s\"\
+    },\n        {\"refId\": \"B\", \"expr\": \"sum(rate(ClickHouseProfileEvents_RejectedInserts{guardian_partition=\\\
+    \"clickhouse\\\"}[$__rate_interval]))\", \"legendFormat\": \"rejected inserts/s\"\
+    }\n      ]\n    },\n    {\n      \"id\": 20,\n      \"type\": \"row\",\n     \
+    \ \"title\": \"Storage and Resources\",\n      \"gridPos\": {\"h\": 1, \"w\":\
+    \ 24, \"x\": 0, \"y\": 40},\n      \"collapsed\": false,\n      \"panels\": []\n\
+    \    },\n    {\n      \"id\": 21,\n      \"type\": \"timeseries\",\n      \"title\"\
+    : \"MergeTree Rows\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\"\
+    : \"prometheus\"},\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\":\
+    \ 41},\n      \"fieldConfig\": {\"defaults\": {\"unit\": \"short\"}, \"overrides\"\
+    : []},\n      \"options\": {\"legend\": {\"displayMode\": \"list\", \"placement\"\
+    : \"bottom\", \"showLegend\": true}, \"tooltip\": {\"mode\": \"multi\", \"sort\"\
+    : \"desc\"}},\n      \"targets\": [{\"refId\": \"A\", \"expr\": \"max(ClickHouseAsyncMetrics_TotalRowsOfMergeTreeTables{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"rows\"}]\n    },\n    {\n      \"id\"\
+    : 22,\n      \"type\": \"timeseries\",\n      \"title\": \"MergeTree Bytes\",\n\
+    \      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 41},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"bytes\"}, \"overrides\": []},\n      \"options\"\
+    : {\"legend\": {\"displayMode\": \"list\", \"placement\": \"bottom\", \"showLegend\"\
+    : true}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\"\
+    : [{\"refId\": \"A\", \"expr\": \"max(ClickHouseAsyncMetrics_TotalBytesOfMergeTreeTables{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"bytes\"}]\n    },\n    {\n      \"id\"\
+    : 23,\n      \"type\": \"timeseries\",\n      \"title\": \"Memory Tracking\",\n\
+    \      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 49},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"bytes\", \"min\": 0}, \"overrides\": []},\n    \
+    \  \"options\": {\"legend\": {\"displayMode\": \"list\", \"placement\": \"bottom\"\
+    , \"showLegend\": true}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"\
+    }},\n      \"targets\": [{\"refId\": \"A\", \"expr\": \"max(ClickHouseMetrics_MemoryTracking{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"memory\"}]\n    },\n    {\n      \"\
+    id\": 24,\n      \"type\": \"timeseries\",\n      \"title\": \"Max Parts / Partition\"\
+    ,\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 49},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"short\", \"min\": 0}, \"overrides\": []},\n    \
+    \  \"options\": {\"legend\": {\"displayMode\": \"list\", \"placement\": \"bottom\"\
+    , \"showLegend\": true}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"\
+    }},\n      \"targets\": [{\"refId\": \"A\", \"expr\": \"max(ClickHouseAsyncMetrics_MaxPartCountForPartition{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"parts\"}]\n    },\n    {\n      \"id\"\
+    : 25,\n      \"type\": \"timeseries\",\n      \"title\": \"Disk\",\n      \"datasource\"\
+    : {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"\
+    h\": 8, \"w\": 12, \"x\": 0, \"y\": 57},\n      \"fieldConfig\": {\"defaults\"\
+    : {\"unit\": \"bytes\", \"min\": 0}, \"overrides\": []},\n      \"options\": {\"\
+    legend\": {\"displayMode\": \"list\", \"placement\": \"bottom\", \"showLegend\"\
+    : true}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\"\
+    : [\n        {\"refId\": \"A\", \"expr\": \"max(ClickHouseAsyncMetrics_DiskAvailable_default{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"available\"},\n        {\"refId\": \"\
+    B\", \"expr\": \"max(ClickHouseAsyncMetrics_DiskTotal_default{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"total\"}\n      ]\n    },\n    {\n \
+    \     \"id\": 26,\n      \"type\": \"timeseries\",\n      \"title\": \"ClickHouse\
+    \ Pod CPU\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 57},\n      \"\
+    fieldConfig\": {\"defaults\": {\"unit\": \"short\", \"min\": 0}, \"overrides\"\
+    : []},\n      \"options\": {\"legend\": {\"displayMode\": \"list\", \"placement\"\
+    : \"bottom\", \"showLegend\": true}, \"tooltip\": {\"mode\": \"multi\", \"sort\"\
+    : \"desc\"}},\n      \"targets\": [{\"refId\": \"A\", \"expr\": \"sum by (k8s_pod_name)\
+    \ (k8s_top_container_cpu_usage_millicores{k8s_namespace_name=\\\"clickhouse\\\"\
+    })\", \"legendFormat\": \"{{k8s_pod_name}}\"}]\n    },\n    {\n      \"id\": 27,\n\
+    \      \"type\": \"timeseries\",\n      \"title\": \"ClickHouse Pod Memory\",\n\
+    \      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"},\n\
+    \      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 0, \"y\": 65},\n      \"fieldConfig\"\
+    : {\"defaults\": {\"unit\": \"bytes\", \"min\": 0}, \"overrides\": []},\n    \
+    \  \"options\": {\"legend\": {\"displayMode\": \"list\", \"placement\": \"bottom\"\
+    , \"showLegend\": true}, \"tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"\
+    }},\n      \"targets\": [{\"refId\": \"A\", \"expr\": \"sum by (k8s_pod_name)\
+    \ (k8s_top_container_memory_usage_bytes{k8s_namespace_name=\\\"clickhouse\\\"\
+    })\", \"legendFormat\": \"{{k8s_pod_name}}\"}]\n    },\n    {\n      \"id\": 28,\n\
+    \      \"type\": \"row\",\n      \"title\": \"Probes\",\n      \"gridPos\": {\"\
+    h\": 1, \"w\": 24, \"x\": 0, \"y\": 73},\n      \"collapsed\": false,\n      \"\
+    panels\": []\n    },\n    {\n      \"id\": 29,\n      \"type\": \"timeseries\"\
+    ,\n      \"title\": \"Probe Success Age by Probe\",\n      \"datasource\": {\"\
+    type\": \"prometheus\", \"uid\": \"prometheus\"},\n      \"gridPos\": {\"h\":\
+    \ 8, \"w\": 12, \"x\": 0, \"y\": 74},\n      \"fieldConfig\": {\"defaults\": {\"\
+    unit\": \"s\", \"min\": 0}, \"overrides\": []},\n      \"options\": {\"legend\"\
+    : {\"displayMode\": \"list\", \"placement\": \"bottom\", \"showLegend\": true},\
+    \ \"tooltip\": {\"mode\": \"multi\", \"sort\": \"desc\"}},\n      \"targets\"\
+    : [{\"refId\": \"A\", \"expr\": \"time() - max by (guardian_probe_name) (guardian_probe_last_success_timestamp_seconds{guardian_partition=\\\
+    \"clickhouse\\\"})\", \"legendFormat\": \"{{guardian_probe_name}}\"}]\n    },\n\
+    \    {\n      \"id\": 30,\n      \"type\": \"timeseries\",\n      \"title\": \"\
+    Probe Up\",\n      \"datasource\": {\"type\": \"prometheus\", \"uid\": \"prometheus\"\
+    },\n      \"gridPos\": {\"h\": 8, \"w\": 12, \"x\": 12, \"y\": 74},\n      \"\
+    fieldConfig\": {\"defaults\": {\"unit\": \"short\", \"min\": 0, \"max\": 1}, \"\
+    overrides\": []},\n      \"options\": {\"legend\": {\"displayMode\": \"list\"\
+    , \"placement\": \"bottom\", \"showLegend\": true}, \"tooltip\": {\"mode\": \"\
+    multi\", \"sort\": \"desc\"}},\n      \"targets\": [{\"refId\": \"A\", \"expr\"\
+    : \"max by (guardian_probe_name) (guardian_probe_up{guardian_partition=\\\"clickhouse\\\
+    \"})\", \"legendFormat\": \"{{guardian_probe_name}}\"}]\n    }\n  ]\n}\n"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards-provider
+  namespace: strata
+data:
+  dashboards.yaml: "apiVersion: 1\nproviders:\n  - name: Doctor\n    folder: Doctor\n\
+    \    type: file\n    disableDeletion: false\n    editable: true\n    updateIntervalSeconds:\
+    \ 30\n    options:\n      path: /etc/grafana/dashboards/doctor\n  - name: Guardian\n\
+    \    folder: Guardian\n    type: file\n    disableDeletion: false\n    editable:\
+    \ true\n    updateIntervalSeconds: 30\n    options:\n      path: /etc/grafana/dashboards/guardian\n\
+    \  - name: MonoFS\n    folder: MonoFS\n    type: file\n    disableDeletion: false\n\
+    \    editable: true\n    updateIntervalSeconds: 30\n    options:\n      path:\
+    \ /etc/grafana/dashboards/monofs\n  - name: System\n    folder: System\n    type:\
+    \ file\n    disableDeletion: false\n    editable: true\n    updateIntervalSeconds:\
+    \ 30\n    options:\n      path: /etc/grafana/dashboards/system\n"

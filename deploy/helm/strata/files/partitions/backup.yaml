@@ -38,7 +38,7 @@ spec:
                     -H "Authorization: Bearer ${MONOFS_ADMIN_TOKEN}" \
                     -H "Content-Type: application/json" \
                     -d "{\"dir\":\"/data/checkpoints/current\"}" \
-                    "http://monofs-server:9100/admin/checkpoint"
+                    "http://node-a:9100/admin/checkpoint"
                   mkdir -p /backup/checkpoints
                   cp -r /data/checkpoints/current "/backup/checkpoints/$ts"
               env:
@@ -86,7 +86,7 @@ spec:
               persistentVolumeClaim: { claimName: strata-backup }
             {{- if .Values.backup.sources.monofs }}
             - name: monofs-data
-              persistentVolumeClaim: { claimName: monofs-data }
+              persistentVolumeClaim: { claimName: node-a-data }
             {{- end }}
             {{- if .Values.backup.sources.kestrel }}
             - name: kestrel-data

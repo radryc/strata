@@ -6,7 +6,7 @@ Guardian-owned observability plane on top of the Helm control plane.
 |---|---|
 | `k8s-top` | Polls the Kubernetes metrics API and exports OTLP to Doctor |
 | `prometheus` | Scrapes Guardian, MonoFS router, Doctor, and annotated pods |
-| `grafana` | Prometheus datasource; `admin` / `GRAFANA_ADMIN_PASSWORD` |
+| `grafana` | Doctor datasources (metrics, logs, traces, alerts), core dashboards, Authentik SSO, `admin` / `GRAFANA_ADMIN_PASSWORD` fallback |
 
 The partition is pushed by the Helm post-install Job
 (`coreSre.enabled=true`, image `strata-bootstrap`). You can also push it by

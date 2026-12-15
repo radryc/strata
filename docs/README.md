@@ -19,7 +19,7 @@ The quickest path:
 ```bash
 make strata
 ./bin/strata up
-./scripts/strata-demo.py
+./scripts/strata-demo.py          # web dashboard; add --cli for terminal menu
 ```
 
 The old shell bootstrap (`scripts/bootstrap.sh`, `dev-kind-up.sh`, `bootstrap/`)

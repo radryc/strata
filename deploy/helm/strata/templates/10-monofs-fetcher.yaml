@@ -1,42 +1,103 @@
+{{- $ns := .Release.Namespace -}}
+{{- $allSuffixes := list "a" "b" "c" "d" "e" -}}
+{{- $fetcherCount := int .Values.monofs.fetcherCount -}}
+{{- if or (lt $fetcherCount 1) (gt $fetcherCount (len $allSuffixes)) -}}
+{{- fail (printf "monofs.fetcherCount must be between 1 and %d (got %d)" (len $allSuffixes) $fetcherCount) -}}
+{{- end -}}
+{{- $fetcherSuffixes := slice $allSuffixes 0 $fetcherCount -}}
+{{- $s3Endpoint := include "strata.s3Endpoint" . -}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monofs-fetcher-s3
+  namespace: {{ $ns }}
+data:
+  fetcher-s3.json: |
+    {
+      "storage": {
+        "type": "s3",
+        "s3_region": {{ .Values.monofs.objectStorage.region | quote }},
+        "s3_bucket": {{ .Values.monofs.objectStorage.bucket | quote }},
+        "s3_endpoint": {{ $s3Endpoint | quote }},
+        "s3_use_path_style": true
+      }
+    }
+{{- range $index, $suffix := $fetcherSuffixes }}
+{{- $fetcherName := printf "fetcher-%s" $suffix }}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: monofs-fetcher
-  namespace: {{ .Release.Namespace }}
-  labels: { app: monofs-fetcher }
+  name: {{ $fetcherName }}
+  namespace: {{ $ns }}
+  labels:
+    app: monofs-fetcher
+    component: {{ $fetcherName }}
 spec:
   replicas: 1
   selector:
-    matchLabels: { app: monofs-fetcher }
+    matchLabels:
+      app: monofs-fetcher
+      component: {{ $fetcherName }}
   template:
     metadata:
-      labels: { app: monofs-fetcher }
+      labels:
+        app: monofs-fetcher
+        component: {{ $fetcherName }}
     spec:
       containers:
         - name: fetcher
-          image: {{ .Values.images.registry }}/monofs-fetcher:{{ .Values.images.tag }}
-          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          image: {{ $.Values.images.registry }}/monofs-fetcher:{{ $.Values.images.tag }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
           args:
             - --port=9200
+            - --diagnostics-addr=:9201
             - --cache-dir=/data/cache
             - --log-level=info
+            - --config=/etc/monofs/fetcher-s3.json
           env:
             - name: STRATA_TLS_PQC
-              value: "{{ .Values.tls.pqc }}"
+              value: "{{ $.Values.tls.pqc }}"
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: MONOFS_ENCRYPTION_KEY
               valueFrom:
-                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_ENCRYPTION_KEY }
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_ENCRYPTION_KEY }
             - name: MONOFS_PQ_KEM_KEY_JSON
               valueFrom:
                 secretKeyRef: { name: strata-pq, key: at-rest.kem.json, optional: true }
             - name: MONOFS_PQ_WRAPPED_DEK_B64
               valueFrom:
                 secretKeyRef: { name: strata-pq, key: at-rest.dek.wrapped.b64, optional: true }
+            - name: MONOFS_S3_REGION
+              value: {{ $.Values.monofs.objectStorage.region | quote }}
+            - name: MONOFS_S3_BUCKET
+              value: {{ $.Values.monofs.objectStorage.bucket | quote }}
+            - name: MONOFS_S3_ENDPOINT
+              value: {{ $s3Endpoint | quote }}
+            - name: MONOFS_S3_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_S3_ACCESS_KEY_ID }
+            - name: MONOFS_S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_S3_SECRET_ACCESS_KEY }
+            - name: MONOFS_S3_USE_PATH_STYLE
+              value: "true"
+            - name: MONOFS_BLOB_LAYOUT_V2
+              value: "true"
+            # One fetcher runs pack compaction so duplicate CAS work is avoided.
+            - name: MONOFS_BLOB_COMPACT_ENABLED
+              value: {{ if eq $index 0 }}"true"{{ else }}"false"{{ end }}
+            - name: MONOFS_BLOB_COMPACT_INTERVAL
+              value: 5m
+            - name: MONOFS_BLOB_COMPACT_GRACE
+              value: 1h
+            - name: MONOFS_BLOB_COMPACT_MAX_SHARDS
+              value: "256"
           ports:
             - { name: http, containerPort: 9200 }
+            - { name: diagnostics, containerPort: 9201 }
           readinessProbe:
             tcpSocket: { port: http }
             initialDelaySeconds: 5
@@ -50,16 +111,35 @@ spec:
             limits: { cpu: "1", memory: 1Gi }
           volumeMounts:
             - { name: cache, mountPath: /data/cache }
+            - { name: config, mountPath: /etc/monofs/fetcher-s3.json, subPath: fetcher-s3.json }
       volumes:
         - name: cache
           emptyDir: {}
+        - name: config
+          configMap:
+            name: monofs-fetcher-s3
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fetcherName }}
+  namespace: {{ $ns }}
+spec:
+  selector:
+    app: monofs-fetcher
+    component: {{ $fetcherName }}
+  ports:
+    - { name: http, port: 9200, targetPort: http }
+    - { name: diagnostics, port: 9201, targetPort: diagnostics }
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: monofs-fetcher
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $ns }}
 spec:
   selector: { app: monofs-fetcher }
   ports:
     - { name: http, port: 9200, targetPort: http }
+    - { name: diagnostics, port: 9201, targetPort: diagnostics }

@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 const defaultRegistry = "ghcr.io/radryc/strata"
@@ -74,6 +75,7 @@ Up flags:
   --tag string            image tag (default "latest"; --local uses "dev")
   --ingress-class string  ingress class (default nginx for kind, traefik for k3d)
   --local                 build sibling images and load them before installing
+  --skip-build            with --local, load existing :dev images instead of building
   --skip-cluster          do not create the kind/k3d cluster
   --skip-metrics-server   do not install metrics-server on kind
   --no-wait               do not wait for the release to become ready
@@ -155,6 +157,7 @@ func cmdUp(args []string) error {
 	tag := fs.String("tag", "latest", "image tag")
 	ingressClass := fs.String("ingress-class", "", "ingress class")
 	local := fs.Bool("local", false, "build and load local images")
+	skipBuild := fs.Bool("skip-build", false, "load existing local images instead of building them")
 	skipCluster := fs.Bool("skip-cluster", false, "do not create the cluster")
 	skipMetricsServer := fs.Bool("skip-metrics-server", false, "do not install metrics-server on kind")
 	noWait := fs.Bool("no-wait", false, "do not wait for readiness")
@@ -173,6 +176,10 @@ func cmdUp(args []string) error {
 		case "k3d":
 			class = "traefik"
 		}
+	}
+	if *skipBuild {
+		// Loading existing images is still a local-image operation.
+		*local = true
 	}
 	if *local && *tag == "latest" {
 		*tag = "dev"
@@ -206,7 +213,7 @@ func cmdUp(args []string) error {
 	}
 
 	if *local {
-		if err := buildLocalImages(*registry, *tag, t.cluster, *name, c.dryRun); err != nil {
+		if err := buildLocalImages(*registry, *tag, t.cluster, *name, *skipBuild, c.dryRun); err != nil {
 			return err
 		}
 	}
@@ -215,6 +222,19 @@ func cmdUp(args []string) error {
 		"--namespace", c.namespace, "--create-namespace",
 		"--set", fmt.Sprintf("images.registry=%s", *registry),
 		"--set", fmt.Sprintf("images.tag=%s", *tag),
+	}
+	if *local {
+		// Local bootstrap enables every P0 demo surface so the guided tour can
+		// exercise backup/drill, chaos worker, runbook worker, FCB and Kestrel
+		// without a second upgrade step. Production chart defaults stay opt-in.
+		helmArgs = append(helmArgs,
+			"--set", "backup.enabled=true",
+			"--set", "backup.sources.monofs=true",
+			"--set", "backup.sources.kestrel=true",
+			"--set", "chaos.enabled=true",
+			"--set", "runbook.worker.enabled=true",
+			"--set", "doctor.sentinel.deliveryEnabled=true",
+		)
 	}
 	if class != "" {
 		helmArgs = append(helmArgs, "--set", fmt.Sprintf("ingress.className=%s", class))
@@ -226,11 +246,38 @@ func cmdUp(args []string) error {
 		helmArgs = append(helmArgs, "--values", *values)
 	}
 	helmArgs = append(helmArgs, t.helmFlags()...)
-	if !*noWait {
+	// Local kind clusters use WaitForFirstConsumer storage. The kestrel PVC has
+	// no consumer until the post-install partition job creates the Deployment,
+	// so `helm --wait` deadlocks on the pending PVC. Let the hook run and use
+	// the status output instead of waiting for every resource.
+	if !*noWait && !*local {
 		helmArgs = append(helmArgs, "--wait", "--timeout", "10m")
+	}
+	if *local && !*noWait {
+		fmt.Printf("note: local installs skip helm --wait (WaitForFirstConsumer PVCs); waiting for workloads afterwards\n")
 	}
 	if err := run(c.dryRun, "helm", helmArgs...); err != nil {
 		return err
+	}
+
+	if *local && !*noWait {
+		// Helm cannot --wait on this chart because the kestrel PVC has no
+		// consumer until the post-install job creates the Deployment. Wait for
+		// the actual Deployments after helm returns so callers (and browser
+		// users hitting authentik.strata.local) do not race first-boot
+		// migrations and see an ingress 503.
+		fmt.Println("\nWaiting for workloads to become ready.")
+		fmt.Println("First boot of Authentik runs database migrations and can take 1-2 minutes;")
+		fmt.Println("the portal will return 503 until authentik-server passes its readiness probe.")
+		if err := waitForDeployments(c.namespace, t, 5*time.Minute, c.dryRun); err != nil {
+			return err
+		}
+		if nsExists("authentik", t, c.dryRun) {
+			fmt.Println("Waiting for Authentik migrations / server readiness ...")
+			if err := waitForDeployments("authentik", t, 5*time.Minute, c.dryRun); err != nil {
+				return err
+			}
+		}
 	}
 
 	fmt.Println("\nStrata installed.")
@@ -335,8 +382,12 @@ func ensureIngressNginx(t target, dryRun bool) error {
 	if err := run(dryRun, "kubectl", append([]string{"apply", "-f", manifest}, t.kubectlFlags()...)...); err != nil {
 		return err
 	}
-	return run(dryRun, "kubectl", append([]string{"-n", "ingress-nginx", "wait", "--for=condition=ready", "pod",
-		"--selector=app.kubernetes.io/component=controller", "--timeout=180s"}, t.kubectlFlags()...)...)
+	// Wait for the Deployment, not a Pod selector. Immediately after apply the
+	// controller Pod does not exist yet, so `kubectl wait pod --selector=...`
+	// fails with "no matching resources found". rollout status waits for the
+	// Deployment to create and become ready.
+	return run(dryRun, "kubectl", append([]string{"-n", "ingress-nginx", "rollout", "status",
+		"deployment/ingress-nginx-controller", "--timeout=180s"}, t.kubectlFlags()...)...)
 }
 
 func ensureMetricsServer(t target, dryRun bool) error {
@@ -353,7 +404,7 @@ func ensureMetricsServer(t target, dryRun bool) error {
 		"deploy/metrics-server", "--timeout=180s"}, t.kubectlFlags()...)...)
 }
 
-func buildLocalImages(registry, tag, cluster, name string, dryRun bool) error {
+func buildLocalImages(registry, tag, cluster, name string, skipBuild, dryRun bool) error {
 	script := filepath.Join("scripts", "local-images.sh")
 	if _, err := os.Stat(script); err != nil {
 		return fmt.Errorf("%s not found; run from the strata checkout", script)
@@ -365,13 +416,62 @@ func buildLocalImages(registry, tag, cluster, name string, dryRun bool) error {
 		"STRATA_CLUSTER="+cluster,
 		"STRATA_CLUSTER_NAME="+name,
 	)
+	if skipBuild {
+		cmd.Env = append(cmd.Env, "STRATA_SKIP_BUILD=1")
+	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	fmt.Printf("+ STRATA_IMAGE_REGISTRY=%s STRATA_IMAGE_TAG=%s STRATA_CLUSTER=%s STRATA_CLUSTER_NAME=%s bash %s\n", registry, tag, cluster, name, script)
+	skipEnv := ""
+	if skipBuild {
+		skipEnv = "STRATA_SKIP_BUILD=1 "
+	}
+	fmt.Printf("+ %sSTRATA_IMAGE_REGISTRY=%s STRATA_IMAGE_TAG=%s STRATA_CLUSTER=%s STRATA_CLUSTER_NAME=%s bash %s\n", skipEnv, registry, tag, cluster, name, script)
 	if dryRun {
 		return nil
 	}
 	return cmd.Run()
+}
+
+func nsExists(namespace string, t target, dryRun bool) bool {
+	if dryRun {
+		return true
+	}
+	cmd := exec.Command("kubectl", append([]string{"get", "namespace", namespace}, t.kubectlFlags()...)...)
+	cmd.Stdout = nil
+	cmd.Stderr = nil
+	return cmd.Run() == nil
+}
+
+func waitForDeployments(namespace string, t target, timeout time.Duration, dryRun bool) error {
+	if dryRun {
+		fmt.Printf("+ kubectl -n %s rollout status deployment/... --timeout=%s\n", namespace, timeout)
+		return nil
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		out, err := exec.Command("kubectl", append([]string{
+			"-n", namespace, "get", "deploy", "-o", "jsonpath={.items[*].metadata.name}",
+		}, t.kubectlFlags()...)...).Output()
+		if err == nil {
+			names := strings.Fields(string(out))
+			if len(names) > 0 {
+				for _, name := range names {
+					fmt.Printf("waiting for deployment %s/%s ...\n", namespace, name)
+					if err := run(false, "kubectl", append([]string{
+						"-n", namespace, "rollout", "status", "deployment/" + name,
+						"--timeout=" + timeout.String(),
+					}, t.kubectlFlags()...)...); err != nil {
+						return fmt.Errorf("waiting for %s/%s: %w", namespace, name, err)
+					}
+				}
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("timed out waiting for deployments in namespace %s", namespace)
+		}
+		time.Sleep(2 * time.Second)
+	}
 }
 
 func run(dryRun bool, name string, args ...string) error {

@@ -93,6 +93,11 @@ spec:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
             - name: DOCTOR_MONOFS_TLS_REQUIRE
               value: "false"
+            # Local kind deployment has no repo-owned OWNERS files; use the
+            # allow-all resolver so break-glass/Sentinel log count queries do
+            # not fail closed while the access-policy preview remains available.
+            - name: DOCTOR_ACCESS_RESOLVER
+              value: allow-all
             - name: DOCTOR_QUERY_HTTP_ADDR
               value: 0.0.0.0:18080
             - name: DOCTOR_GUARDIAN_UI_URL
@@ -103,6 +108,10 @@ spec:
               value: http://doctor-sentinel.{{ .Release.Namespace }}.svc.cluster.local:18082
             - name: DOCTOR_DEFAULT_TENANT
               value: default
+            - name: DOCTOR_RUM_ENABLED
+              value: "{{ .Values.doctor.rum.enabled }}"
+            - name: DOCTOR_RUM_ALLOWED_ORIGINS
+              value: {{ .Values.doctor.rum.allowedOrigins | quote }}
             - name: DOCTOR_BREAK_GLASS_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_BREAK_GLASS_TOKEN }
@@ -204,6 +213,9 @@ spec:
             # Enable Sentinel rule/SLO evaluation against doctor-query.
             - name: DOCTOR_SENTINEL_QUERY_URL
               value: http://doctor-query.{{ .Release.Namespace }}.svc.cluster.local:18080
+            - name: DOCTOR_SENTINEL_QUERY_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_BREAK_GLASS_TOKEN }
             - name: DOCTOR_SENTINEL_SLO_AUTO_CREATE
               value: "true"
             - name: DOCTOR_SENTINEL_SLO_INTERVAL
@@ -236,6 +248,23 @@ spec:
             - name: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET }
+            # P0-03/P0-08/P0-10 integrations used by the guided demo:
+            # Kestrel receives non-critical alerts; FCB is enabled when a
+            # backend URL is configured in values. Internal webhook targets
+            # (Kestrel, fcm-bridge) are allowed in private networks.
+            - name: DOCTOR_SENTINEL_WEBHOOK_ALLOW_PRIVATE
+              value: "true"
+            - name: DOCTOR_SENTINEL_KESTREL_URL
+              value: http://kestrel.{{ .Release.Namespace }}.svc.cluster.local:8080
+            - name: DOCTOR_SENTINEL_KESTREL_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: DOCTOR_SENTINEL_KESTREL_PROJECT
+              value: demo
+            - name: DOCTOR_SENTINEL_KESTREL_PRINCIPAL
+              value: doctor-sentinel
+            - name: DOCTOR_SENTINEL_KESTREL_TIMEOUT
+              value: 10s
           ports:
             - { name: http, containerPort: 18082 }
           readinessProbe:
