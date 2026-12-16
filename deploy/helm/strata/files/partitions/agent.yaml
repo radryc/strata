@@ -109,7 +109,7 @@ spec:
               value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
             - name: MONOFS_PQ_SIGNING_KEY_JSON
               valueFrom:
-                secretKeyRef: { name: strata-pq, key: client-signing.json, optional: true }
+                secretKeyRef: { name: {{ include "strata.pqSecretName" . }}, key: client-signing.json, optional: true }
             - name: MONOFS_HEADLESS
               value: "true"
             - name: MONOFS_MOUNT
@@ -140,7 +140,7 @@ spec:
             - name: AGENT_OIDC_CLIENT_ID
               value: monofs
             - name: AGENT_OIDC_CLIENT_SECRET
-              value: monofs-oidc-secret
+              value: {{ .Values.auth.oidc.clientSecret | quote }}
             - name: AGENT_OIDC_AUDIENCE
               value: monofs
             - name: AGENT_OIDC_SCOPE
@@ -240,7 +240,7 @@ spec:
               value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
             - name: MONOFS_PQ_SIGNING_KEY_JSON
               valueFrom:
-                secretKeyRef: { name: strata-pq, key: client-signing.json, optional: true }
+                secretKeyRef: { name: {{ include "strata.pqSecretName" . }}, key: client-signing.json, optional: true }
             - name: MONOFS_HEADLESS
               value: "true"
             - name: MONOFS_OVERLAY
@@ -272,7 +272,7 @@ spec:
             - name: AGENT_OIDC_CLIENT_ID
               value: monofs
             - name: AGENT_OIDC_CLIENT_SECRET
-              value: monofs-oidc-secret
+              value: {{ .Values.auth.oidc.clientSecret | quote }}
             - name: AGENT_OIDC_AUDIENCE
               value: monofs
             - name: OTEL_ENABLED
@@ -288,6 +288,8 @@ spec:
               value: authorization=Bearer%20$(DOCTOR_INGEST_AUTH_TOKEN)
             - name: OTEL_SERVICE_NAME
               value: agent.lagent-nightwatch
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=agent,guardian.intent=agent,guardian.asset=lagent-nightwatch,guardian.asset.type=Compute,guardian.identity.kind=managed,service.namespace=agent"
           ports:
             - { name: http, containerPort: 8091 }
           readinessProbe:

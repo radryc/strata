@@ -26,7 +26,7 @@ examples, and the documentation that ties the component repositories together.
 deploy/
   helm/strata/               portable Helm chart (substrate + partition bundles)
   bootstrap/                 bootstrap image and partition push scripts
-  partitions/core-sre/       Core SRE bundle baked into the image
+  partitions/legacy-observability/  legacy-observability bundle baked into the image
 examples/
   aws-app/                   sample application for the AWS deployment
   multicloud-monitoring/     AWS + GCP + k8s deployment authored as GitOps state
@@ -93,7 +93,7 @@ instead of creating duplicate deployments.
    metrics-server, and installs the Helm chart with the local image tag.
 3. The chart keeps only the substrate (MonoFS, Guardian, secrets, ingress) and
    ships per-component partition bundles. Its post-install Job pushes the
-   Core SRE, observe-only substrate, and Guardian-owned platform partitions.
+   legacy-observability, observe-only substrate, and Guardian-owned platform partitions.
 4. `./bin/strata up --cluster existing` repeats the chart install against an
    existing kubeconfig.
 5. Applications are onboarded with `guardianctl repo import` (or the Guardian
@@ -126,6 +126,7 @@ at build time, so a deployment is reproducible from the clones created by
 
 ## Related documentation
 
+- [Post-Quantum Encryption Architecture](post-quantum.md) — FIPS 203 ML-KEM-768/1024 TLS, ML-KEM DEK wrapping, ML-DSA-65 commit & backup signatures, and rollout guide
 - [Platform architecture set](architecture/README.md) — component topology, flows, and shared contracts
 - [Platform overview](architecture/platform-overview.md) — what each plane and component does, and how they connect
 - [Local kind stack](local-kind.md)

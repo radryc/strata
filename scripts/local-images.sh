@@ -4,7 +4,7 @@
 #
 # Layout: this script lives in <workspace>/strata/scripts; the sibling repos
 # (monofs, guardian, doctor, lb, agent, kestrel, k8s-top, sse, kvs, prefetcher,
-# sqlagregator, cfg) live in <workspace>.
+# sqlagregator, cfg, atlas) live in <workspace>.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -18,7 +18,7 @@ KVS_REF="${KVS_REF:-a33057cf2ba3c1055eda8fe44a9b5d771c7e857f}"
 export DOCKER_BUILDKIT=1
 
 need() { [ -e "$WORKSPACE/$1" ] || { echo "missing sibling checkout: $WORKSPACE/$1" >&2; exit 1; }; }
-for d in monofs guardian doctor lb agent kestrel k8s-top sse kvs prefetcher cfg sqlagregator; do need "$d"; done
+for d in monofs guardian doctor lb agent kestrel k8s-top sse kvs prefetcher cfg sqlagregator atlas; do need "$d"; done
 
 build() {
   local name="$1"
@@ -84,6 +84,18 @@ for svc in doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall
     --build-arg "DOCTOR_SERVICE=$svc" -t "$REGISTRY/$svc:$TAG" "$WORKSPACE/doctor"
 done
 
+# Atlas builds against the local monofs proto package (for the live
+# GuardianPath store) and monofs' sibling module replacements.
+for t in atlasd atlas-agent atlas-gateway; do
+  build "$t" --target "$t" --build-arg "TARGET=$t" \
+    --build-context "monofs=$WORKSPACE/monofs" \
+    --build-context "kvs=$WORKSPACE/kvs" \
+    --build-context "cfg=$WORKSPACE/cfg" \
+    --build-context "sse=$WORKSPACE/sse" \
+    --build-context "sqlagregator=$WORKSPACE/sqlagregator" \
+    -t "$REGISTRY/$t:$TAG" "$WORKSPACE/atlas"
+done
+
 build "lb-edge" --build-context "kvs=$WORKSPACE/kvs" --build-context "monofs=$WORKSPACE/monofs" \
   -t "$REGISTRY/lb-edge:$TAG" "$WORKSPACE/lb"
 build "kestrel" -t "$REGISTRY/kestrel:$TAG" "$WORKSPACE/kestrel"
@@ -96,7 +108,7 @@ build "lagent-backend" --build-context "prefetcher=$WORKSPACE/prefetcher" \
   --build-arg "MONOFS_CLIENT_IMAGE=$REGISTRY/monofs-client:$TAG" \
   -t "$REGISTRY/lagent-backend:$TAG" "$WORKSPACE/agent/backend"
 
-# The bootstrap image ships guardianctl + the Core SRE and platform partition bundles. The repo
+# The bootstrap image ships guardianctl + the legacy-observability and platform partition bundles. The repo
 # Dockerfile expects the public checkout at the build-context root; adapt the
 # COPY paths for the workspace layout.
 TMP="$(mktemp -d)"
@@ -109,6 +121,7 @@ IMAGES=(
   guardiand guardian-pusher-k8s guardian-chaos guardian-runbook
   doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost
   lb-edge kestrel k8s-top s3-emulator lagent-frontend lagent-backend strata-bootstrap
+  atlasd atlas-agent atlas-gateway
 )
 
 LOAD_IMAGES=()
@@ -120,11 +133,40 @@ for img in "${IMAGES[@]}"; do
   fi
 done
 
+# External upstream image used by the chart's central OTel collector. It is
+# not prefixed with $REGISTRY, so load it separately when it exists locally.
+OTEL_COLLECTOR_IMAGE="${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.121.0}"
+
+load_external_image() {
+  local image="$1"
+  if ! docker image inspect "$image" >/dev/null 2>&1; then
+    echo "warning: $image not present locally; the cluster will pull it or use an existing copy" >&2
+    return 0
+  fi
+  case "$CLUSTER" in
+    kind)
+      # The multi-arch upstream manifest can make `kind load` fail with a
+      # missing digest; save/import the single-platform image directly.
+      local tar
+      tar="$(mktemp --suffix=.tar)"
+      docker save "$image" -o "$tar"
+      for node in $(kind get nodes --name "$CLUSTER_NAME"); do
+        docker exec -i "$node" ctr --namespace=k8s.io images import - < "$tar" >/dev/null
+      done
+      rm -f "$tar"
+      ;;
+    k3d)
+      k3d image import -c "$CLUSTER_NAME" "$image"
+      ;;
+  esac
+}
+
 case "$CLUSTER" in
   kind)
     for img in "${LOAD_IMAGES[@]}"; do
       kind load docker-image "$REGISTRY/$img:$TAG" --name "$CLUSTER_NAME"
     done
+    load_external_image "$OTEL_COLLECTOR_IMAGE"
     ;;
   k3d)
     if [ ${#LOAD_IMAGES[@]} -eq 0 ]; then
@@ -134,6 +176,7 @@ case "$CLUSTER" in
     args=()
     for img in "${LOAD_IMAGES[@]}"; do args+=("$REGISTRY/$img:$TAG"); done
     k3d image import -c "$CLUSTER_NAME" "${args[@]}"
+    load_external_image "$OTEL_COLLECTOR_IMAGE"
     ;;
   existing)
     echo "warning: STRATA_CLUSTER=existing; push the images to $REGISTRY instead of loading them" >&2

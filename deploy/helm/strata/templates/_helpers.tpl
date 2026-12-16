@@ -10,6 +10,40 @@ strata-secrets
 {{- end -}}
 {{- end -}}
 
+{{- define "strata.pqSecretName" -}}
+{{- if and .Values.pq .Values.pq.existingSecret -}}
+{{- .Values.pq.existingSecret -}}
+{{- else -}}
+strata-pq
+{{- end -}}
+{{- end -}}
+
+{{/*
+OpenTelemetry collector addresses. The collector runs in its own `otel`
+namespace so the canonical in-cluster endpoint
+otel-collector.otel.svc.cluster.local:4317 resolves for Atlas, Guardian-managed
+Compute assets, and chart workloads.
+*/}}
+{{- define "strata.otelCollectorName" -}}
+{{- .Values.otelCollector.name | default "otel-collector" -}}
+{{- end -}}
+
+{{- define "strata.otelCollectorNamespace" -}}
+{{- .Values.otelCollector.namespace | default "otel" -}}
+{{- end -}}
+
+{{- define "strata.otelGrpcHostPort" -}}
+{{- printf "%s.%s.svc.cluster.local:%v" (include "strata.otelCollectorName" .) (include "strata.otelCollectorNamespace" .) (.Values.otelCollector.grpcPort | default 4317) -}}
+{{- end -}}
+
+{{- define "strata.otelGrpcEndpoint" -}}
+{{- printf "http://%s" (include "strata.otelGrpcHostPort" .) -}}
+{{- end -}}
+
+{{- define "strata.otelTracesEndpoint" -}}
+{{- printf "http://%s.%s.svc.cluster.local:%v/v1/traces" (include "strata.otelCollectorName" .) (include "strata.otelCollectorNamespace" .) (.Values.otelCollector.httpPort | default 4318) -}}
+{{- end -}}
+
 {{/*
 S3 endpoint used by the MonoFS fetchers. Defaults to the bundled path-style
 s3-emulator Service; set monofs.objectStorage.endpoint to use an external
@@ -50,9 +84,9 @@ Usage: include "strata.secretValue" (list $root $existing $key $provided)
 
 {{/*
 partitionBundle renders a ConfigMap that contains one Guardian partition bundle:
-config.yaml, intent.yaml, and payload.yaml. The payload is the chart-rendered
-Kubernetes manifest from files/partitions/<name>.yaml, so Helm stays the values
-renderer while Guardian owns the applied resources.
+config.hcl, intent.hcl, and payload.yaml. Partition definitions use Terraform/HCL
+syntax; Helm remains the values renderer and Kubernetes manifest packager while
+Guardian owns the applied resources.
 
 Usage:
   include "strata.partitionBundle" (dict
@@ -70,6 +104,11 @@ Usage:
 {{- $role := .role -}}
 {{- $namespace := .namespace -}}
 {{- $payloadNamespace := .payloadNamespace -}}
+{{- $poolSetEnabled := and $root.Values.atlas.enabled $root.Values.atlas.defaultPoolSet.enabled $root.Values.atlas.defaultPoolSet.bindPartitions -}}
+{{- $poolSet := $root.Values.atlas.defaultPoolSet.name | default "default" -}}
+{{- $homePool := $root.Values.atlas.defaultPoolSet.homePool | default $root.Values.atlas.pool | default "aws-eu" -}}
+{{- $pusherName := $root.Values.guardian.pusherName | default "k8s-main" -}}
+{{- $clusterName := $root.Values.guardian.clusterName | default "prod-aws-eu-1" -}}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -81,63 +120,83 @@ metadata:
     app.kubernetes.io/instance: {{ $root.Release.Name }}
     strata.io/partition-bundle: "true"
 data:
-  config.yaml: |
-    apiVersion: guardian/v1alpha1
-    kind: Partition
-    metadata:
-      name: {{ $name }}
-      labels:
-        role: {{ $role }}
-    spec:
-      defaults:
-        probes:
-          enabled: true
-          allowExternal: true
-      deletionPolicy: destroy
-      reconciliation:
-        mode: auto
-        interval: 1m
-      labels:
-        stack: k8s
-        component: {{ $name }}
-        topology: kubernetes
-        managedBy: guardian
-  intent.yaml: |
-    apiVersion: guardian/v1alpha1
-    kind: Intent
-    metadata:
-      name: platform
-    spec:
-      intentType: standard
-      targetPusher: k8s-main
-      target:
-        cluster: k8s-main
-        namespace: {{ $namespace }}
-      locked: false
-      assets:
-        - type: K8sResource
-          name: payload
-          payload:
-            k8s: /partitions/{{ $name }}/payloads/platform.yaml
-          properties:
-            namespace: {{ $payloadNamespace | quote }}
-    {{- range $probe := .probes }}
-        - type: Probe
-          name: {{ $probe.name }}-health
-          dependsOn:
-            - payload
-          properties:
-            type: {{ $probe.type }}
-    {{- if eq $probe.type "http" }}
-            url: {{ $probe.url }}
-    {{- else }}
-            address: {{ $probe.address }}
-            port: {{ $probe.port }}
-    {{- end }}
-            interval: 30s
-            timeout: 3s
-            retries: 2
-    {{- end }}
+  config.hcl: |
+    partition {{ $name | quote }} {
+      metadata {
+        labels = {
+          role = {{ $role | quote }}
+        }
+      }
+      deletion_policy = "destroy"
+      reconciliation {
+        mode     = "auto"
+        interval = "1m"
+      }
+      sets = ["Core SRE"]
+      labels = {
+        stack      = "k8s"
+        component  = {{ $name | quote }}
+        topology   = "kubernetes"
+        managedBy  = "guardian"
+      }
+      defaults {
+        probes {
+          enabled        = true
+          allow_external = true
+        }
+{{- if $poolSetEnabled }}
+        capacity {
+          pool_set                = {{ $poolSet | quote }}
+          home_pool               = {{ $homePool | quote }}
+          strategy                = {{ $root.Values.atlas.defaultPoolSet.strategy | default "locality-first-waterfall" | quote }}
+          min_warm_per_spill_pool = {{ $root.Values.atlas.defaultPoolSet.minWarmPerSpillPool | default 0 }}
+          max_hourly_spend_usd    = {{ $root.Values.atlas.defaultPoolSet.maxHourlySpendUsd | default 0 }}
+          version_skew_policy     = {{ $root.Values.atlas.defaultPoolSet.versionSkewPolicy | default "strict" | quote }}
+        }
+{{- end }}
+      }
+    }
+  intent.hcl: |
+    intent "platform" {
+      intent_type = "standard"
+{{- if not $poolSetEnabled }}
+      target_pusher = {{ $pusherName | quote }}
+{{- end }}
+      locked = false
+      target {
+{{- if not $poolSetEnabled }}
+        cluster = {{ $clusterName | quote }}
+{{- end }}
+        namespace = {{ $namespace | quote }}
+      }
+      asset "payload" {
+        type = "K8sResource"
+        payload = {
+          k8s = "/partitions/{{ $name }}/payloads/platform.yaml"
+        }
+        properties = {
+          namespace = {{ $payloadNamespace | quote }}
+        }
+      }
+{{- range $probe := .probes }}
+      asset "{{ $probe.name }}-health" {
+        type       = "Probe"
+        depends_on = ["payload"]
+        properties = {
+          type = {{ $probe.type | quote }}
+{{- if eq $probe.type "http" }}
+          url = {{ $probe.url | quote }}
+{{- else }}
+          address = {{ $probe.address | quote }}
+          port    = {{ $probe.port }}
+{{- end }}
+          interval = "30s"
+          timeout  = "3s"
+          retries  = 2
+        }
+      }
+{{- end }}
+    }
   payload.yaml: |
 {{ tpl ($root.Files.Get (printf "files/partitions/%s.yaml" $name)) $root | indent 4 }}
 {{- end -}}

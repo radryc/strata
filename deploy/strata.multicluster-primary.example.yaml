@@ -1,0 +1,90 @@
+# Primary cluster values for a two-cluster Atlas default pool set.
+#
+# Apply with:
+#   helm upgrade --install strata ./deploy/helm/strata -n strata --create-namespace \
+#     -f deploy/strata.multicluster-primary.example.yaml
+# or:
+#   ./bin/strata up --cluster kind --name strata-dev \
+#     --values deploy/strata.multicluster-primary.example.yaml
+#
+# Replace 172.18.0.3 with the region-b node IP (for kind:
+#   docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' strata-region-b-control-plane).
+# The primary atlasd mirrors /atlas/v1 into region-b's MonoFS router so the
+# placement and pool-set state is visible to the secondary cluster's Guardian.
+atlas:
+  enabled: true
+  gatewayEnabled: true
+  pool: aws-eu
+  clusterName: prod-aws-eu-1
+  ownedPools: aws-eu
+  # Optional NodePort for remote atlas-agents (region-b).
+  grpcExternal:
+    enabled: true
+    nodePort: 30089
+  # Mirror /atlas/v1 to region-b's MonoFS router NodePort.
+  replicaMonofsRouter: 172.18.0.3:30090
+  defaultPoolSet:
+    enabled: true
+    name: default
+    tenant: default
+    homePool: aws-eu
+    minWarmPerSpillPool: 1
+    versionSkewPolicy: strict
+    bindPartitions: true
+    bindPlatformPartitions: false
+    pools:
+      - name: aws-eu
+        cloud: aws
+        region: eu-west-1
+        marketTier: reserved
+        residencyTags: [eu]
+        pusherRef: k8s-main
+        clusterName: prod-aws-eu-1
+        ingressEndpoint: https://atlas.strata.local
+        tlsSAN: spiffe://strata/cluster/prod-aws-eu-1/pool/aws-eu
+        capacityCeiling:
+          cpuMillicores: 32000
+          memoryBytes: 137438953472
+        rate:
+          vcpuHourlyUsd: 0.05
+          memoryGiBHourlyUsd: 0.005
+          egressUsdPerGbTo:
+            eu-west-1: 0
+            europe-west1: 0.02
+      - name: gcp-eu
+        cloud: gcp
+        region: europe-west1
+        marketTier: spot
+        residencyTags: [eu]
+        pusherRef: k8s-gcp-eu
+        clusterName: prod-gcp-eu-1
+        ingressEndpoint: https://atlas-gateway.strata.local
+        tlsSAN: spiffe://strata/cluster/prod-gcp-eu-1/pool/gcp-eu
+        capacityCeiling:
+          cpuMillicores: 64000
+          memoryBytes: 274877906944
+        rate:
+          vcpuHourlyUsd: 0.01
+          memoryGiBHourlyUsd: 0.002
+          egressUsdPerGbTo:
+            eu-west-1: 0.02
+            europe-west1: 0
+monofs:
+  # NodePort gRPC router endpoint consumed by region-b's Guardian pusher and
+  # optionally by Atlas replication mirrors.
+  routerExternal:
+    enabled: true
+    nodePort: 30091
+  # Publish the storage nodes so a remote Guardian pusher can call them via
+  # the router-advertised external addresses. Replace the host with the
+  # primary kind container IP (here 172.18.0.2).
+  nodeExternal:
+    enabled: true
+    host: 172.18.0.2
+    nodePortBase: 30100
+guardian:
+  pusherName: k8s-main
+  clusterName: prod-aws-eu-1
+  # Region-b's pusher reads the shared primary Guardian queue store.
+  extraPushers:
+    - k8s-gcp-eu

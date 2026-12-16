@@ -56,7 +56,7 @@ spec:
             - name: KESTREL_OIDC_CLIENT_ID
               value: {{ .Values.kestrel.oidc.clientId | quote }}
             - name: KESTREL_OIDC_CLIENT_SECRET
-              value: {{ .Values.kestrel.oidc.clientSecret | quote }}
+              value: {{ default .Values.kestrel.oidc.clientSecret .Values.auth.oidc.clientSecret | quote }}
             - name: KESTREL_OIDC_REDIRECT_URL
               value: {{ printf "http://%s/auth/callback" .Values.kestrel.host | quote }}
             - name: KESTREL_OIDC_AUTH_URL
@@ -73,6 +73,8 @@ spec:
               value: {{ printf "http://%s" .Values.kestrel.host | quote }}
             - name: KESTREL_LOG_LEVEL
               value: info
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
           ports:
             - { name: http, containerPort: 8080 }
           readinessProbe:

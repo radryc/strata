@@ -49,6 +49,8 @@ spec:
             - --workers=2
             - --queue-size=100
           env:
+            # MonoFS is Doctor's storage backend; keep self-telemetry off to
+            # avoid a Doctor -> MonoFS -> collector feedback loop.
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: MONOFS_TOKEN

@@ -59,6 +59,8 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ $.Values.tls.pqc }}"
+            # MonoFS is Doctor's storage backend; keep self-telemetry off to
+            # avoid a Doctor -> MonoFS -> collector feedback loop.
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: MONOFS_ENCRYPTION_KEY
@@ -66,10 +68,10 @@ spec:
                 secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_ENCRYPTION_KEY }
             - name: MONOFS_PQ_KEM_KEY_JSON
               valueFrom:
-                secretKeyRef: { name: strata-pq, key: at-rest.kem.json, optional: true }
+                secretKeyRef: { name: {{ include "strata.pqSecretName" $ }}, key: at-rest.kem.json, optional: true }
             - name: MONOFS_PQ_WRAPPED_DEK_B64
               valueFrom:
-                secretKeyRef: { name: strata-pq, key: at-rest.dek.wrapped.b64, optional: true }
+                secretKeyRef: { name: {{ include "strata.pqSecretName" $ }}, key: at-rest.dek.wrapped.b64, optional: true }
             - name: MONOFS_S3_REGION
               value: {{ $.Values.monofs.objectStorage.region | quote }}
             - name: MONOFS_S3_BUCKET

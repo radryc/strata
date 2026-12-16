@@ -14,15 +14,65 @@ images:
   pullSecrets: []
 
 tls:
-  # Post-quantum TLS preference for Strata components.
+  # Post-quantum TLS 1.3 key-exchange policy for all Strata components
+  # (X25519MLKEM768, SecP256r1MLKEM768, SecP384r1MLKEM1024):
+  #   off | preferred | required
   pqc: preferred
 
+pq:
+  # Provision or reference the post-quantum key bundle Secret (strata-pq)
+  # containing X25519+ML-KEM-768 DEK wrapping keys and Ed25519+ML-DSA-65
+  # commit signing/verifier keys.
+  enabled: true
+  # Use a pre-existing Secret (recommended in production) instead of
+  # chart-managed values.
+  existingSecret: ""
+  # Optional inline bundle values (populated from monofs-pqkey). Empty
+  # values preserve any keys already present in an existing Secret.
+  kemKeyJson: ""
+  wrappedDekB64: ""
+  verifierJson: ""
+  clientSigningJson: ""
+
 guardian:
-  # Direct UI/API access in the local chart. Set true and configure OIDC in
-  # production to require authentication for UI/API reads and mutations.
-  requireUiAuth: false
+  # Require authenticated sessions/OIDC for Guardian UI/API reads and
+  # mutations. The chart wires Guardian to the configured OIDC provider below.
+  requireUiAuth: true
+  # OIDC groups that confer platform admin rights for Guardian UI/API reads
+  # and mutations (used when no repo-managed access policy is loaded).
+  adminGroups: "authentik Admins,strata-admins,strata-admin"
+  # Explicit local/bootstrap escape hatch only. Leave false so mutations fail
+  # closed when no enforcing access policy is loaded.
+  allowUnpolicedMutations: false
+  # Allow privileged containers, added capabilities, host namespaces, host
+  # mounts, and secret mounts in Guardian workloads. Leave false; opt in only
+  # for trusted platform assets that genuinely need them.
+  allowUnsafeWorkloads: false
+  # Identity of this cluster's Kubernetes pusher and Guardian target cluster.
+  # The clusterName must match the Atlas CapacityPool kubernetes.clusterName
+  # for partitions bound to capacity pools (the pusher claims only tasks whose
+  # target cluster and pusher name match). Override on a secondary cluster.
+  pusherName: k8s-main
+  clusterName: prod-aws-eu-1
+  # Keep the chart-rendered local pusher Deployment. Disable when this release
+  # only registers extra remote pushers.
+  pusherEnabled: true
+  # Optional override for the local pusher's MonoFS router (for example a
+  # primary cluster's NodePort when this cluster joins a shared Guardian queue).
+  pusherMonofsRouter: ""
+  # Extra pusher names advertised by guardiand (GUARDIAN_PUSHERS), e.g.
+  # [k8s-gcp-eu] on the primary cluster when a remote pusher consumes its queue.
+  extraPushers: []
+  # Additional pusher Deployments in this cluster that consume another
+  # cluster's Guardian queue. Useful for a secondary cluster that runs the
+  # k8s-gcp-eu pusher for a primary cluster's fan-out.
+  # Each item: { name, cluster, monofsRouter, monofsTokenSecretKey?, otelDoctorUrl? }
+  remotePushers: []
 
 monofs:
+  # OIDC groups that confer MonoFS administrator rights (control-plane
+  # endpoints and access to all repositories when no access policy is loaded).
+  adminGroups: "authentik Admins,strata-admins,strata-admin"
   # Empty string uses the cluster's default StorageClass.
   storageClassName: ""
   storageSize: 5Gi
@@ -61,10 +111,52 @@ monofs:
     secretKey: ""
   # Reject commits without a PQ signature (leave false for a first install).
   pqRequireCommitSig: false
+  # Optional NodePort Service exposing the MonoFS router gRPC port for
+  # cross-cluster Guardian pushers and Atlas replication mirrors.
+  routerExternal:
+    enabled: false
+    nodePort: 30090
+  # Optional external node addresses for cross-cluster Guardian pushers.
+  # When enabled, each storage node gets a NodePort Service and the router
+  # advertises host:<nodePortBase+i> in --external-addrs. Remote pushers set
+  # GUARDIAN_MONOFS_USE_EXTERNAL_ADDRESSES=true to dial those endpoints.
+  nodeExternal:
+    enabled: false
+    host: ""
+    nodePortBase: 30100
   logquery:
     # DuckDB sidecar. Supported on amd64 and arm64; disable only to save
     # resources (MonoFS falls back to the native log engine).
     enabled: true
+
+otelCollector:
+  # Central OTLP collector at the canonical in-cluster address used by Atlas,
+  # Guardian-injected Compute envs, and the chart workloads:
+  # otel-collector.otel.svc.cluster.local:4317 (gRPC) / :4318 (HTTP).
+  enabled: true
+  createNamespace: true
+  namespace: otel
+  name: otel-collector
+  # Pin a working contrib build (0.116.0 fails with a missing dynamic loader).
+  image: otel/opentelemetry-collector-contrib:0.121.0
+  imagePullPolicy: IfNotPresent
+  grpcPort: 4317
+  httpPort: 4318
+  healthPort: 13133
+  metricsPort: 8888
+  # Doctor ingest receiver. Empty uses doctor-ingest.<release-namespace>:4317.
+  doctorEndpoint: ""
+  doctorGrpcPort: 4317
+  tenant: default
+  memoryLimitMiB: 400
+  memorySpikeLimitMiB: 100
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 features:
   search: true
@@ -161,12 +253,119 @@ runbook:
     allowScript: false
     scriptImages: []
 
+# P0-32 Atlas active multi-cloud capacity management. Dark-shipped by default:
+# Phase 1 deploys atlasd + atlas-agent when enabled=false -> flip to true after
+# validating observe-mode traces.
+atlas:
+  enabled: false
+  mode: observe
+  gatewayEnabled: false
+  host: atlas.strata.local
+  gatewayHost: atlas-gateway.strata.local
+  httpPort: 8088
+  grpcPort: 8089
+  # Optional external control-plane address for agents/gateways in another
+  # cluster (e.g. a remote region pointing at a primary atlasd NodePort).
+  # Empty uses the in-cluster atlasd Service.
+  atlasdAddr: ""
+  # Optional HTTP API base URL used by Guardiand to read CapacityPoolSets.
+  # Empty uses the in-cluster atlasd Service.
+  apiUrl: ""
+  # Optional NodePort Service exposing atlasd gRPC for remote agents.
+  grpcExternal:
+    enabled: false
+    nodePort: 30089
+  gatewayPort: 8080
+  pool: aws-eu
+  clusterName: prod-aws-eu-1
+  ownedPools: aws-eu
+  homePool: ""
+  gatewayName: ""
+  gatewayNamespace: ""
+  localTier2Service: ""
+  caConfigMap: strata-tlsx-ca
+  poolEndpoints: "{}"
+  reconcileInterval: 5s
+  supplyInterval: 5s
+  storageSize: 1Gi
+  storageClassName: ""
+  token: ""
+  # Live MonoFS store backend for /atlas/v1. Empty defaults to the in-cluster
+  # monofs-router Service; set to "local" to use the PVC filesystem fallback.
+  monofsRouter: ""
+  monofsAllowPlaintext: "true"
+  tenant: default
+  # Doctor query URL/token for timeline emission, cost blending and joins gate.
+  # Empty uses the in-cluster doctor-query Service and break-glass token.
+  doctorUrl: ""
+  costBlend: "false"
+  joinsGate: "false"
+  haMode: "single"
+  region: ""
+  leaseTTL: 15s
+  # Optional cross-region mirror target (filesystem root or peer MonoFS router).
+  replicaDir: ""
+  replicaMonofsRouter: ""
+  gossipListen: ""
+  gossipPeers: ""
+  gossipToken: ""
+  fallbackConfig: ""
+  # Default Atlas pool set. When enabled the chart seeds CapacityPool,
+  # PoolRate, and CapacityPoolSet objects through atlasd and binds the default
+  # Guardian-owned partitions to that pool set. Add a second entry to pools to
+  # fan default partitions out across two clusters.
+  defaultPoolSet:
+    enabled: false
+    name: default
+    tenant: default
+    # Empty uses atlas.pool. Must name one of the pools below.
+    homePool: ""
+    strategy: locality-first-waterfall
+    versionSkewPolicy: strict
+    minWarmPerSpillPool: 0
+    maxHourlySpendUsd: 0
+    poolPriority: [reserved, on-prem, spot, on-demand, api]
+    # Bind default Guardian-owned workload partitions (valkey, authentik,
+    # doctor, lb, agent, kestrel, backup, chaos, runbook) to the pool set.
+    bindPartitions: true
+    # Optionally bind observe-only platform partitions too. Not recommended
+    # across clusters because each component is chart-managed in its own
+    # cluster; enable only when every pool runs the chart substrate.
+    bindPlatformPartitions: false
+    # Pools seeded into Atlas. Each entry becomes a CapacityPool plus a
+    # bootstrap PoolRate. `rate` values are optional (default 0).
+    pools:
+      - name: aws-eu
+        cloud: aws
+        region: eu-west-1
+        marketTier: reserved
+        residencyTags: [eu]
+        pusherRef: k8s-main
+        clusterName: prod-aws-eu-1
+        ingressEndpoint: https://atlas.strata.local
+        tlsSAN: spiffe://strata/cluster/prod-aws-eu-1/pool/aws-eu
+        capacityCeiling:
+          cpuMillicores: 32000
+          memoryBytes: 137438953472
+        rate:
+          vcpuHourlyUsd: 0.05
+          memoryGiBHourlyUsd: 0.005
+          egressUsdPerGbTo:
+            eu-west-1: 0
+            europe-west1: 0.02
+
 agent:
   enabled: true
   llm:
     # Any OpenAI-compatible endpoint. The agent starts even if it is down.
     baseUrl: http://host.docker.internal:11434
     model: llama3.1
+
+prometheusBasicAuth:
+  # The chart protects the Prometheus ingress with nginx basic auth. Empty
+  # password generates and preserves a random password on first install.
+  user: admin
+  password: ""
 
 ingress:
   enabled: true
@@ -205,13 +404,18 @@ ingress:
 authentik:
   enabled: true
   host: authentik.strata.local
-  # Development defaults. Override or use a secret manager in production.
-  secretKey: dev-authentik-secret-key-change-me-0123456789abcdef
-  postgresPassword: authentik
-  bootstrapPassword: password
+  # Empty values are generated randomly on first install and preserved from
+  # the existing authentik Secret on upgrades. Set explicitly to manage them
+  # externally (recommended in production).
+  secretKey: ""
+  postgresPassword: ""
+  bootstrapPassword: ""
   bootstrapEmail: admin@example.com
-  bootstrapToken: dev-authentik-bootstrap-token
-  oidcClientSecret: monofs-oidc-secret
+  bootstrapToken: ""
+  # High-entropy OIDC client secret. `strata up` generates and preserves a
+  # random value when no --values file is supplied. Set explicitly for Helm
+  # installs; replace with per-app clients/secrets in production.
+  oidcClientSecret: ""
 
 kestrel:
   enabled: true
@@ -222,22 +426,29 @@ kestrel:
   oidc:
     issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
     clientId: monofs
-    clientSecret: monofs-oidc-secret
+    # Defaults to auth.oidc.clientSecret when empty.
+    clientSecret: ""
     authUrl: http://authentik.strata.local/application/o/authorize/
     tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
 
-coreSre:
-  # Pushes the Core SRE observability partition (k8s-top, Prometheus,
-  # Grafana) through Guardian after install/upgrade.
-  enabled: true
+legacyObservability:
+  # Pushes the legacy-observability partition (k8s-top, Prometheus, Grafana)
+  # through Guardian after install/upgrade. Defaults to true when omitted;
+  # the deprecated `coreSre.enabled` key is accepted as an alias.
+  enabled: null
 
 partitions:
+  # Master switch for the chart post-install partition push Job and its
+  # ConfigMaps. Set false on a secondary cluster that creates local PVCs but
+  # lets the primary Guardian fan out partitions through Atlas.
+  enabled: true
   platform:
     # Push observe-only partitions for the Helm substrate (`guardian`,
-    # `monofs`, and `monofs-search`). They use observeExisting assets, so they
-    # adopt the chart-managed Deployments. Note that Valkey, Authentik, Doctor,
-    # LB, Agent, and Kestrel are owned by their own Guardian partitions
-    # regardless of this flag.
+    # `monofs`, `monofs-search`, plus `atlas`/`atlas-gateway` and the
+    # `opentelemetry` collector when enabled). They use observeExisting
+    # assets, so they adopt the chart-managed Deployments. Note that Valkey,
+    # Authentik, Doctor, LB, Agent, and Kestrel are owned by their own Guardian
+    # partitions regardless of this flag.
     enabled: true
 
 auth:
@@ -247,9 +458,11 @@ auth:
     issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
     audience: monofs
     clientId: monofs
-    clientSecret: monofs-oidc-secret
+    # Generated/preserved by `strata up`; set explicitly for Helm installs.
+    clientSecret: ""
     monofsRedirectURL: http://monofs.strata.local/auth/callback
     doctorRedirectURL: http://doctor.strata.local/auth/callback
+    guardianRedirectURL: http://guardian.strata.local/auth/callback
     authUrl: http://authentik.strata.local/application/o/authorize/
     tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
     endSessionUrl: http://authentik.strata.local/application/o/monofs/end-session/
@@ -278,3 +491,4 @@ secrets:
   backupDrillSecret: ""
   backupApprovalKey: ""
   monofsAdminToken: ""
+  atlasToken: ""

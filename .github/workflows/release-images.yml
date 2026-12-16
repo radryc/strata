@@ -66,6 +66,9 @@ jobs:
           - { name: kestrel,            repo: kestrel,  path: kestrel,  context: kestrel,  file: Dockerfile }
           - { name: k8s-top,            repo: k8s-top,  path: k8s-top,  context: k8s-top,  file: Dockerfile }
           - { name: s3-emulator,        repo: strata,   path: strata,   context: .,         file: deploy/s3-emulator/Dockerfile }
+          - { name: atlasd,             repo: atlas,    path: atlas,    context: atlas,     file: Dockerfile, target: atlasd, contexts: "monofs=monofs\nkvs=kvs\ncfg=cfg\nsse=sse\nsqlagregator=sqlagregator" }
+          - { name: atlas-agent,        repo: atlas,    path: atlas,    context: atlas,     file: Dockerfile, target: atlas-agent, contexts: "monofs=monofs\nkvs=kvs\ncfg=cfg\nsse=sse\nsqlagregator=sqlagregator" }
+          - { name: atlas-gateway,      repo: atlas,    path: atlas,    context: atlas,     file: Dockerfile, target: atlas-gateway, contexts: "monofs=monofs\nkvs=kvs\ncfg=cfg\nsse=sse\nsqlagregator=sqlagregator" }
     steps:
       - uses: actions/checkout@v4
       - if: matrix.repo != 'strata'
@@ -83,6 +86,10 @@ jobs:
         with: { repository: radryc/sse, path: sse }
       - uses: actions/checkout@v4
         with: { repository: radryc/kvs, path: kvs }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/cfg, path: cfg }
+      - uses: actions/checkout@v4
+        with: { repository: radryc/sqlagregator, path: sqlagregator }
       - uses: actions/checkout@v4
         with: { repository: radryc/prefetcher, path: prefetcher }
       - name: Ensure multi-arch build args

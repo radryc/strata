@@ -12,8 +12,8 @@ onboarding-app/
 │   ├── go.mod
 │   └── main.go
 └── guardian/partitions/onboarding-app/       # dedicated partition
-    ├── config.yaml
-    └── intents/app.yaml
+    ├── partition.hcl
+    └── intents/app.hcl
 ```
 
 ## Build the image
@@ -25,7 +25,7 @@ docker build -t ghcr.io/your-org/onboarding-app:dev ./app
 docker push ghcr.io/your-org/onboarding-app:dev
 ```
 
-Edit `guardian/partitions/onboarding-app/intents/app.yaml` and replace
+Edit `guardian/partitions/onboarding-app/intents/app.hcl` and replace
 `ghcr.io/your-org/onboarding-app:latest` with the tag you pushed. The checked-in
 intent keeps a placeholder image on purpose. The prepared partition under
 `bootstrap/partitions/onboarding-app` uses the `__APP_IMAGE__` placeholder
@@ -42,7 +42,7 @@ kind load docker-image strata/onboarding-app:dev --name strata-dev
 
 # The checked-in intent targets ghcr.io/your-org/onboarding-app:latest, and
 # onboard-app.sh pushes the files as-is (it does not render placeholders).
-# Edit examples/onboarding-app/guardian/partitions/onboarding-app/intents/app.yaml
+# Edit examples/onboarding-app/guardian/partitions/onboarding-app/intents/app.hcl
 # and set image: strata/onboarding-app:dev before pushing.
 ./scripts/onboard-app.sh --repo "$PWD/examples/onboarding-app"
 ```

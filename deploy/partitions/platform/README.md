@@ -1,21 +1,27 @@
 # Platform partitions
 
-Observe-only partitions for the two components Helm still owns: MonoFS (the
-storage substrate) and Guardian (the control plane). Each bundle adopts the
-chart-managed Deployment with `observeExisting: true`, so pushing these
-partitions never duplicates or fights the Helm release. What you get in the
-Guardian UI is one row per substrate component with its own assets, drift
-report, and health probes.
+Observe-only partitions for the components Helm still owns: MonoFS (the
+storage substrate), Guardian (the control plane), Atlas, and the central
+OpenTelemetry collector. Partition definitions use Terraform/HCL
+(`partition.hcl`, `intents/platform.hcl`, `variables.hcl`) with compile-time
+bootstrap values supplied through `terraform.tfvars`. Each bundle adopts the chart-managed Deployment with
+`observeExisting: true`, so pushing these partitions never duplicates or fights
+the Helm release. What you get in the Guardian UI is one row per substrate
+component with its own assets, drift report, and health probes.
 
 | Directory | Partition | Assets |
 |---|---|---|
 | `guardian/` | `guardian` | `guardiand`, `guardian-pusher-k8s` |
 | `monofs/` | `monofs` | `monofs-server` (node-a alias), `node-b`, `node-c`, `monofs-router` (router-a alias), `router-b`, `monofs-fetcher` (fetcher-a alias), `fetcher-b`, `monofs-s3` |
 | `monofs-search/` | `monofs-search` | `monofs-search` |
+| `atlas/` | `atlas` | `atlasd` |
+| `atlas-gateway/` | `atlas-gateway` | `atlas-gateway` (pushed when `atlas.gatewayEnabled=true`) |
+| `opentelemetry/` | `opentelemetry` | `otel-collector` (role `observability`) |
 
 Everything else — Valkey, Authentik, Doctor, LB, Agent, Kestrel, backups,
-chaos, and the runbook worker — is **owned** by Guardian through chart-rendered
-partition bundles (`files/partitions/*.yaml` in the Helm chart). Those are
+chaos, and the runbook worker — is **owned** by Guardian through Helm-rendered
+HCL partition bundles (`config.hcl` + `intent.hcl` in the chart ConfigMaps;
+their Kubernetes payload templates remain `files/partitions/*.yaml`). Those are
 pushed by the same post-install Job and do not appear in this directory.
 
 Push the observe-only partitions by hand (after port-forwarding the router and
@@ -29,9 +35,12 @@ export GUARDIAN_MONOFS_ALLOW_PLAINTEXT=true
 export STRATA_NAMESPACE=strata
 export STRATA_IMAGE_REGISTRY=ghcr.io/radryc/strata
 export STRATA_IMAGE_TAG=v0.1.0
-export STRATA_PLATFORM_PARTITIONS="guardian monofs monofs-search"
+export STRATA_PLATFORM_DIR=./deploy/partitions/platform
+export STRATA_PLATFORM_PARTITIONS="guardian monofs monofs-search atlas atlas-gateway opentelemetry"
+export STRATA_LEGACY_OBSERVABILITY=false
+export STRATA_GENERATED_PARTITIONS=""
 
-./deploy/bootstrap/push-platform-partitions.sh
+./deploy/bootstrap/push-partitions.sh
 ```
 
 MonoFS defaults to a distributed raft layout in the chart: three storage nodes

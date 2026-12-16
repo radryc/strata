@@ -1,0 +1,73 @@
+# Secondary cluster values (region-b) that joins the primary Atlas pool set.
+#
+# Apply with:
+#   helm upgrade --install strata ./deploy/helm/strata -n strata --create-namespace \
+#     -f deploy/strata.multicluster-secondary.example.yaml
+# or:
+#   ./bin/strata up --cluster kind --name strata-region-b --skip-cluster \
+#     --atlas-default-poolset=false --values deploy/strata.multicluster-secondary.example.yaml
+#
+# The secondary cluster keeps its local chart substrate (so Helm owns its
+# PVCs/secrets) and runs a remote Guardian pusher that consumes the primary
+# cluster's k8s-gcp-eu queue. Its atlas-agent reports supply for gcp-eu to the
+# primary atlasd. Default partitions are NOT re-seeded locally.
+atlas:
+  enabled: true
+  gatewayEnabled: false
+  pool: gcp-eu
+  clusterName: prod-gcp-eu-1
+  ownedPools: gcp-eu
+  # Primary atlasd NodePort (kind node IP:30089). Replace 172.18.0.2 with the
+  # primary node IP from docker inspect.
+  atlasdAddr: 172.18.0.2:30089
+  defaultPoolSet:
+    enabled: false
+  # Local mirror target is optional on the secondary; the primary can mirror
+  # /atlas/v1 into this cluster's MonoFS via replicaMonofsRouter.
+  replicaMonofsRouter: ""
+monofs:
+  nodeCount: 1
+  routerCount: 1
+  fetcherCount: 1
+  logquery:
+    enabled: false
+  # Existing manual NodePort services can be replaced by the chart-managed one.
+  routerExternal:
+    enabled: true
+    nodePort: 30090
+guardian:
+  # Local pusher identity is irrelevant for the shared pool set; keep a distinct
+  # name if you also want local partitions on this cluster.
+  pusherName: k8s-main
+  clusterName: k8s-main
+  # Remote pusher for the primary cluster's default pool-set fan-out.
+  remotePushers:
+    - name: k8s-gcp-eu
+      cluster: prod-gcp-eu-1
+      # Primary MonoFS router gRPC NodePort.
+      monofsRouter: 172.18.0.2:30091
+# The primary Guardian owns the default partitions for both clusters.
+# Keep the secret keys referenced by the primary chart's generated payloads
+# (doctor-query mounts DOCTOR_RULES_API_TOKEN). Local partition pushing stays
+# disabled below.
+doctor:
+  rules:
+    enabled: true
+partitions:
+  enabled: false
+  platform:
+    enabled: false
+# Keep the PVCs/secrets that shipped partition payloads reference on this
+# cluster even though local partition pushing is disabled.
+kestrel:
+  enabled: true
+backup:
+  enabled: true
+  sources:
+    monofs: true
+    kestrel: true
+chaos:
+  enabled: true
+runbook:
+  worker:
+    enabled: true

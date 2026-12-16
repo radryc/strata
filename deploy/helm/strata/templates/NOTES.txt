@@ -1,4 +1,4 @@
-Strata Core SRE control plane installed in namespace {{ .Release.Namespace }}.
+Strata control plane installed in namespace {{ .Release.Namespace }}.
 
 Images:
   {{ .Values.images.registry }}:{{ .Values.images.tag }}
@@ -15,10 +15,18 @@ Ingress:
 {{- end }}
 {{- end }}
 {{- if .Values.authentik.enabled }}
-  http://{{ .Values.authentik.host }} -> Authentik (akadmin / password by default)
+  http://{{ .Values.authentik.host }} -> Authentik (username: akadmin; password: retrieve AUTHENTIK_BOOTSTRAP_PASSWORD from the `authentik` Secret in the `authentik` namespace)
 {{- end }}
+  Prometheus basic-auth password:
+  kubectl -n {{ .Release.Namespace }} get secret strata-prometheus-auth -o jsonpath='{.data.password}' | base64 -d
 {{- if .Values.kestrel.enabled }}
   http://{{ .Values.kestrel.host }} -> Kestrel (OIDC via Authentik)
+{{- end }}
+{{- if .Values.atlas.enabled }}
+  http://{{ .Values.atlas.host }} -> atlasd (Atlas capacity API; Doctor UI at /atlas)
+  {{- if .Values.atlas.gatewayEnabled }}
+  http://{{ .Values.atlas.gatewayHost }} -> atlas-gateway (API/LLM provider proxy)
+  {{- end }}
 {{- end }}
 
 Check status:
@@ -26,6 +34,7 @@ Check status:
 
 The Helm release owns only the substrate: MonoFS, Guardian, the shared Secret,
 and ingress. Guardian owns the rest through partitions pushed by the
-post-install Job: Valkey, Authentik, Doctor, LB, Agent, Kestrel, and Core SRE.
+post-install Job: Valkey, Authentik, Doctor, LB, Agent, Kestrel, and legacy-observability.
 Observe-only partitions for the substrate (`guardian`, `monofs`,
-`monofs-search`) are pushed when `partitions.platform.enabled=true`.
+`monofs-search`, `atlas`/`atlas-gateway`, and `opentelemetry`) are pushed when
+`partitions.platform.enabled=true`.

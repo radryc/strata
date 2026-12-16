@@ -53,7 +53,11 @@ func LoadEnv() EnvConfig // reads STRATA_TLS_*
 | `optional` | Serves TLS when a cert/key pair is present; falls back to plaintext. Outbound calls stay HTTP unless configured. |
 | `required` | Fails closed without cert/key/CA; outbound service URLs are upgraded to HTTPS. |
 
-`STRATA_TLS_REQUIRE_CLIENT_CERT` enables mTLS. The same variable names are implemented by the Agent's Python backend (`agent/backend/app/security/tls.py`), so a single deployment contract covers Go and Python services.
+### Post-quantum configuration & key exchange (`env.go`, `tls.go`)
+
+`STRATA_TLS_PQC` (`off | preferred | required`, defaulting to `preferred` when TLS is enabled) enforces TLS 1.3 and orders hybrid post-quantum key exchange (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`) ahead of classical curves in `preferred` mode, or restricts handshakes exclusively to those hybrid ML-KEM groups in `required` mode. `IsPQCurve` and `IsPQNegotiated(tls.ConnectionState)` allow services to assert negotiated post-quantum sessions.
+
+`STRATA_TLS_REQUIRE_CLIENT_CERT` enables mTLS. The same `STRATA_TLS_*` and `STRATA_TLS_PQC` contract is implemented by the Agent's Python backend (`agent/backend/app/security/tls.py`), Atlas (`atlas/internal/tlsconfig`), and Kestrel (`kestrel/internal/tlsconfig`), so a single deployment contract covers every Go and Python service.
 
 ### Hot reload and verification (`tls.go`)
 
@@ -143,7 +147,7 @@ flowchart LR
     R --> FILE["GetFile(name)"]
 ```
 
-`pipeline/envelope.go` adds `KeyProvider`/`KeyRingProvider` and `EncryptEnvelope` for envelope encryption. `storage/` provides `LocalFileReader`, `S3Reader`, and `GCSReader` behind `ObjectReader`. `WithIndexSize` lets callers such as cfg's `ArchiveRecord.IndexSize` skip the footer fetch entirely.
+`pipeline/envelope.go` adds `KeyProvider`/`KeyRingProvider` and `EncryptEnvelope` for `PKGRv2` envelope encryption, and `pipeline/pqkem.go` provides `HybridKEMKeyProvider` and `HybridKEMKeyRingProvider` (`X25519 + ML-KEM-768` + `HKDF-SHA3-256` + `AES-256-GCM`) for post-quantum DEK wrapping and key rotation. `storage/` provides `LocalFileReader`, `S3Reader`, and `GCSReader` behind `ObjectReader`. `WithIndexSize` lets callers such as cfg's `ArchiveRecord.IndexSize` skip the footer fetch entirely.
 
 ## cfg — two-tier versioned configuration
 

@@ -24,13 +24,13 @@ multicloud-monitoring/
 ├── cdk/                               # AWS CDK app (ECS, ALB, SQS, Lambda, DynamoDB)
 ├── guardian/partitions/
 │   ├── diva-shared/
-│   │   ├── config.yaml
+│   │   ├── partition.hcl
 │   │   ├── access.yaml                # partition-scoped RBAC
-│   │   └── intents/{images,gcp,k8s}.yaml
+│   │   └── intents/{images,gcp,k8s}.hcl
 │   └── divb-shared/
-│       ├── config.yaml
+│       ├── partition.hcl
 │       ├── access.yaml
-│       └── intents/{images,gcp,k8s}.yaml
+│       └── intents/{images,gcp,k8s}.hcl
 ├── apply.sh
 └── Makefile
 ```
@@ -45,8 +45,8 @@ and avoids committing account-specific CloudFormation output.
 The Strata GitOps contract is:
 
 ```text
-guardian/partitions/<p>/config.yaml|partition.yaml -> /partitions/<p>/config.yaml
-guardian/partitions/<p>/intents/*.yaml              -> /partitions/<p>/intents/
+guardian/partitions/<p>/partition.hcl -> /partitions/<p>/config.yaml
+guardian/partitions/<p>/intents/*.hcl               -> /partitions/<p>/intents/
 guardian/partitions/<p>/payloads/**                 -> /partitions/<p>/payloads/
 guardian/partitions/<p>/access.yaml                 -> /.access/partitions/<p>.yaml
 ```

@@ -5,7 +5,9 @@
 Strata is an open-source, self-hosted infrastructure platform (Apache-2.0) built
 and maintained in the open by [@radryc](https://github.com/radryc). It connects
 five planes on a single shared storage and control fabric, with native support
-for Kubernetes, AWS, and GCP — no hosted tier, seat pricing, or usage meter.
+for Kubernetes, AWS, and GCP — **including full post-quantum encryption across
+transport, key wrapping, commit signing, and backups** — and no hosted tier,
+seat pricing, or usage meter.
 
 **Website:** <https://stratasre.com> ·
 **Interactive demo:** <https://stratasre.com/demo/> ·
@@ -68,6 +70,19 @@ flowchart TB
 
 ---
 
+## Post-Quantum Security by Design
+
+Strata protects source code, platform state, telemetry, backups, and control-plane traffic against **harvest-now-decrypt-later (HNDL)** and future quantum adversaries using NIST-standardized cryptography (**FIPS 203 ML-KEM**, **FIPS 204 ML-DSA**, and **FIPS 202 SHA3-256**):
+
+- **Hybrid Post-Quantum TLS 1.3 everywhere (`STRATA_TLS_PQC=preferred|required`):** Every Go and Python service (`monofs`, `guardian`, `doctor`, `lb`, `kvs`, `atlas`, `kestrel`, `agent`) negotiates hybrid `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024` key exchange via [`tlsx`](https://github.com/radryc/tlsx). Setting `STRATA_TLS_PQC=required` (or `strata up --tls-pqc required`) rejects classical-only handshakes.
+- **ML-KEM-768 At-Rest Key Transport:** MonoFS routers, fetchers, `packager` (`HybridKEMKeyProvider`), and `monofs-backup` (`--encryption pq-mlkem`) encapsulate 32-byte archive and backup DEKs with hybrid `X25519 + ML-KEM-768` + `HKDF-SHA3-256` + `AES-256-GCM`, eliminating plaintext DEKs from environment variables.
+- **ML-DSA-65 Hybrid Signatures:** MonoFS source pushes and `monofs-backup` manifests carry hybrid `Ed25519 + ML-DSA-65` signatures over domain-separated `SHA3-256` transcripts (enforced with `--pq-require-commit-sig` / `MONOFS_PQ_REQUIRE_COMMIT_SIG=true`).
+- **Quantum-Resistant Symmetric Margins:** `AES-256-GCM`, `ChaCha20-Poly1305`, `SHA3-256`, and 256-bit `HMAC-SHA256` across `packager`, `cfg`, `sse`, and Doctor's pre-WAL PII/PCI privacy funnel.
+
+See the full **[Post-Quantum Encryption Architecture](docs/post-quantum.md)** for the component coverage matrix, `monofs-pqkey` provisioning, Kubernetes/AWS rollout instructions, and cryptographic boundaries.
+
+---
+
 ## Install on a dev machine
 
 Run the full Strata stack locally on `kind` or `k3d` with published multi-arch
@@ -86,11 +101,11 @@ images (`linux/amd64`, `linux/arm64`).
 git clone https://github.com/radryc/strata.git
 cd strata
 make strata            # builds ./bin/strata
-./bin/strata up
+./bin/strata up        # --tls-pqc=required enforces hybrid ML-KEM TLS 1.3
 ```
 
 `strata up` creates the `strata-dev` kind cluster (binding host ports 80/443),
-installs `ingress-nginx`, installs the Helm chart, and runs the Core SRE
+installs `ingress-nginx`, installs the Helm chart, and runs the legacy observability
 post-install Job.
 
 For k3s parity (Traefik ingress, ServiceLB, and `local-path` storage included):
@@ -103,9 +118,30 @@ Add the local Ingress hostnames to `/etc/hosts`:
 
 ```bash
 echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
-  grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local" \
+  grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
+  atlas.strata.local atlas-gateway.strata.local" \
   | sudo tee -a /etc/hosts
 ```
+
+Atlas capacity management is enabled by default by `strata up` (with the
+gateway and in-cluster MonoFS `/atlas/v1` store). `strata up` also enables the
+Atlas **default pool set** (seeded `default` pool set with `aws-eu`) and binds
+the default Guardian-owned partitions to it; use `--atlas=false`,
+`--atlas-mode=active`, `--atlas-gateway=false`,
+`--atlas-default-poolset=false`, or `--atlas-monofs-router=local` to adjust
+it. The chart default stays dark-shipped (`atlas.enabled=false`) for direct
+Helm installs until opted in.
+
+To fan default partitions across two clusters, use
+`deploy/strata.multicluster-primary.example.yaml` on the primary and
+`deploy/strata.multicluster-secondary.example.yaml` on the secondary (see
+[`docs/install.md`](docs/install.md#atlas-default-pool-set-and-multi-cluster-fan-out)).
+The secondary runs a remote Guardian pusher (`guardian.remotePushers`) that
+consumes the primary's `k8s-gcp-eu` queue, while its `atlas-agent` reports
+supply to the primary `atlasd`. Example: `./bin/strata up --cluster kind
+--name strata-dev --values deploy/strata.multicluster-primary.example.yaml`
+and `./bin/strata up --cluster kind --name strata-region-b --skip-cluster
+--atlas-default-poolset=false --values deploy/strata.multicluster-secondary.example.yaml`.
 
 ### Access the UIs
 
@@ -113,7 +149,9 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 | --- | --- | --- |
 | <http://authentik.strata.local> | Authentik IdP | `akadmin` / `password` (dev default) |
 | <http://monofs.strata.local> | MonoFS UI | Authentik SSO |
-| <http://doctor.strata.local> | Doctor UI | Authentik SSO |
+| <http://doctor.strata.local/atlas> | Doctor UI — Atlas Capacity | Authentik SSO |
+| <http://atlas.strata.local> | Atlas API (`/readyz`, `/v1/*`) | `ATLAS_TOKEN` / OIDC |
+| <http://atlas-gateway.strata.local> | Atlas gateway (API/LLM proxy) | Virtual key `sk-strata-...` |
 | <http://kestrel.strata.local> | Kestrel | Authentik SSO |
 | <http://guardian.strata.local> | Guardian UI | Direct (enable OIDC in production) |
 | <http://grafana.strata.local> | Grafana | `admin` / `GRAFANA_ADMIN_PASSWORD` |
@@ -144,6 +182,8 @@ For services without an Ingress (such as the Agent UI or LB-Edge registry), use
 ./bin/strata status
 ./bin/strata down
 ./bin/strata down --delete-cluster
+# Without --name this deletes all local strata-* clusters (strata-dev, strata-region-b, ...).
+./bin/strata down --delete-cluster --name strata-dev   # scope to one cluster
 ```
 
 ---
@@ -229,7 +269,11 @@ make demo
 
 Every step prints concrete **CHECK IN UI** blocks (URL + what to verify) next
 to the CLI/API output, and the web dashboard embeds the same checklists and
-live log. The tour covers all components and P0 SRE features:
+live log. Partitions are authored in Terraform/HCL (`partition.hcl` +
+`intents/*.hcl`); Helm remains the packaging layer for Kubernetes payloads.
+Guardian compiles HCL into its canonical desired-state manifests without any
+Terraform/OpenTofu state files. The tour covers all components and P0 SRE
+features:
 
 | Step | What you see / verify |
 |---|---|
@@ -247,6 +291,7 @@ live log. The tour covers all components and P0 SRE features:
 | Runbooks (P0-06) | validate, dry-run with approval, standalone worker status |
 | Chaos (P0-08) | guards/plan/dry-run, real Chaos Mesh CRD run when installed, otherwise real `kubectl delete pod` fault + recovery |
 | FinOps (P0-09) | rightsize, EWMA forecast, anomaly scan, publish batch to Doctor cost API |
+| Atlas (P0-32) | MonoFS-backed pools/poolsets/rates/workloads, placement plan + decision explain, spillover simulation, virtual key create/list/revoke, partition freeze/unfreeze, drain/restore, gateway health, Doctor timeline |
 | FCB | partition receiver routing (FCB + Kestrel split), page creation, signed ack/nack callback, resolve |
 | Kestrel | project, issue workflow, comments, evidence links, review/check/decision, inbox, events |
 | Agent | personas, tool catalog, model profiles, Nightwatch overview/assignments |
@@ -256,8 +301,8 @@ live log. The tour covers all components and P0 SRE features:
 | Cleanup | remove demo partition, SLO, rule/alert groups |
 
 `strata up --local` enables the demo add-ons automatically (`backup.*`,
-`chaos.enabled`, `runbook.worker.enabled`, Sentinel delivery); production chart
-defaults remain opt-in. On an existing release enable them with
+`chaos.enabled`, `runbook.worker.enabled`, Sentinel delivery, Atlas cost
+blending); production chart defaults remain opt-in. On an existing release enable them with
 `helm upgrade strata <chart> --reuse-values --set backup.enabled=true
 --set backup.sources.monofs=true --set backup.sources.kestrel=true
 --set chaos.enabled=true --set runbook.worker.enabled=true`. RUM server support
@@ -270,8 +315,8 @@ sample profile/RUM/error records. Use `--keep` to inspect the demo partition
 afterwards; the status page, cost batch, and demo MonoFS repos are additive and
 have no delete endpoint. Port-forwards are managed automatically. Run it from
 the workspace checkout: it uses sibling repos' CLIs (`guardianctl`,
-`monofs-admin`, `lbctl`, `doctor-slo`) and builds missing ones into a temporary
-directory. MonoFS steps go through `monofs-admin` (`status`, `repos`, `upload`,
+`monofs-admin`, `lbctl`, `doctor-slo`, `atlasctl`) and builds missing ones into
+a temporary directory. MonoFS steps go through `monofs-admin` (`status`, `repos`, `upload`,
 `cat`, `ls`, `search`, `fetchers`, `guardian`) rather than raw router HTTP
 calls.
 
@@ -281,10 +326,10 @@ calls.
 
 | Layer | Components | Values toggle |
 | --- | --- | --- |
-| Bootstrap substrate (Helm) | Distributed MonoFS (3 storage nodes, 2 routers, 2 fetchers, bundled S3 emulator, search, DuckDB logquery), Guardian (daemon + k8s pusher), shared Secret, ingress | `monofs.*`, `ingress.*` |
+| Bootstrap substrate (Helm) | Distributed MonoFS (3 storage nodes, 2 routers, 2 fetchers, bundled S3 emulator, search, DuckDB logquery), Guardian (daemon + k8s pusher), shared Secret, ingress, optional Atlas (atlasd, atlas-agent, atlas-gateway + /atlas/v1 MonoFS store) | `monofs.*`, `ingress.*`, `atlas.*` (`atlas.enabled` default false; `strata up` enables it) |
 | Guardian-owned partitions | Valkey, Authentik, Doctor (ingest, query, sentinel, rules, oncall, status), LB-Edge, Agent (frontend + backend), Kestrel | `valkey.enabled`, `authentik.enabled`, `doctor.rules.enabled`, `lb.enabled`, `agent.enabled`, `kestrel.enabled` |
 | Observe-only partitions | `guardian`, `monofs`, `monofs-search` (adopt the Helm substrate workloads) | `partitions.platform.enabled` (on by default) |
-| Core SRE partition | `k8s-top`, Prometheus, Grafana (pushed through Guardian by the post-install Job) | `coreSre.enabled` (on by default) |
+| Legacy observability partition | `legacy-observability`: `k8s-top`, Prometheus, Grafana (pushed through Guardian by the post-install Job) | `legacyObservability.enabled` (on by default; legacy alias `coreSre.enabled`) |
 | Identity & SSO | Authentik (server, worker, Postgres, Redis) + `monofs` OAuth2 blueprint | `authentik.enabled`, `auth.oidc.enabled` (on by default) |
 | Workspace app | Kestrel with OIDC login | `kestrel.enabled` (on by default) |
 | Production add-ons | Scheduled `age`-encrypted backups + restore drills + game-day restore (`monofs-backup`), Chaos Mesh worker (`guardian-chaos`), standalone runbook worker (`guardian-runbook`), Sentinel log/trace rules + delivery, RUM/errors | `backup.enabled`, `chaos.enabled`, `runbook.worker.enabled` (off by default; enabled by `strata up --local`), `doctor.rum.enabled` (on by default) |
@@ -360,8 +405,9 @@ Pass `--dry-run` to preview the commands without executing them.
 
 ## Documentation
 
-- [docs/install.md](docs/install.md) — Full Helm install, configuration, port-forwarding, and Core SRE notes
-- [docs/hardening.md](docs/hardening.md) — Production security checklist (OIDC, TLS/mTLS, SSRF, PII tokenization, audit logging)
+- [docs/post-quantum.md](docs/post-quantum.md) — **Post-Quantum Encryption Architecture** (FIPS 203 ML-KEM-768/1024, FIPS 204 ML-DSA-65, `STRATA_TLS_PQC`, `monofs-pqkey`, backup sealing, Kubernetes & AWS rollout)
+- [docs/install.md](docs/install.md) — Full Helm install, configuration, port-forwarding, and legacy observability notes
+- [docs/hardening.md](docs/hardening.md) — Production security checklist (PQC, OIDC, TLS/mTLS, SSRF, PII tokenization, audit logging)
 - [docs/architecture.md](docs/architecture.md) — Platform topology and component deep dives ([docs/architecture/](docs/architecture/README.md))
 - [docs/aws.md](docs/aws.md) — AWS ECS/Fargate deployment guide
 - [docs/onboarding-application.md](docs/onboarding-application.md) — Onboarding an application repository into Guardian

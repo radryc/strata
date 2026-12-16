@@ -19,6 +19,24 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: DOCTOR_OTEL_INSECURE
+              value: "true"
+            - name: DOCTOR_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: doctor.ingest.ingest
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=doctor,guardian.intent=ingest,guardian.asset=ingest,service.namespace=doctor"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" . | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: OTEL_GO_DISABLED_INSTRUMENTATIONS
+              value: nethttp,grpc
             - name: DOCTOR_MONOFS_LOGENGINE_ADDR
               value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
             - name: DOCTOR_MONOFS_TOKEN
@@ -34,6 +52,20 @@ spec:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_PRIVACY_HMAC_KEY }
             - name: DOCTOR_DEFAULT_TENANT
               value: default
+            # Buffer budgets absorb bursts from both direct exporters and the
+            # central collector without returning ResourceExhausted.
+            - name: DOCTOR_METRIC_BUFFER_MAX_BYTES
+              value: "8388608"
+            - name: DOCTOR_METRIC_MAX_PENDING_BYTES
+              value: "67108864"
+            - name: DOCTOR_TRACE_BUFFER_MAX_BYTES
+              value: "8388608"
+            - name: DOCTOR_TRACE_MAX_PENDING_BYTES
+              value: "67108864"
+            - name: DOCTOR_LOG_BUFFER_MAX_BYTES
+              value: "8388608"
+            - name: DOCTOR_LOG_MAX_PENDING_BYTES
+              value: "67108864"
           ports:
             - { name: otlp-grpc, containerPort: 4317 }
             - { name: otlp-http, containerPort: 4318 }
@@ -86,6 +118,24 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: DOCTOR_OTEL_INSECURE
+              value: "true"
+            - name: DOCTOR_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: doctor.query.query
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=doctor,guardian.intent=query,guardian.asset=query,service.namespace=doctor"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" . | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: OTEL_GO_DISABLED_INSTRUMENTATIONS
+              value: nethttp,grpc
             - name: DOCTOR_MONOFS_LOGENGINE_ADDR
               value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
             - name: DOCTOR_MONOFS_TOKEN
@@ -93,17 +143,33 @@ spec:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
             - name: DOCTOR_MONOFS_TLS_REQUIRE
               value: "false"
-            # Local kind deployment has no repo-owned OWNERS files; use the
-            # allow-all resolver so break-glass/Sentinel log count queries do
-            # not fail closed while the access-policy preview remains available.
-            - name: DOCTOR_ACCESS_RESOLVER
-              value: allow-all
+            # Operational authorization is fail-closed unless the user is in
+            # an admin/operator group or an enforced access policy grants the
+            # partition. "authentik Admins" maps the IdP administrator group.
+            - name: DOCTOR_ACCESS_ADMIN_GROUPS
+              value: "authentik Admins,strata-admins,doctor-admins,doctor-admin"
+            - name: DOCTOR_ACCESS_OPERATOR_GROUPS
+              value: "strata-maintainers,doctor-maintainers,doctor-operators"
+            - name: DOCTOR_METRICS_ACL
+              value: enforce
+            - name: DOCTOR_METRICS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: DOCTOR_SESSION_DIR
+              value: /tmp/doctor-sessions
             - name: DOCTOR_QUERY_HTTP_ADDR
               value: 0.0.0.0:18080
             - name: DOCTOR_GUARDIAN_UI_URL
               value: http://127.0.0.1:28090
             - name: DOCTOR_GUARDIAN_API_URL
               value: http://guardiand.{{ .Release.Namespace }}.svc.cluster.local:8090
+{{- if .Values.atlas.enabled }}
+            - name: DOCTOR_ATLAS_URL
+              value: http://atlasd.{{ .Release.Namespace }}.svc.cluster.local:{{ .Values.atlas.httpPort | default 8088 }}
+            - name: DOCTOR_ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: ATLAS_TOKEN }
+{{- end }}
             - name: DOCTOR_SENTINEL_URL
               value: http://doctor-sentinel.{{ .Release.Namespace }}.svc.cluster.local:18082
             - name: DOCTOR_DEFAULT_TENANT
@@ -144,6 +210,8 @@ spec:
               value: {{ .Values.auth.oidc.tokenUrl | quote }}
             - name: DOCTOR_OIDC_END_SESSION_URL
               value: {{ .Values.auth.oidc.endSessionUrl | quote }}
+            - name: DOCTOR_OIDC_SCOPES
+              value: "openid email profile"
             - name: DOCTOR_OIDC_REQUIRE_LOGIN
               value: "true"
 {{- end }}
@@ -206,8 +274,22 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ .Values.tls.pqc }}"
-            - name: OTEL_SDK_DISABLED
+            - name: DOCTOR_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: DOCTOR_OTEL_INSECURE
               value: "true"
+            - name: DOCTOR_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: doctor.sentinel.sentinel
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=doctor,guardian.intent=sentinel,guardian.asset=sentinel,service.namespace=doctor"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" . | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
             - name: DOCTOR_SENTINEL_HTTP_ADDR
               value: 0.0.0.0:18082
             # Enable Sentinel rule/SLO evaluation against doctor-query.
@@ -250,10 +332,13 @@ spec:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET }
             # P0-03/P0-08/P0-10 integrations used by the guided demo:
             # Kestrel receives non-critical alerts; FCB is enabled when a
-            # backend URL is configured in values. Internal webhook targets
-            # (Kestrel, fcm-bridge) are allowed in private networks.
+            # backend URL is configured in values. Only the explicit Kestrel
+            # cluster hostname is allowlisted; arbitrary private/internal
+            # webhook targets stay blocked by the SSRF guard.
             - name: DOCTOR_SENTINEL_WEBHOOK_ALLOW_PRIVATE
-              value: "true"
+              value: "false"
+            - name: DOCTOR_SENTINEL_WEBHOOK_ALLOWED_HOSTS
+              value: kestrel.{{ .Release.Namespace }}.svc.cluster.local
             - name: DOCTOR_SENTINEL_KESTREL_URL
               value: http://kestrel.{{ .Release.Namespace }}.svc.cluster.local:8080
             - name: DOCTOR_SENTINEL_KESTREL_TOKEN
@@ -315,6 +400,24 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: DOCTOR_OTEL_INSECURE
+              value: "true"
+            - name: DOCTOR_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: doctor.oncall.oncall
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=doctor,guardian.intent=oncall,guardian.asset=oncall,service.namespace=doctor"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" . | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: OTEL_GO_DISABLED_INSTRUMENTATIONS
+              value: nethttp,grpc
             - name: DOCTOR_MONOFS_TLS_REQUIRE
               value: "false"
             # Phase 0 is read-only. The resolver is anonymous internal
@@ -386,6 +489,24 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ .Values.tls.pqc }}"
+            - name: DOCTOR_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: DOCTOR_OTEL_INSECURE
+              value: "true"
+            - name: DOCTOR_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: doctor.status.status
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=doctor,guardian.intent=status,guardian.asset=status,service.namespace=doctor"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" . | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: OTEL_GO_DISABLED_INSTRUMENTATIONS
+              value: nethttp,grpc
             - name: DOCTOR_MONOFS_TLS_REQUIRE
               value: "false"
             - name: DOCTOR_STATUS_ENABLED
@@ -457,8 +578,24 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ .Values.tls.pqc }}"
-            - name: OTEL_SDK_DISABLED
+            - name: DOCTOR_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: DOCTOR_OTEL_INSECURE
               value: "true"
+            - name: DOCTOR_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: doctor.rules.rules
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=doctor,guardian.intent=rules,guardian.asset=rules,service.namespace=doctor"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" . | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: OTEL_GO_DISABLED_INSTRUMENTATIONS
+              value: nethttp,grpc
             - name: DOCTOR_RULES_ENABLED
               value: "true"
             - name: DOCTOR_RULES_API_TOKEN

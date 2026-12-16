@@ -1,3 +1,17 @@
+{{- $ns := .Release.Namespace -}}
+{{- $pusherName := .Values.guardian.pusherName | default "k8s-main" -}}
+{{- $clusterName := .Values.guardian.clusterName | default "prod-aws-eu-1" -}}
+{{- $localRouter := printf "monofs-router.%s.svc.cluster.local:9090" $ns -}}
+{{- $pusherRouter := .Values.guardian.pusherMonofsRouter | default $localRouter -}}
+{{- $pusherEntries := list (printf "%s:/.queues/%s" $pusherName $pusherName) -}}
+{{- range $p := (.Values.guardian.extraPushers | default (list)) -}}
+{{- $name := toString $p -}}
+{{- $pusherEntries = append $pusherEntries (printf "%s:/.queues/%s" $name $name) -}}
+{{- end -}}
+{{- range $rp := (.Values.guardian.remotePushers | default (list)) -}}
+{{- if $rp.name -}}{{- $pusherEntries = append $pusherEntries (printf "%s:/.queues/%s" $rp.name $rp.name) -}}{{- end -}}
+{{- end -}}
+{{- $guardianPushers := join "," (uniq $pusherEntries) -}}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -85,8 +99,22 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ .Values.tls.pqc }}"
-            - name: OTEL_SDK_DISABLED
+            - name: GUARDIAN_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: GUARDIAN_OTEL_INSECURE
               value: "true"
+            - name: GUARDIAN_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: guardiand
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=guardian-configs,guardian.intent=guardian,guardian.asset=guardiand,guardian.identity.kind=platform,service.namespace=guardian-configs"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" . | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
             - name: GUARDIAN_MONOFS_ROUTER
               value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
             - name: GUARDIAN_MONOFS_CLIENT_API_ENDPOINT
@@ -106,8 +134,37 @@ spec:
               value: http://127.0.0.1:18090
             - name: GUARDIAN_REQUIRE_UI_AUTH
               value: {{ (default dict .Values.guardian).requireUiAuth | default false | quote }}
+            - name: GUARDIAN_ADMIN_GROUPS
+              value: {{ (default dict .Values.guardian).adminGroups | default "authentik Admins,strata-admins,strata-admin" | quote }}
+{{- if .Values.auth.oidc.enabled }}
+            - name: MONOFS_OIDC_ISSUER
+              value: {{ .Values.auth.oidc.issuer | quote }}
+            - name: MONOFS_OIDC_AUDIENCE
+              value: {{ .Values.auth.oidc.audience | quote }}
+            - name: MONOFS_OIDC_CLIENT_ID
+              value: {{ .Values.auth.oidc.clientId | quote }}
+            - name: MONOFS_OIDC_CLIENT_SECRET
+              value: {{ .Values.auth.oidc.clientSecret | quote }}
+            - name: MONOFS_OIDC_REDIRECT_URL
+              value: {{ .Values.auth.oidc.guardianRedirectURL | quote }}
+            - name: MONOFS_OIDC_AUTH_URL
+              value: {{ .Values.auth.oidc.authUrl | quote }}
+            - name: MONOFS_OIDC_TOKEN_URL
+              value: {{ .Values.auth.oidc.tokenUrl | quote }}
+            - name: MONOFS_OIDC_END_SESSION_URL
+              value: {{ .Values.auth.oidc.endSessionUrl | quote }}
+{{- end }}
             - name: GUARDIAN_PUSHERS
-              value: k8s-main:/.queues/k8s-main
+              value: {{ $guardianPushers | quote }}
+{{- if .Values.atlas.enabled }}
+            - name: GUARDIAN_ATLAS_POOLS_ENABLED
+              value: "true"
+            - name: ATLAS_URL
+              value: {{ .Values.atlas.apiUrl | default (printf "http://atlasd.%s.svc.cluster.local:%v" .Release.Namespace (.Values.atlas.httpPort | default 8088)) | quote }}
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: ATLAS_TOKEN }
+{{- end }}
             # lb-edge registry for the Traffic inventory.
             - name: LB_EDGE_URL
               value: {{ default (printf "http://lb-edge.%s.svc.cluster.local:18081" .Release.Namespace) .Values.lb.registryUrl | quote }}
@@ -139,7 +196,9 @@ spec:
             - name: GUARDIAN_COMPLIANCE_DISABLED
               value: "true"
             - name: GUARDIAN_ALLOW_UNPOLICED_MUTATIONS
-              value: "true"
+              value: {{ (default dict .Values.guardian).allowUnpolicedMutations | default false | quote }}
+            - name: GUARDIAN_ALLOW_UNSAFE_WORKLOADS
+              value: {{ (default dict .Values.guardian).allowUnsafeWorkloads | default false | quote }}
             - name: GUARDIAN_ALLOW_UNKEYED_ARCHIVE
               value: "true"
           ports:
@@ -170,6 +229,7 @@ spec:
   selector: { app: guardiand }
   ports:
     - { name: http, port: 8090, targetPort: http }
+{{- if .Values.guardian.pusherEnabled }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -193,14 +253,28 @@ spec:
           env:
             - name: STRATA_TLS_PQC
               value: "{{ .Values.tls.pqc }}"
-            - name: OTEL_SDK_DISABLED
+            - name: GUARDIAN_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: GUARDIAN_OTEL_INSECURE
               value: "true"
+            - name: GUARDIAN_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: guardian-pusher-k8s
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=guardian,guardian.intent=pusher,guardian.asset={{ $pusherName }},guardian.identity.kind=platform,service.namespace=guardian"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" . | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
             - name: GUARDIAN_PUSHER_NAME
-              value: k8s-main
+              value: {{ $pusherName }}
             - name: GUARDIAN_CLUSTER
-              value: k8s-main
+              value: {{ $clusterName }}
             - name: GUARDIAN_MONOFS_ROUTER
-              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+              value: {{ $pusherRouter | quote }}
             - name: GUARDIAN_MONOFS_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
@@ -216,6 +290,75 @@ spec:
             - name: GUARDIAN_OTEL_HTTP_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_INGEST_AUTH_TOKEN }
+            - name: GUARDIAN_ALLOW_UNSAFE_WORKLOADS
+              value: {{ (default dict .Values.guardian).allowUnsafeWorkloads | default false | quote }}
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: "1", memory: 512Mi }
+{{- end }}
+{{- range $rp := (.Values.guardian.remotePushers | default (list)) }}
+{{- if $rp.name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: guardian-pusher-{{ $rp.name }}
+  namespace: {{ $ns }}
+  labels: { app: guardian-pusher-{{ $rp.name }} }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: guardian-pusher-{{ $rp.name }} }
+  template:
+    metadata:
+      labels: { app: guardian-pusher-{{ $rp.name }} }
+    spec:
+      serviceAccountName: guardian-pusher-k8s
+      containers:
+        - name: pusher
+          image: {{ $.Values.images.registry }}/guardian-pusher-k8s:{{ $.Values.images.tag }}
+          imagePullPolicy: {{ $.Values.images.pullPolicy }}
+          env:
+            - name: STRATA_TLS_PQC
+              value: "{{ $.Values.tls.pqc }}"
+            - name: GUARDIAN_OTEL_ENDPOINT
+              value: {{ include "strata.otelGrpcEndpoint" $ | quote }}
+            - name: GUARDIAN_OTEL_INSECURE
+              value: "true"
+            - name: GUARDIAN_OTEL_METRIC_INTERVAL
+              value: 15s
+            - name: OTEL_SERVICE_NAME
+              value: guardian-pusher-{{ $rp.name }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=guardian,guardian.intent=pusher,guardian.asset={{ $rp.name }},guardian.identity.kind=platform,service.namespace=guardian"
+            - name: OTEL_EXPORTER_OTLP_TRACES_ENDPOINT
+              value: {{ include "strata.otelTracesEndpoint" $ | quote }}
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRICS_EXPORTER
+              value: "none"
+            - name: GUARDIAN_PUSHER_NAME
+              value: {{ $rp.name }}
+            - name: GUARDIAN_CLUSTER
+              value: {{ $rp.cluster | default $clusterName }}
+            - name: GUARDIAN_MONOFS_ROUTER
+              value: {{ $rp.monofsRouter | quote }}
+            - name: GUARDIAN_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: {{ $rp.monofsTokenSecretKey | default "MONOFS_TOKEN" }} }
+            - name: GUARDIAN_MONOFS_ALLOW_PLAINTEXT
+              value: "true"
+            - name: GUARDIAN_MONOFS_USE_EXTERNAL_ADDRESSES
+              value: {{ if hasKey $rp "useExternalAddresses" }}{{ $rp.useExternalAddresses | quote }}{{ else }}"true"{{ end }}
+            - name: GUARDIAN_OTEL_HTTP_ENDPOINT
+              value: {{ $rp.otelDoctorUrl | default (printf "http://doctor-ingest.%s.svc.cluster.local:4318" $ns) | quote }}
+            - name: GUARDIAN_OTEL_HTTP_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: DOCTOR_INGEST_AUTH_TOKEN }
+            - name: GUARDIAN_ALLOW_UNSAFE_WORKLOADS
+              value: {{ (default dict $.Values.guardian).allowUnsafeWorkloads | default false | quote }}
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+{{- end }}
+{{- end }}

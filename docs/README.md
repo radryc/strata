@@ -4,6 +4,7 @@ Start here:
 
 | Guide | Use it when |
 |---|---|
+| [post-quantum.md](post-quantum.md) | **You want full post-quantum encryption details (ML-KEM-768/1024 TLS, ML-KEM DEK wrapping, ML-DSA-65 signatures, backups, K8s & AWS rollout)** |
 | [architecture.md](architecture.md) | You want the repository layout, platform topology, and bootstrap flow |
 | [architecture/](architecture/README.md) | You want the deep, code-grounded architecture of every public component |
 | [local-kind.md](local-kind.md) | **Legacy**: old shell kind stack. Use [install.md](install.md) and `strata up`. |
@@ -12,7 +13,7 @@ Start here:
 | [aws.md](aws.md) | You want the control plane on AWS ECS/Fargate |
 | [onboarding-application.md](onboarding-application.md) | You want to deploy an app from its own repository |
 | [bootstrap-partition.md](bootstrap-partition.md) | **Legacy** partition template; app onboarding is in [onboarding-application.md](onboarding-application.md). |
-| [hardening.md](hardening.md) | You want production security hardening settings (auth, TLS, SSRF, PII, audit) |
+| [hardening.md](hardening.md) | You want production security hardening settings (PQC, auth, TLS, SSRF, PII, audit) |
 
 The quickest path:
 

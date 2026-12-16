@@ -1,3 +1,4 @@
+{{- if .Values.partitions.enabled }}
 {{/*
 Guardian-owned workload bundles.
 
@@ -125,4 +126,5 @@ Guardian, secrets, ingress).
   "payloadNamespace" ""
   "probes" (list)
 ) }}
+{{- end }}
 {{- end }}

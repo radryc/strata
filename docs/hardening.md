@@ -49,8 +49,9 @@ controls below across each plane.
 
 ---
 
-## 2. Transport Security (TLS / mTLS / Timeouts)
+## 2. Transport & Post-Quantum Security (TLS / mTLS / PQC / Timeouts)
 
+- **Post-Quantum Key Exchange (`STRATA_TLS_PQC=required`)**: Strata's shared TLS contract (`tlsx`, `monofs/pkg/pqtls`, `kvs/internal/pqtls`, `atlas/internal/tlsconfig`, `kestrel/internal/tlsconfig`, and `agent/backend/app/security/tls.py`) negotiates TLS 1.3 with `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024` (`preferred` by default whenever TLS is enabled). Set `STRATA_TLS_MODE=required` and `STRATA_TLS_PQC=required` (or `strata up --tls-pqc required`) to reject classical-only handshakes. See [post-quantum.md](post-quantum.md).
 - **Doctor ↔ MonoFS**: Set `DOCTOR_MONOFS_TLS_REQUIRE=true` along with `DOCTOR_MONOFS_TLS_CA` (and `DOCTOR_MONOFS_TLS_CERT` / `DOCTOR_MONOFS_TLS_KEY` for mTLS), or use the shared `STRATA_TLS_*` client settings.
 - **Doctor Sentinel**: Enable TLS with `DOCTOR_SENTINEL_TLS_CERT_FILE` and `DOCTOR_SENTINEL_TLS_KEY_FILE`.
 - **Guardian Pushers (`aws` & `gcp`)**: Always provide TLS certificate/key flags on non-loopback addresses (the `gcp` pusher uses `--read-tls-cert` / `--read-tls-key` / `--read-allow-plaintext`; the `aws` pusher uses `--awsread-tls-cert` / `--awsread-tls-key` / `--awsread-allow-plaintext`). Non-loopback plaintext HTTP is rejected even when a bearer token is configured, unless the matching allow-plaintext flag is explicitly passed.
@@ -74,8 +75,9 @@ controls below across each plane.
 
 ---
 
-## 4. Telemetry Encryption, Executor Isolation, & Container Builds
+## 4. Post-Quantum At-Rest Keys, Telemetry Encryption, Executor Isolation, & Container Builds
 
+- **Post-Quantum At-Rest DEK Wrapping & Commit Signatures**: Generate a `strata-pq` bundle with `monofs-pqkey` (`X25519 + ML-KEM-768` DEK wrapping and `Ed25519 + ML-DSA-65` commit signatures), reference it via Helm `pq.existingSecret=strata-pq` (or AWS `pqSecretArn`), and set `MONOFS_PQ_REQUIRE_COMMIT_SIG=true` (`--pq-require-commit-sig`) to reject unsigned MonoFS source pushes. Use `monofs-backup --encryption pq-mlkem --pq-signing-key ...` for quantum-safe backups. See [post-quantum.md](post-quantum.md).
 - **Telemetry Encryption at Rest**: Set `MONOFS_TELEMETRY_ENCRYPTION=envelope` (write + read) with managed keys through `MONOFS_TELEMETRY_ENCRYPTION_KEYS_FILE` or `MONOFS_TELEMETRY_ENCRYPTION_KEYS_JSON`, and `MONOFS_TELEMETRY_ENCRYPTION_MODE=enforce` to reject plaintext log/trace chunks on read.
 - **Worker Executor Isolation**: `monofs-pipeline-worker` filters the host environment through an explicit safe allowlist (path/home/temp, locale, proxy, Go module cache, and TLS bundle variables) instead of leaking worker tokens to build subprocesses.
 - **Container & Supply-Chain Builds**:

@@ -1,5 +1,5 @@
 # Builds the one-shot bootstrap image used by the Helm post-install Job:
-# guardianctl + the Core SRE and per-component platform partition bundles.
+# guardianctl + the legacy-observability and per-component platform partition bundles.
 #
 # Build context is the workspace root (the public strata checkout plus the
 # sibling source repos), e.g.:
@@ -23,17 +23,17 @@ RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
     go build -buildvcs=false -trimpath -ldflags "-s -w" \
     -o /out/guardianctl ./cmd/guardianctl
 
+WORKDIR /src/monofs
+RUN CGO_ENABLED=0 GOOS=linux GOARCH=${TARGETARCH} \
+    go build -buildvcs=false -trimpath -ldflags "-s -w" \
+    -o /out/monofs-pqkey ./cmd/monofs-pqkey
+
 FROM alpine:3.21
 RUN apk add --no-cache ca-certificates git curl jq
 COPY --from=build /out/guardianctl /usr/local/bin/guardianctl
-COPY deploy/partitions/core-sre /partitions/core-sre
+COPY --from=build /out/monofs-pqkey /usr/local/bin/monofs-pqkey
+COPY deploy/partitions/legacy-observability /partitions/legacy-observability
 COPY deploy/partitions/platform /partitions/platform
-COPY deploy/bootstrap/push-core-sre.sh /usr/local/bin/push-core-sre.sh
-COPY deploy/bootstrap/push-platform-partitions.sh /usr/local/bin/push-platform-partitions.sh
-COPY deploy/bootstrap/push-generated-partitions.sh /usr/local/bin/push-generated-partitions.sh
 COPY deploy/bootstrap/push-partitions.sh /usr/local/bin/push-partitions.sh
-RUN chmod +x /usr/local/bin/push-core-sre.sh \
-    /usr/local/bin/push-platform-partitions.sh \
-    /usr/local/bin/push-generated-partitions.sh \
-    /usr/local/bin/push-partitions.sh
+RUN chmod +x /usr/local/bin/push-partitions.sh
 ENTRYPOINT ["/usr/local/bin/push-partitions.sh"]

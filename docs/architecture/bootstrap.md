@@ -101,8 +101,9 @@ Guardian, Doctor, and MonoFS all authenticate through Authentik and redirect ano
 
 | Manifest | Workloads |
 | --- | --- |
-| `10-monofs.yaml` | `monofs-server` (metadata + embedded Raft KVS), `monofs-router`, `monofs-logquery`. |
-| `10-monofs-fetcher.yaml` | `monofs-fetcher` (content + Git sync). |
+| `10-monofs.yaml` | Distributed MonoFS: `node-a`/`node-b`/`node-c` storage nodes (metadata + embedded Raft KVS), `monofs-logquery` sidecars, `router-a`/`router-b`. |
+| `10-monofs-fetcher.yaml` | `fetcher-a`/`fetcher-b` (content + Git sync) backed by shared S3 storage. |
+| `10-monofs-objectstore.yaml` | `monofs-s3` lightweight path-style S3 emulator + PVC (or external S3 endpoint). |
 | `20-guardian.yaml` | `guardiand`, `guardian-pusher-k8s`, service account/RBAC. |
 | `30-doctor.yaml` | `doctor-ingest`, `doctor-query`. |
 
