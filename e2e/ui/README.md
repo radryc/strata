@@ -32,12 +32,17 @@ STRATA_E2E_PASSWORD="$(kubectl -n authentik get secret authentik \
   make e2e-ui
 ```
 
+> **Local only:** reports and screenshots can contain authenticated UI, session,
+> and tenant data. Do not publish or commit them; `e2e/ui/artifacts/` and
+> `report.*` are gitignored.
+
 The runner prints per-test results and writes:
 
 ```text
 e2e/ui/artifacts/<timestamp>/
-  report.json        machine-readable results, metrics, errors, AI review
-  report.md          human summary table
+  report.json        machine-readable results, metrics, errors, AI review (relative artifact paths)
+  report.md          human summary table with relative screenshot embeds
+  report.html        self-contained HTML report with screenshots embedded as data URIs (for local viewing)
   <suite>/<test>/
     *.png            full-page screenshots
     *.aria.yml       accessibility snapshots
@@ -102,12 +107,31 @@ Environment overrides:
 ## AI-assisted UI review (optional)
 
 The framework has a provider-agnostic AI hook using an OpenAI-compatible
-`/chat/completions` vision endpoint. It is disabled unless configured:
+`/chat/completions` vision endpoint. Built-in presets:
+
+| Provider | Endpoint | Default model | Key variables |
+|---|---|---|---|
+| `deepseek` | `https://api.deepseek.com` | `deepseek-flash` | `DEEPSEEK_KEY` / `STRATA_E2E_AI_KEY` |
+| `opencode` | `https://opencode.ai/zen/v1` | `deepseek-v4.1-flash` | `OPEN_CODE` / `STRATA_E2E_AI_KEY` |
+| `openai` | `https://api.openai.com/v1` | `gpt-4o-mini` | `OPENAI_API_KEY` / `STRATA_E2E_AI_KEY` |
+
+DeepSeek Example (reads the key from an existing env file without copying it
+into the repository):
 
 ```bash
-export STRATA_E2E_AI_URL=http://127.0.0.1:11434/v1   # Ollama/vLLM/LiteLLM/OpenAI-compatible
-export STRATA_E2E_AI_MODEL=qwen2.5vl:7b              # any vision-capable model
-export STRATA_E2E_AI_KEY=                            # optional bearer token
+STRATA_E2E_AI_PROVIDER=deepseek \
+STRATA_E2E_AI_ENV_FILE=~/aiprojects/swing_agent/env \
+STRATA_E2E_PASSWORD="$(kubectl -n authentik get secret authentik \
+  -o jsonpath='{.data.AUTHENTIK_BOOTSTRAP_PASSWORD}' | base64 -d)" \
+node run.mjs --ai-review
+```
+
+Other OpenAI-compatible vision endpoints work with:
+
+```bash
+export STRATA_E2E_AI_URL=http://127.0.0.1:11434/v1
+export STRATA_E2E_AI_MODEL=qwen2.5vl:7b
+export STRATA_E2E_AI_KEY=
 node run.mjs --ai-review
 ```
 

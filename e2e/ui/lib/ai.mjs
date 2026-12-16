@@ -14,34 +14,75 @@ function parseJsonResponse(text) {
   }
 }
 
-async function chat(config, messages, maxTokens = 900) {
+function lastJsonValue(text) {
+  const raw = String(text || "");
+  let candidates = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i += 1) {
+    const ch = raw[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === "{") {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === "}") {
+      depth -= 1;
+      if (depth === 0 && start >= 0) {
+        try { candidates.push(JSON.parse(raw.slice(start, i + 1))); } catch { /* keep scanning */ }
+        start = -1;
+      }
+    }
+  }
+  return candidates.length ? candidates[candidates.length - 1] : null;
+}
+
+async function chat(config, messages, maxTokens = 2500) {
   const endpoint = `${config.ai.endpoint}/chat/completions`;
   const headers = { "Content-Type": "application/json" };
   if (config.ai.apiKey) headers.Authorization = `Bearer ${config.ai.apiKey}`;
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 90000);
+  const timer = setTimeout(() => controller.abort(), 120000);
   try {
+    const body = {
+      model: config.ai.model,
+      temperature: 0.1,
+      max_tokens: maxTokens,
+      messages,
+    };
+    const effort = config.ai.reasoningEffort || (config.ai.provider === "deepseek" ? "low" : "");
+    if (effort) body.reasoning_effort = effort;
     const response = await fetch(endpoint, {
       method: "POST",
       headers,
       signal: controller.signal,
-      body: JSON.stringify({
-        model: config.ai.model,
-        temperature: 0.1,
-        max_tokens: maxTokens,
-        messages,
-      }),
+      body: JSON.stringify(body),
     });
     if (!response.ok) {
-      const body = await response.text().catch(() => "");
-      throw new Error(`AI endpoint ${response.status}: ${body.slice(0, 200)}`);
+      const text = await response.text().catch(() => "");
+      throw new Error(`AI endpoint ${response.status}: ${text.slice(0, 200)}`);
     }
     const data = await response.json();
-    const content = data?.choices?.[0]?.message?.content;
+    const message = data?.choices?.[0]?.message || {};
+    let content = message.content;
     if (Array.isArray(content)) {
-      return content.map((part) => (typeof part === "string" ? part : part.text || "")).join("");
+      content = content.map((part) => (typeof part === "string" ? part : part.text || "")).join("");
     }
-    return String(content || "");
+    if (!String(content || "").trim()) {
+      // Reasoning models (e.g. DeepSeek Flash) may place draft JSON in
+      // reasoning_content if content is empty; use the last JSON object.
+      const fallback = lastJsonValue(message.reasoning_content || message.reasoning || "");
+      if (fallback) return JSON.stringify(fallback);
+      throw new Error(`empty AI response (finish_reason=${data?.choices?.[0]?.finish_reason || "unknown"})`);
+    }
+    return String(content);
   } finally {
     clearTimeout(timer);
   }
@@ -98,7 +139,7 @@ export async function aiTriageFailure(config, filePath, details) {
     if (filePath && fs.existsSync(filePath)) {
       parts.push({ type: "image_url", image_url: { url: `data:image/png;base64,${fs.readFileSync(filePath).toString("base64")}` } });
     }
-    const text = await chat(config, [{ role: "user", content: parts }], 500);
+    const text = await chat(config, [{ role: "user", content: parts }], 2500);
     const parsed = parseJsonResponse(text);
     return { verdict: parsed.verdict || "unknown", summary: parsed.summary || text.slice(0, 300) };
   } catch (err) {

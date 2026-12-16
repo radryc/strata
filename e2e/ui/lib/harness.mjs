@@ -159,7 +159,8 @@ export async function runTestCase({ browser, storageState, suite, test, config, 
     async screenshot(label, opts = {}) {
       const file = path.join(testDir, `${safeName(label)}.png`);
       await page.screenshot({ path: file, fullPage: opts.fullPage !== false });
-      artifacts.push(file);
+      const rel = path.relative(config.artifactsDir, file).split(path.sep).join("/");
+      artifacts.push(rel);
       reporter.artifact(file);
       if (config.ai.enabled) {
         const result = await aiReviewScreenshot(config, file, {
@@ -169,6 +170,7 @@ export async function runTestCase({ browser, storageState, suite, test, config, 
           url: page.url(),
         });
         if (result) {
+          result.path = rel;
           aiScreenshots.push(result);
           const icon = result.verdict === "pass" ? "✓" : result.verdict === "fail" ? "✗" : "!";
           console.log(`      AI ${icon} ${result.verdict}: ${result.summary}`);
@@ -181,7 +183,7 @@ export async function runTestCase({ browser, storageState, suite, test, config, 
         const snap = await page.locator("body").ariaSnapshot();
         const file = path.join(testDir, `${safeName(label)}.aria.yml`);
         fs.writeFileSync(file, snap);
-        artifacts.push(file);
+        artifacts.push(path.relative(config.artifactsDir, file).split(path.sep).join("/"));
         reporter.artifact(file);
         return snap;
       } catch {
@@ -275,7 +277,7 @@ export async function runTestCase({ browser, storageState, suite, test, config, 
     failureScreenshot = path.join(testDir, "failure.png");
     await page.screenshot({ path: failureScreenshot, fullPage: true }).catch(() => {});
     if (fs.existsSync(failureScreenshot)) {
-      artifacts.push(failureScreenshot);
+      artifacts.push(path.relative(config.artifactsDir, failureScreenshot).split(path.sep).join("/"));
       reporter.artifact(failureScreenshot);
     }
     if (config.ai.enabled) {
@@ -293,7 +295,7 @@ export async function runTestCase({ browser, storageState, suite, test, config, 
     const tracePath = path.join(testDir, "trace.zip");
     await context.tracing.stop({ path: tracePath }).catch(() => {});
     if (status === "failed" && fs.existsSync(tracePath)) {
-      artifacts.push(tracePath);
+      artifacts.push(path.relative(config.artifactsDir, tracePath).split(path.sep).join("/"));
       reporter.artifact(tracePath);
     } else if (fs.existsSync(tracePath)) {
       fs.rmSync(tracePath, { force: true });

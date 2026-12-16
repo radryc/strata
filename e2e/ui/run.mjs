@@ -60,5 +60,6 @@ const paths = reporter.write();
 const counts = reporter.summary();
 console.log(`\nSummary: ${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped`);
 console.log(`Report:    ${paths.mdPath}`);
+console.log(`HTML:      ${paths.htmlPath}`);
 console.log(`JSON:      ${paths.jsonPath}`);
 process.exit(failed > 0 ? 1 : 0);

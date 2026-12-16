@@ -2,3 +2,4 @@ node_modules/
 artifacts/
 report.json
 report.md
+report.html
