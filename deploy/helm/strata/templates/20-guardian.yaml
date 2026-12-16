@@ -136,6 +136,15 @@ spec:
               value: {{ (default dict .Values.guardian).requireUiAuth | default false | quote }}
             - name: GUARDIAN_ADMIN_GROUPS
               value: {{ (default dict .Values.guardian).adminGroups | default "authentik Admins,strata-admins,strata-admin" | quote }}
+            # Repo-managed access policy is the runtime authorization source
+            # for the Guardian UI, reconciler, Doctor and MonoFS routers.
+            - name: GUARDIAN_ACCESS_POLICY_PATH
+              value: /.access/envs/dev.yaml
+            - name: GUARDIAN_ACCESS_ENFORCE
+              value: "true"
+            - name: GUARDIAN_ACCESS_POLICY_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
 {{- if .Values.auth.oidc.enabled }}
             - name: MONOFS_OIDC_ISSUER
               value: {{ .Values.auth.oidc.issuer | quote }}

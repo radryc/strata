@@ -150,6 +150,11 @@ spec:
               value: "authentik Admins,strata-admins,doctor-admins,doctor-admin"
             - name: DOCTOR_ACCESS_OPERATOR_GROUPS
               value: "strata-maintainers,doctor-maintainers,doctor-operators"
+            - name: DOCTOR_ACCESS_POLICY_URL
+              value: http://guardiand.{{ .Release.Namespace }}.svc.cluster.local:8090/api/access/policy
+            - name: DOCTOR_ACCESS_POLICY_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
             - name: DOCTOR_METRICS_ACL
               value: enforce
             - name: DOCTOR_METRICS_TOKEN
