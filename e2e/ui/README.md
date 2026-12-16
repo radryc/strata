@@ -32,11 +32,11 @@ STRATA_E2E_PASSWORD="$(kubectl -n authentik get secret authentik \
   make e2e-ui
 ```
 
-> **Local / CI artifact only:** reports and screenshots can contain authenticated
-> UI, session, and tenant data. Do not publish them in a public repo or PR.
-> `e2e/ui/artifacts/` and `report.*` are gitignored. Teams that publish CI test
-> results should upload the generated `report.html` (and artifacts folder) as a
-> private build artifact with retention/access controls, not as public content.
+> **Local only — do not publish:** reports and screenshots can contain
+> authenticated UI, session, and tenant data. Do not commit, upload, attach to
+> PRs, or publish them. `e2e/ui/artifacts/` and `report.*` are gitignored, and
+> the framework performs no upload/publishing. Review reports locally, then
+> delete `e2e/ui/artifacts/` when finished.
 
 The runner prints per-test results and writes **HTML** by default (Markdown is
 opt-in with `--markdown FILE`):
