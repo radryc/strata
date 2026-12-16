@@ -1,0 +1,197 @@
+{{- if .Values.otelCollector.enabled }}
+{{- $ns := include "strata.otelCollectorNamespace" . }}
+{{- $name := include "strata.otelCollectorName" . }}
+{{- $releaseNs := .Release.Namespace }}
+{{- $grpcPort := .Values.otelCollector.grpcPort | default 4317 }}
+{{- $httpPort := .Values.otelCollector.httpPort | default 4318 }}
+{{- $healthPort := .Values.otelCollector.healthPort | default 13133 }}
+{{- $metricsPort := .Values.otelCollector.metricsPort | default 8888 }}
+{{- if .Values.otelCollector.createNamespace }}
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: strata-otel-collector
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ $releaseNs }}
+  labels:
+    app.kubernetes.io/name: strata-otel-collector
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  config.yaml: |
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:{{ $grpcPort }}
+            max_recv_msg_size_mib: 32
+          http:
+            endpoint: 0.0.0.0:{{ $httpPort }}
+
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: {{ .Values.otelCollector.memoryLimitMiB | default 400 }}
+        spike_limit_mib: {{ .Values.otelCollector.memorySpikeLimitMiB | default 100 }}
+      batch: {}
+
+    exporters:
+      otlp/doctor:
+        endpoint: ${env:DOCTOR_OTLP_ENDPOINT}
+        compression: none
+        timeout: 10s
+        tls:
+          insecure: true
+        headers:
+          authorization: "Bearer ${env:DOCTOR_INGEST_AUTH_TOKEN}"
+          x-doctor-tenant: ${env:DOCTOR_TENANT}
+        retry_on_failure:
+          enabled: true
+          initial_interval: 2s
+          max_interval: 30s
+          max_elapsed_time: 2m
+        sending_queue:
+          enabled: true
+          num_consumers: 4
+          queue_size: 2000
+
+    extensions:
+      health_check:
+        endpoint: 0.0.0.0:{{ $healthPort }}
+
+    service:
+      extensions: [health_check]
+      telemetry:
+        metrics:
+          address: 0.0.0.0:{{ $metricsPort }}
+        logs:
+          level: warn
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlp/doctor]
+        metrics:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlp/doctor]
+        logs:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlp/doctor]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $releaseNs }}
+  labels:
+    app.kubernetes.io/name: strata-otel-collector
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: strata-otel-collector
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: strata-otel-collector
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      containers:
+        - name: collector
+          image: {{ .Values.otelCollector.image | default "otel/opentelemetry-collector-contrib:0.121.0" }}
+          imagePullPolicy: {{ .Values.otelCollector.imagePullPolicy | default .Values.images.pullPolicy }}
+          args:
+            - --config=/etc/otel/config.yaml
+          env:
+            - name: DOCTOR_OTLP_ENDPOINT
+              value: {{ .Values.otelCollector.doctorEndpoint | default (printf "doctor-ingest.%s.svc.cluster.local:%v" $releaseNs (.Values.otelCollector.doctorGrpcPort | default 4317)) | quote }}
+            - name: DOCTOR_INGEST_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: DOCTOR_INGEST_AUTH_TOKEN
+            - name: DOCTOR_TENANT
+              value: {{ .Values.otelCollector.tenant | default "default" | quote }}
+          ports:
+            - { name: otlp-grpc, containerPort: {{ $grpcPort }} }
+            - { name: otlp-http, containerPort: {{ $httpPort }} }
+            - { name: health, containerPort: {{ $healthPort }} }
+            - { name: metrics, containerPort: {{ $metricsPort }} }
+          readinessProbe:
+            httpGet: { path: /, port: health }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: health }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: {{ .Values.otelCollector.resources.requests.cpu | default "50m" }}
+              memory: {{ .Values.otelCollector.resources.requests.memory | default "64Mi" }}
+            limits:
+              cpu: {{ .Values.otelCollector.resources.limits.cpu | default "500m" }}
+              memory: {{ .Values.otelCollector.resources.limits.memory | default "512Mi" }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/otel/config.yaml
+              subPath: config.yaml
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $releaseNs }}
+  labels:
+    app.kubernetes.io/name: strata-otel-collector
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  selector:
+    app.kubernetes.io/name: strata-otel-collector
+  ports:
+    - { name: otlp-grpc, port: {{ $grpcPort }}, targetPort: otlp-grpc }
+    - { name: otlp-http, port: {{ $httpPort }}, targetPort: otlp-http }
+    - { name: health, port: {{ $healthPort }}, targetPort: health }
+    - { name: metrics, port: {{ $metricsPort }}, targetPort: metrics }
+{{- if ne $ns $releaseNs }}
+---
+# Canonical cross-namespace alias: producers connect to
+# otel-collector.otel.svc.cluster.local while the collector keeps its Secret
+# reference and lifecycle in the release namespace.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: strata-otel-collector
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  type: ExternalName
+  externalName: {{ $name }}.{{ $releaseNs }}.svc.cluster.local
+  ports:
+    - { name: otlp-grpc, port: {{ $grpcPort }} }
+    - { name: otlp-http, port: {{ $httpPort }} }
+    - { name: health, port: {{ $healthPort }} }
+    - { name: metrics, port: {{ $metricsPort }} }
+{{- end }}
+{{- end }}

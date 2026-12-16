@@ -9,7 +9,13 @@ metadata:
   labels:
     app.kubernetes.io/name: strata
     app.kubernetes.io/instance: {{ $.Release.Name }}
-  {{- with $.Values.ingress.annotations }}
+  {{- $annotations := deepCopy ($.Values.ingress.annotations | default dict) -}}
+  {{- if eq $host.name "prometheus" -}}
+  {{- $_ := set $annotations "nginx.ingress.kubernetes.io/auth-type" "basic" -}}
+  {{- $_ := set $annotations "nginx.ingress.kubernetes.io/auth-secret" "strata-prometheus-auth" -}}
+  {{- $_ := set $annotations "nginx.ingress.kubernetes.io/auth-realm" "Prometheus authentication required" -}}
+  {{- end -}}
+  {{- with $annotations }}
   annotations:
     {{- toYaml . | nindent 4 }}
   {{- end }}
@@ -34,5 +40,79 @@ spec:
                 name: {{ $host.service }}
                 port:
                   number: {{ $host.port }}
+{{- end }}
+{{- if .Values.atlas.enabled }}
+{{- if .Values.atlas.host }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: strata-atlas
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.atlas.host | quote }}
+      secretName: {{ required "ingress.tls.secretName is required when TLS is enabled" .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.atlas.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: atlasd
+                port:
+                  number: {{ .Values.atlas.httpPort | default 8088 }}
+{{- end }}
+{{- if and .Values.atlas.gatewayEnabled .Values.atlas.gatewayHost }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: strata-atlas-gateway
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ .Values.atlas.gatewayHost | quote }}
+      secretName: {{ required "ingress.tls.secretName is required when TLS is enabled" .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.atlas.gatewayHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: atlas-gateway
+                port:
+                  number: {{ .Values.atlas.gatewayPort | default 8080 }}
+{{- end }}
 {{- end }}
 {{- end }}

@@ -1,5 +1,20 @@
+{{- $atlasDefaultPoolSet := and .Values.atlas.enabled .Values.atlas.defaultPoolSet.enabled -}}
+{{- $atlasBindPartitions := and $atlasDefaultPoolSet .Values.atlas.defaultPoolSet.bindPartitions -}}
+{{- $atlasBindPlatform := and $atlasDefaultPoolSet .Values.atlas.defaultPoolSet.bindPlatformPartitions -}}
+{{- $atlasPoolSetName := .Values.atlas.defaultPoolSet.name | default "default" -}}
+{{- $atlasHomePool := .Values.atlas.defaultPoolSet.homePool | default .Values.atlas.pool | default "aws-eu" -}}
+{{- $atlasURL := .Values.atlas.apiUrl | default (printf "http://atlasd.%s.svc.cluster.local:%v" .Release.Namespace (.Values.atlas.httpPort | default 8088)) -}}
+{{- $legacyObs := true -}}
+{{- if and (hasKey .Values "legacyObservability") (kindIs "map" .Values.legacyObservability) (kindIs "bool" (index .Values.legacyObservability "enabled")) -}}
+{{- $legacyObs = index .Values.legacyObservability "enabled" -}}
+{{- else if and (hasKey .Values "coreSre") (kindIs "map" .Values.coreSre) (kindIs "bool" (index .Values.coreSre "enabled")) -}}
+{{- $legacyObs = index .Values.coreSre "enabled" -}}
+{{- end -}}
 {{- $platform := list "guardian" "monofs" -}}
 {{- if .Values.features.search }}{{ $platform = append $platform "monofs-search" }}{{ end -}}
+{{- if .Values.atlas.enabled }}{{ $platform = append $platform "atlas" }}{{ end -}}
+{{- if and .Values.atlas.enabled .Values.atlas.gatewayEnabled }}{{ $platform = append $platform "atlas-gateway" }}{{ end -}}
+{{- if .Values.otelCollector.enabled }}{{ $platform = append $platform "opentelemetry" }}{{ end -}}
 
 {{- $generated := list -}}
 {{- if .Values.valkey.enabled }}{{ $generated = append $generated "valkey" }}{{ end -}}
@@ -12,7 +27,7 @@
 {{- if .Values.chaos.enabled }}{{ $generated = append $generated "chaos" }}{{ end -}}
 {{- if .Values.runbook.worker.enabled }}{{ $generated = append $generated "runbook" }}{{ end -}}
 
-{{- if or .Values.coreSre.enabled .Values.partitions.platform.enabled (gt (len $generated) 0) }}
+{{- if and .Values.partitions.enabled (or $legacyObs .Values.partitions.platform.enabled (gt (len $generated) 0)) }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -56,14 +71,55 @@ spec:
               value: {{ .Values.images.tag }}
             - name: STRATA_SECRET_NAME
               value: {{ include "strata.secretName" . }}
-            - name: STRATA_CORE_SRE
-              value: {{ .Values.coreSre.enabled | quote }}
+            - name: STRATA_GUARDIAN_PUSHER_NAME
+              value: {{ .Values.guardian.pusherName | default "k8s-main" | quote }}
+            - name: STRATA_GUARDIAN_CLUSTER
+              value: {{ .Values.guardian.clusterName | default "prod-aws-eu-1" | quote }}
+            - name: STRATA_LEGACY_OBSERVABILITY
+              value: {{ $legacyObs | quote }}
             - name: STRATA_PLATFORM_PARTITIONS
               value: {{ if .Values.partitions.platform.enabled }}{{ join " " $platform | quote }}{{ else }}""{{ end }}
             - name: STRATA_GENERATED_DIR
               value: /partitions/generated
             - name: STRATA_GENERATED_PARTITIONS
               value: {{ join " " $generated | quote }}
+            - name: STRATA_ATLAS_DEFAULT_POOLSET_ENABLED
+              value: {{ $atlasDefaultPoolSet | quote }}
+{{- if $atlasDefaultPoolSet }}
+            - name: ATLAS_URL
+              value: {{ $atlasURL | quote }}
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: ATLAS_TOKEN
+            - name: GUARDIAN_ATLAS_POOLS_ENABLED
+              value: "true"
+            - name: STRATA_ATLAS_DEFAULT_POOLSET_NAME
+              value: {{ $atlasPoolSetName | quote }}
+            - name: STRATA_ATLAS_DEFAULT_POOLSET_TENANT
+              value: {{ .Values.atlas.defaultPoolSet.tenant | default "default" | quote }}
+            - name: STRATA_ATLAS_DEFAULT_POOLSET_HOME_POOL
+              value: {{ $atlasHomePool | quote }}
+            - name: STRATA_ATLAS_DEFAULT_POOLSET_PRIORITY
+              value: {{ join "," (.Values.atlas.defaultPoolSet.poolPriority | default (list "reserved" "on-prem" "spot" "on-demand" "api")) | quote }}
+            - name: STRATA_ATLAS_DEFAULT_POOLS_JSON
+              value: {{ toJson .Values.atlas.defaultPoolSet.pools | quote }}
+{{- end }}
+{{- if $atlasBindPlatform }}
+            - name: STRATA_PLATFORM_CAPACITY_POOLSET
+              value: {{ $atlasPoolSetName | quote }}
+            - name: STRATA_PLATFORM_CAPACITY_HOME_POOL
+              value: {{ $atlasHomePool | quote }}
+            - name: STRATA_PLATFORM_CAPACITY_STRATEGY
+              value: {{ .Values.atlas.defaultPoolSet.strategy | default "locality-first-waterfall" | quote }}
+            - name: STRATA_PLATFORM_CAPACITY_MIN_WARM
+              value: {{ .Values.atlas.defaultPoolSet.minWarmPerSpillPool | default 0 | quote }}
+            - name: STRATA_PLATFORM_CAPACITY_MAX_SPEND
+              value: {{ .Values.atlas.defaultPoolSet.maxHourlySpendUsd | default 0 | quote }}
+            - name: STRATA_PLATFORM_CAPACITY_VERSION_SKEW
+              value: {{ .Values.atlas.defaultPoolSet.versionSkewPolicy | default "strict" | quote }}
+{{- end }}
 {{- if $generated }}
           volumeMounts:
 {{- range $generated }}

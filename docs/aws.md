@@ -55,6 +55,22 @@ aws secretsmanager put-secret-value \
 (when SSO and observability are enabled) the Doctor URL. `ObservabilityStack`
 outputs the OTLP endpoint.
 
+### Post-quantum encryption on AWS (`tlsPqc`, `pqSecretArn`)
+
+All ECS task definitions in `StrataStack` and `ObservabilityStack` receive `STRATA_TLS_PQC=preferred` by default (`off | preferred | required`). To enforce strict post-quantum TLS and ML-KEM-768 DEK wrapping + ML-DSA-65 commit verification on AWS:
+
+```bash
+# Create a Secrets Manager secret containing JSON keys:
+#   at-rest.kem.json, at-rest.dek.wrapped.b64, verifier.json
+npx cdk deploy StrataStack ObservabilityStack \
+  -c tlsPqc=required \
+  -c pqSecretArn=arn:aws:secretsmanager:$AWS_REGION:$ACCOUNT:secret:strata-pq-xxxxxx \
+  -c pqRequireCommitSig=true \
+  -c demoUserPassword="$STRATA_DEMO_PASSWORD"
+```
+
+See [post-quantum.md](post-quantum.md) for generating the `monofs-pqkey` bundle.
+
 Cognito SSO is enabled by default in `cdk.json`. `./deploy.sh` uses
 `STRATA_ADMIN_PASSWORD` when set; otherwise it generates a one-time password.
 The demo users are `akadmin` (`admin@example.com`), `usera`, and `userb`.
@@ -112,8 +128,8 @@ my-app/
 ├── .guardian/config.yaml
 ├── cdk/                       # CDK application (for implementation: cdk)
 └── guardian/partitions/my-app/
-    ├── config.yaml
-    ├── intents/app.yaml
+    ├── partition.hcl
+    ├── intents/app.hcl
     └── payloads/stack.yaml
 ```
 

@@ -11,6 +11,8 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -51,6 +53,35 @@ func main() {
 	}
 }
 
+// resolveOIDCClientSecret returns the existing OIDC client secret from the
+// Helm release if present, otherwise a fresh high-entropy random value.
+func resolveOIDCClientSecret(namespace string, t target) (string, error) {
+	args := []string{"get", "values", "strata", "--namespace", namespace, "--output", "json"}
+	args = append(args, t.helmFlags()...)
+	out, err := exec.Command("helm", args...).Output()
+	if err == nil {
+		var values struct {
+			Auth struct {
+				OIDC struct {
+					ClientSecret string `json:"clientSecret"`
+				} `json:"oidc"`
+			} `json:"auth"`
+		}
+		if json.Unmarshal(out, &values) == nil && strings.TrimSpace(values.Auth.OIDC.ClientSecret) != "" {
+			return strings.TrimSpace(values.Auth.OIDC.ClientSecret), nil
+		}
+	}
+	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	buf := make([]byte, 40)
+	if _, err := rand.Read(buf); err != nil {
+		return "", fmt.Errorf("generate OIDC client secret: %w", err)
+	}
+	for i := range buf {
+		buf[i] = alphabet[int(buf[i])%len(alphabet)]
+	}
+	return string(buf), nil
+}
+
 func usage() {
 	fmt.Print(`strata — portable Strata installer
 
@@ -79,11 +110,32 @@ Up flags:
   --skip-cluster          do not create the kind/k3d cluster
   --skip-metrics-server   do not install metrics-server on kind
   --no-wait               do not wait for the release to become ready
+  --atlas                 deploy Atlas capacity management (default true; use --atlas=false to disable)
+  --atlas-mode string     Atlas mode: observe (default) or active
+  --atlas-gateway         deploy atlas-gateway API/LLM proxy (default true)
+  --atlas-monofs-router string
+                          MonoFS router address for /atlas/v1 (empty: in-cluster
+                          monofs-router; "local": PVC filesystem fallback)
+  --atlas-default-poolset bind default Guardian partitions to the default Atlas
+                          pool set and seed its pools/rates (default true)
+  --atlas-poolset string  default Atlas CapacityPoolSet name (default "default")
+  --atlas-home-pool string home pool in the default pool set (default atlas.pool)
+  --atlas-pool string     Atlas pool for this cluster's agent (default aws-eu)
+  --atlas-cluster-name string
+                          Atlas clusterName for this cluster's agent
+  --guardian-pusher string
+                          Guardian Kubernetes pusher name (default k8s-main)
+  --guardian-cluster string
+                          Guardian target cluster name (default k8s-main)
+  --tls-pqc string        post-quantum TLS 1.3 key-exchange policy: off | preferred | required (default "preferred")
+  --pq-require-commit-sig
+                          reject MonoFS source pushes without a valid hybrid Ed25519+ML-DSA-65 signature (default false)
 
 Down flags:
   --cluster string        kind | k3d | existing
-  --name string           cluster name
-  --delete-cluster        delete the kind/k3d cluster after uninstalling
+  --name string           cluster name (scopes --delete-cluster to one cluster)
+  --delete-cluster        delete the kind/k3d cluster after uninstalling;
+                          without --name, deletes all local strata-* clusters
 `)
 }
 
@@ -161,8 +213,30 @@ func cmdUp(args []string) error {
 	skipCluster := fs.Bool("skip-cluster", false, "do not create the cluster")
 	skipMetricsServer := fs.Bool("skip-metrics-server", false, "do not install metrics-server on kind")
 	noWait := fs.Bool("no-wait", false, "do not wait for readiness")
+	atlasEnabled := fs.Bool("atlas", true, "deploy Atlas capacity management")
+	atlasMode := fs.String("atlas-mode", "observe", "Atlas mode: observe or active")
+	atlasGateway := fs.Bool("atlas-gateway", true, "deploy atlas-gateway proxy")
+	atlasMonofsRouter := fs.String("atlas-monofs-router", "", "MonoFS router for /atlas/v1 (empty: in-cluster; local: PVC fallback)")
+	atlasDefaultPoolSet := fs.Bool("atlas-default-poolset", true, "seed and bind default partitions to the Atlas default pool set")
+	atlasPoolSet := fs.String("atlas-poolset", "default", "default Atlas CapacityPoolSet name")
+	atlasHomePool := fs.String("atlas-home-pool", "", "home pool in the default Atlas pool set (default atlas.pool)")
+	atlasPool := fs.String("atlas-pool", "", "Atlas pool for this cluster's agent")
+	atlasClusterName := fs.String("atlas-cluster-name", "", "Atlas clusterName for this cluster's agent")
+	guardianPusher := fs.String("guardian-pusher", "", "Guardian Kubernetes pusher name")
+	guardianCluster := fs.String("guardian-cluster", "", "Guardian target cluster name")
+	tlsPQC := fs.String("tls-pqc", "preferred", "post-quantum TLS policy: off | preferred | required")
+	pqRequireCommitSig := fs.Bool("pq-require-commit-sig", false, "require hybrid Ed25519+ML-DSA-65 commit signatures")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *atlasMode != "observe" && *atlasMode != "active" {
+		return fmt.Errorf("invalid --atlas-mode %q (use observe or active)", *atlasMode)
+	}
+	pqcPolicy := strings.ToLower(strings.TrimSpace(*tlsPQC))
+	switch pqcPolicy {
+	case "off", "preferred", "required":
+	default:
+		return fmt.Errorf("invalid --tls-pqc %q (use off, preferred, or required)", *tlsPQC)
 	}
 	t, err := newTarget(*cluster, *name, c.kubeconfig)
 	if err != nil {
@@ -196,7 +270,7 @@ func cmdUp(args []string) error {
 					return err
 				}
 			}
-			// k8s-top (core-sre) and the cost/coverage dashboards read the
+			// k8s-top (legacy-observability) and the cost/coverage dashboards read the
 			// metrics API. Kind does not ship metrics-server; install it and
 			// accept the self-signed kubelet certificate before the Helm
 			// post-install job reconciles the partition.
@@ -222,11 +296,56 @@ func cmdUp(args []string) error {
 		"--namespace", c.namespace, "--create-namespace",
 		"--set", fmt.Sprintf("images.registry=%s", *registry),
 		"--set", fmt.Sprintf("images.tag=%s", *tag),
+		"--set", fmt.Sprintf("atlas.enabled=%t", *atlasEnabled),
+		"--set", fmt.Sprintf("atlas.mode=%s", *atlasMode),
+		"--set", fmt.Sprintf("atlas.gatewayEnabled=%t", *atlasEnabled && *atlasGateway),
+		"--set", fmt.Sprintf("tls.pqc=%s", pqcPolicy),
+	}
+	if strings.TrimSpace(*values) == "" {
+		// The default local install has no values file: generate (or reuse
+		// from the existing Helm release) a high-entropy OIDC client secret so
+		// the chart never ships a predictable shared secret.
+		secret, err := resolveOIDCClientSecret(c.namespace, t)
+		if err != nil {
+			return err
+		}
+		helmArgs = append(helmArgs,
+			"--set-string", "auth.oidc.clientSecret="+secret,
+			"--set-string", "authentik.oidcClientSecret="+secret,
+		)
+	}
+	if *pqRequireCommitSig {
+		helmArgs = append(helmArgs, "--set", "monofs.pqRequireCommitSig=true")
+	}
+	if strings.TrimSpace(*atlasMonofsRouter) != "" {
+		helmArgs = append(helmArgs, "--set", "atlas.monofsRouter="+strings.TrimSpace(*atlasMonofsRouter))
+	}
+	helmArgs = append(helmArgs, "--set", fmt.Sprintf("atlas.defaultPoolSet.enabled=%t", *atlasEnabled && *atlasDefaultPoolSet))
+	if *atlasEnabled && *atlasDefaultPoolSet {
+		if name := strings.TrimSpace(*atlasPoolSet); name != "" {
+			helmArgs = append(helmArgs, "--set", "atlas.defaultPoolSet.name="+name)
+		}
+		if hp := strings.TrimSpace(*atlasHomePool); hp != "" {
+			helmArgs = append(helmArgs, "--set", "atlas.defaultPoolSet.homePool="+hp, "--set", "atlas.homePool="+hp)
+		}
+	}
+	if p := strings.TrimSpace(*atlasPool); p != "" {
+		helmArgs = append(helmArgs, "--set", "atlas.pool="+p, "--set", "atlas.ownedPools="+p)
+	}
+	if cn := strings.TrimSpace(*atlasClusterName); cn != "" {
+		helmArgs = append(helmArgs, "--set", "atlas.clusterName="+cn)
+	}
+	if gp := strings.TrimSpace(*guardianPusher); gp != "" {
+		helmArgs = append(helmArgs, "--set", "guardian.pusherName="+gp)
+	}
+	if gc := strings.TrimSpace(*guardianCluster); gc != "" {
+		helmArgs = append(helmArgs, "--set", "guardian.clusterName="+gc)
 	}
 	if *local {
 		// Local bootstrap enables every P0 demo surface so the guided tour can
-		// exercise backup/drill, chaos worker, runbook worker, FCB and Kestrel
-		// without a second upgrade step. Production chart defaults stay opt-in.
+		// exercise backup/drill, chaos worker, runbook worker, FCB, Kestrel and
+		// Atlas without a second upgrade step. Production chart defaults stay
+		// opt-in (Atlas is explicitly enabled above for CLI installs).
 		helmArgs = append(helmArgs,
 			"--set", "backup.enabled=true",
 			"--set", "backup.sources.monofs=true",
@@ -234,6 +353,7 @@ func cmdUp(args []string) error {
 			"--set", "chaos.enabled=true",
 			"--set", "runbook.worker.enabled=true",
 			"--set", "doctor.sentinel.deliveryEnabled=true",
+			"--set", "atlas.costBlend=true",
 		)
 	}
 	if class != "" {
@@ -282,7 +402,14 @@ func cmdUp(args []string) error {
 
 	fmt.Println("\nStrata installed.")
 	if t.cluster == "kind" {
-		fmt.Println("Add to /etc/hosts: 127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local")
+		hosts := "guardian.strata.local monofs.strata.local doctor.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local"
+		if *atlasEnabled {
+			hosts += " atlas.strata.local"
+			if *atlasGateway {
+				hosts += " atlas-gateway.strata.local"
+			}
+		}
+		fmt.Printf("Add to /etc/hosts: 127.0.0.1 %s\n", hosts)
 	}
 	return printStatus(c.namespace, t, c.dryRun)
 }
@@ -314,6 +441,13 @@ func printStatus(namespace string, t target, dryRun bool) error {
 	}
 	fmt.Println("\n== ingress ==")
 	_ = run(dryRun, "kubectl", append([]string{"-n", namespace, "get", "ingress"}, t.kubectlFlags()...)...)
+	fmt.Println("\n== atlas ==")
+	if err := run(dryRun, "kubectl", append([]string{
+		"-n", namespace, "get", "deploy,daemonset,svc",
+		"-l", "app.kubernetes.io/name=atlas",
+	}, t.kubectlFlags()...)...); err != nil {
+		fmt.Println("Atlas is not enabled in this release (install with --atlas or set atlas.enabled=true).")
+	}
 	return nil
 }
 
@@ -323,7 +457,7 @@ func cmdDown(args []string) error {
 	addCommon(fs, &c)
 	cluster := fs.String("cluster", "kind", "kind | k3d | existing")
 	name := fs.String("name", "strata-dev", "kind/k3d cluster name")
-	deleteCluster := fs.Bool("delete-cluster", false, "delete the kind/k3d cluster")
+	deleteCluster := fs.Bool("delete-cluster", false, "delete the kind/k3d cluster(s)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -331,18 +465,132 @@ func cmdDown(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := run(c.dryRun, "helm", append([]string{"uninstall", "strata", "--namespace", c.namespace}, t.helmFlags()...)...); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: helm uninstall failed: %v\n", err)
-	}
-	if *deleteCluster {
-		switch t.cluster {
-		case "kind":
-			return run(c.dryRun, "kind", "delete", "cluster", "--name", *name)
-		case "k3d":
-			return run(c.dryRun, "k3d", "cluster", "delete", *name)
+	explicitName := flagWasSet(fs, "name")
+	explicitCluster := flagWasSet(fs, "cluster")
+	targets := []target{t}
+	if *deleteCluster && !explicitName && t.cluster != "existing" && c.kubeconfig == "" {
+		var discovered []target
+		if !explicitCluster || t.cluster == "kind" {
+			for _, name := range selectStrataClusters(listKindClusters(), t.name) {
+				discovered = append(discovered, target{cluster: "kind", name: name, kubeCtx: "kind-" + name})
+			}
+		}
+		if !explicitCluster || t.cluster == "k3d" {
+			for _, name := range selectStrataClusters(listK3dClusters(), t.name) {
+				discovered = append(discovered, target{cluster: "k3d", name: name, kubeCtx: "k3d-" + name})
+			}
+		}
+		if len(discovered) > 0 {
+			targets = discovered
 		}
 	}
-	return nil
+
+	var firstErr error
+	for _, target := range targets {
+		if *deleteCluster && !c.dryRun && (target.cluster == "kind" || target.cluster == "k3d") && !clusterExists(target) {
+			fmt.Printf("%s cluster %q not found; skipping\n", target.cluster, target.name)
+			continue
+		}
+		if err := run(c.dryRun, "helm", append([]string{"uninstall", "strata", "--namespace", c.namespace}, target.helmFlags()...)...); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: helm uninstall failed for %s cluster %q: %v\n", target.cluster, target.name, err)
+		}
+		if *deleteCluster {
+			switch target.cluster {
+			case "kind":
+				if err := run(c.dryRun, "kind", "delete", "cluster", "--name", target.name); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			case "k3d":
+				if err := run(c.dryRun, "k3d", "cluster", "delete", target.name); err != nil && firstErr == nil {
+					firstErr = err
+				}
+			}
+		}
+	}
+	return firstErr
+}
+
+func flagWasSet(fs *flag.FlagSet, name string) bool {
+	found := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			found = true
+		}
+	})
+	return found
+}
+
+func listKindClusters() []string {
+	out, err := exec.Command("kind", "get", "clusters").Output()
+	if err != nil {
+		return nil
+	}
+	return splitLines(string(out))
+}
+
+func listK3dClusters() []string {
+	out, err := exec.Command("k3d", "cluster", "list", "--no-headers").Output()
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 {
+			names = append(names, fields[0])
+		}
+	}
+	return names
+}
+
+func splitLines(raw string) []string {
+	var out []string
+	for _, line := range strings.Split(raw, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+func isStrataClusterName(name string) bool {
+	return name == "strata" || strings.HasPrefix(name, "strata-")
+}
+
+// selectStrataClusters returns every local cluster that belongs to the Strata
+// workspace (the default target plus any strata-* multi-cluster deployments
+// such as strata-region-b).
+func selectStrataClusters(all []string, defaultName string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, name := range all {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		if name != defaultName && !isStrataClusterName(name) {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+func clusterExists(t target) bool {
+	switch t.cluster {
+	case "kind":
+		return kindClusterExists(t.name)
+	case "k3d":
+		for _, name := range listK3dClusters() {
+			if name == t.name {
+				return true
+			}
+		}
+		return false
+	default:
+		return true
+	}
 }
 
 func ensureKind(name, config string, dryRun bool) error {
@@ -354,12 +602,8 @@ func ensureKind(name, config string, dryRun bool) error {
 }
 
 func kindClusterExists(name string) bool {
-	out, err := exec.Command("kind", "get", "clusters").Output()
-	if err != nil {
-		return false
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if strings.TrimSpace(line) == name {
+	for _, existing := range listKindClusters() {
+		if existing == name {
 			return true
 		}
 	}

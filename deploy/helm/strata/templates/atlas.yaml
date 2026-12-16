@@ -1,4 +1,7 @@
 {{- if .Values.atlas.enabled }}
+{{- $atlasMonofsRouter := .Values.atlas.monofsRouter | default (printf "monofs-router.%s.svc.cluster.local:9090" .Release.Namespace) }}
+{{- $atlasUseMonofs := ne $atlasMonofsRouter "local" }}
+{{- $atlasdAddr := .Values.atlas.atlasdAddr | default (printf "atlasd.%s.svc.cluster.local:%v" .Release.Namespace (.Values.atlas.grpcPort | default 8089)) }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -75,6 +78,10 @@ metadata:
     app.kubernetes.io/component: control-plane
 spec:
   replicas: 1
+  # Single-writer control plane owning the leased/state PVC and MonoFS plan
+  # epochs: never run an old and new pod concurrently during an upgrade.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       app.kubernetes.io/name: atlas
@@ -98,6 +105,8 @@ spec:
               value: /var/lib/atlas
             - name: ATLAS_MODE
               value: {{ .Values.atlas.mode | default "observe" | quote }}
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
             - name: ATLAS_RECONCILE_INTERVAL
               value: {{ .Values.atlas.reconcileInterval | default "5s" | quote }}
             - name: ATLAS_ENABLED
@@ -107,8 +116,57 @@ spec:
                 secretKeyRef:
                   name: {{ include "strata.secretName" . }}
                   key: ATLAS_TOKEN
+            {{- if $atlasUseMonofs }}
+            - name: ATLAS_MONOFS_ROUTER
+              value: {{ $atlasMonofsRouter | quote }}
+            - name: ATLAS_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: MONOFS_TOKEN
+            - name: ATLAS_MONOFS_ALLOW_PLAINTEXT
+              value: {{ .Values.atlas.monofsAllowPlaintext | default "true" | quote }}
+            {{- end }}
+            - name: ATLAS_COST_BLEND
+              value: {{ .Values.atlas.costBlend | default "false" | quote }}
+            - name: ATLAS_JOINS_GATE
+              value: {{ .Values.atlas.joinsGate | default "false" | quote }}
+            - name: ATLAS_TENANT
+              value: {{ .Values.atlas.tenant | default "default" | quote }}
+            - name: ATLAS_DOCTOR_URL
+              value: {{ .Values.atlas.doctorUrl | default (printf "http://doctor-query.%s.svc.cluster.local:18080" .Release.Namespace) | quote }}
+            - name: ATLAS_DOCTOR_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: DOCTOR_BREAK_GLASS_TOKEN
+            - name: ATLAS_HA_MODE
+              value: {{ .Values.atlas.haMode | default "single" | quote }}
+            {{- if .Values.atlas.region }}
+            - name: ATLAS_REGION
+              value: {{ .Values.atlas.region | quote }}
+            - name: ATLAS_LEASE_TTL
+              value: {{ .Values.atlas.leaseTTL | default "15s" | quote }}
+            {{- end }}
+            {{- if .Values.atlas.replicaDir }}
+            - name: ATLAS_REPLICA_DIR
+              value: {{ .Values.atlas.replicaDir | quote }}
+            {{- end }}
+            {{- if .Values.atlas.replicaMonofsRouter }}
+            - name: ATLAS_REPLICA_MONOFS_ROUTER
+              value: {{ .Values.atlas.replicaMonofsRouter | quote }}
+            - name: ATLAS_REPLICA_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: MONOFS_TOKEN
+            - name: ATLAS_REPLICA_MONOFS_ALLOW_PLAINTEXT
+              value: {{ .Values.atlas.monofsAllowPlaintext | default "true" | quote }}
+            {{- end }}
             - name: ATLAS_OTEL_ENDPOINT
-              value: {{ printf "http://otel-collector.otel.svc.cluster.local:4317" | quote }}
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=atlas,guardian.intent=atlas,guardian.asset=atlasd,guardian.identity.kind=platform,service.namespace=atlas"
           ports:
             - { name: http, containerPort: {{ .Values.atlas.httpPort | default 8088 }} }
             - { name: grpc, containerPort: {{ .Values.atlas.grpcPort | default 8089 }} }
@@ -144,6 +202,26 @@ spec:
   ports:
     - { name: http, port: {{ .Values.atlas.httpPort | default 8088 }}, targetPort: http }
     - { name: grpc, port: {{ .Values.atlas.grpcPort | default 8089 }}, targetPort: grpc }
+{{- if .Values.atlas.grpcExternal.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlasd-external
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: atlas
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: atlas
+    app.kubernetes.io/component: control-plane
+  ports:
+    - name: grpc
+      port: {{ .Values.atlas.grpcPort | default 8089 }}
+      targetPort: grpc
+      nodePort: {{ .Values.atlas.grpcExternal.nodePort | default 30089 }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: DaemonSet
@@ -172,12 +250,30 @@ spec:
           env:
             - name: ATLAS_POOL
               value: {{ .Values.atlas.pool | default "aws-eu" | quote }}
+            - name: ATLAS_MODE
+              value: {{ .Values.atlas.mode | default "observe" | quote }}
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
             - name: ATLAS_CLUSTER_NAME
               value: {{ .Values.atlas.clusterName | quote }}
             - name: ATLAS_OWNED_POOLS
               value: {{ .Values.atlas.ownedPools | quote }}
+            {{- if .Values.atlas.gossipListen }}
+            - name: ATLAS_GOSSIP_LISTEN
+              value: {{ .Values.atlas.gossipListen | quote }}
+            - name: ATLAS_GOSSIP_PEERS
+              value: {{ .Values.atlas.gossipPeers | default "" | quote }}
+            {{- if .Values.atlas.gossipToken }}
+            - name: ATLAS_GOSSIP_TOKEN
+              value: {{ .Values.atlas.gossipToken | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if .Values.atlas.fallbackConfig }}
+            - name: ATLAS_FALLBACK_CONFIG
+              value: {{ .Values.atlas.fallbackConfig | quote }}
+            {{- end }}
             - name: ATLAS_ATLASD_ADDR
-              value: {{ printf "atlasd.%s.svc.cluster.local:%v" .Release.Namespace (.Values.atlas.grpcPort | default 8089) | quote }}
+              value: {{ $atlasdAddr | quote }}
             - name: ATLAS_STORE_DIR
               value: /var/lib/atlas
             - name: ATLAS_HOME_POOL
@@ -240,11 +336,26 @@ spec:
             - name: ATLAS_STORE_DIR
               value: /var/lib/atlas
             - name: ATLAS_ATLASD_ADDR
-              value: {{ printf "atlasd.%s.svc.cluster.local:%v" .Release.Namespace (.Values.atlas.grpcPort | default 8089) | quote }}
+              value: {{ $atlasdAddr | quote }}
             - name: ATLAS_GATEWAY_ENABLED
               value: "true"
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+            {{- if $atlasUseMonofs }}
+            - name: ATLAS_MONOFS_ROUTER
+              value: {{ $atlasMonofsRouter | quote }}
+            - name: ATLAS_MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "strata.secretName" . }}
+                  key: MONOFS_TOKEN
+            - name: ATLAS_MONOFS_ALLOW_PLAINTEXT
+              value: {{ .Values.atlas.monofsAllowPlaintext | default "true" | quote }}
+            {{- end }}
             - name: ATLAS_OTEL_ENDPOINT
-              value: {{ printf "http://otel-collector.otel.svc.cluster.local:4317" | quote }}
+              value: {{ include "strata.otelGrpcEndpoint" . | quote }}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=atlas-gateway,guardian.intent=gateway,guardian.asset=atlas-gateway,guardian.identity.kind=platform,service.namespace=atlas-gateway"
             {{- range $env := (.Values.atlas.gatewayExtraEnv | default (list)) }}
             - name: {{ $env.name }}
               value: {{ $env.value | quote }}

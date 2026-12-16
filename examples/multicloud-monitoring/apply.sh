@@ -4,8 +4,8 @@
 #
 # The repository is the source of truth:
 #   access/policy.yaml + access/routing/**       platform RBAC + SQL routing
-#   guardian/partitions/<p>/config.yaml          partition desired state
-#   guardian/partitions/<p>/intents/*.yaml       GCP / k8s / image intents
+#   guardian/partitions/<p>/partition.hcl        partition desired state (HCL)
+#   guardian/partitions/<p>/intents/*.hcl        GCP / k8s / image intents (HCL)
 #   guardian/partitions/<p>/access.yaml          partition-scoped RBAC
 #   cdk/                                         AWS source (observed by Guardian)
 #
@@ -178,6 +178,34 @@ while IFS= read -r -d '' file; do
   envsubst "$VARS" <"$file" >"$file.tmp"
   mv "$file.tmp" "$file"
 done < <(find "$TMP" -type f \( -name '*.yaml' -o -name '*.yml' \) -print0)
+
+hcl_quote() {
+  printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
+}
+
+write_tfvars() {
+  dest="$1/terraform.tfvars"
+  {
+    printf 'app_build_context = %s\n' "$(hcl_quote "$APP_BUILD_CONTEXT")"
+    printf 'aws_url_a = %s\n' "$(hcl_quote "$AWS_URL_A")"
+    printf 'aws_url_b = %s\n' "$(hcl_quote "$AWS_URL_B")"
+    printf 'gcp_project = %s\n' "$(hcl_quote "$GCP_PROJECT")"
+    printf 'gcp_pusher = %s\n' "$(hcl_quote "$GCP_PUSHER")"
+    printf 'gcp_region = %s\n' "$(hcl_quote "$GCP_REGION")"
+    printf 'gcp_url_a = %s\n' "$(hcl_quote "$GCP_URL_A")"
+    printf 'gcp_url_b = %s\n' "$(hcl_quote "$GCP_URL_B")"
+    printf 'image_registry = %s\n' "$(hcl_quote "$IMAGE_REGISTRY")"
+    printf 'k8s_cluster = %s\n' "$(hcl_quote "$K8S_CLUSTER")"
+    printf 'k8s_namespace = %s\n' "$(hcl_quote "$K8S_NAMESPACE")"
+    printf 'k8s_pusher = %s\n' "$(hcl_quote "$K8S_PUSHER")"
+    printf 'otlp_endpoint = %s\n' "$(hcl_quote "$OTLP_ENDPOINT")"
+    printf 'otlp_headers = %s\n' "$(hcl_quote "$OTLP_HEADERS")"
+  } >"$dest"
+}
+
+for partition in diva-shared divb-shared; do
+  write_tfvars "$TMP/guardian/partitions/$partition"
+done
 
 echo "==> validating rendered policy and partition manifests"
 "$GUARDIANCTL" access lint --file "$TMP/access/policy.yaml"

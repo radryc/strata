@@ -11,8 +11,8 @@ aws-app/
 │   ├── cdk.json
 │   └── lib/stack.ts
 └── guardian/partitions/aws-app/              # dedicated partition
-    ├── config.yaml
-    ├── intents/app.yaml
+    ├── partition.hcl
+    ├── intents/app.hcl
     └── payloads/stack.yaml
 ```
 
@@ -25,7 +25,7 @@ aws-app/
 ## 1. Update the account and region
 
 Edit `.guardian/config.yaml` and
-`guardian/partitions/aws-app/intents/app.yaml` and replace:
+`guardian/partitions/aws-app/intents/app.hcl` and replace:
 
 - `123456789012` with your AWS account ID;
 - `eu-west-1` with your region;

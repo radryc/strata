@@ -30,8 +30,8 @@ cp -R examples/onboarding-app ../my-app
 
 Then:
 
-1. rename the partition in `config.yaml`;
-2. set the image reference in `intents/app.yaml`;
+1. rename the partition in `partition.hcl`;
+2. set the image reference in `intents/app.hcl`;
 3. adjust the namespace and resources;
 4. add the matching `.guardian/config.yaml` (see the sample application);
 5. push it with `guardianctl repo import --name my-app --source ../my-app` (or register the

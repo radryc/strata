@@ -16,16 +16,25 @@
 {{- $routerSuffixes := slice $allSuffixes 0 $routerCount -}}
 {{- $fetcherSuffixes := slice $allSuffixes 0 $fetcherCount -}}
 
+{{- $nodeExternal := .Values.monofs.nodeExternal | default dict -}}
+{{- $nodeExternalEnabled := $nodeExternal.enabled | default false -}}
+{{- $nodeExternalHost := $nodeExternal.host | default "" -}}
+{{- $nodePortBase := int ($nodeExternal.nodePortBase | default 30100) -}}
+{{- if and $nodeExternalEnabled (eq (trim $nodeExternalHost) "") -}}
+{{- fail "monofs.nodeExternal.host is required when monofs.nodeExternal.enabled=true" -}}
+{{- end -}}
 {{- $nodeAddrSpecs := list -}}
 {{- $weightSpecs := list -}}
 {{- $externalSpecs := list -}}
 {{- $serverDiagSpecs := list -}}
-{{- range $suffix := $nodeSuffixes -}}
+{{- range $nodeIndex, $suffix := $nodeSuffixes -}}
   {{- $name := printf "node-%s" $suffix -}}
   {{- $addr := printf "%s.%s.svc.cluster.local:9000" $name $ns -}}
   {{- $nodeAddrSpecs = append $nodeAddrSpecs (printf "%s=%s" $name $addr) -}}
   {{- $weightSpecs = append $weightSpecs (printf "%s=100" $name) -}}
-  {{- if eq $suffix "a" -}}
+  {{- if $nodeExternalEnabled -}}
+    {{- $externalSpecs = append $externalSpecs (printf "%s=%s:%d" $name (trim $nodeExternalHost) (add $nodePortBase $nodeIndex)) -}}
+  {{- else if eq $suffix "a" -}}
     {{- $externalSpecs = append $externalSpecs (printf "%s=monofs-server.%s.svc.cluster.local:9000" $name $ns) -}}
   {{- else -}}
     {{- $externalSpecs = append $externalSpecs (printf "%s=%s.%s.svc.cluster.local:9000" $name $name $ns) -}}
@@ -47,7 +56,7 @@
 {{- $fetcherAddrsArg := join "," $fetcherAddrs -}}
 {{- $fetcherDiagArg := join "," $fetcherDiagAddrs -}}
 
-{{- range $suffix := $nodeSuffixes }}
+{{- range $nodeIndex, $suffix := $nodeSuffixes }}
 {{- $nodeName := printf "node-%s" $suffix }}
 ---
 apiVersion: v1
@@ -128,6 +137,8 @@ spec:
 {{- end }}
             - --debug
           env:
+            # MonoFS is Doctor's storage backend; exporting its own traces/logs
+            # back through Doctor would create a feedback loop.
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: MONOFS_ENCRYPTION_KEY
@@ -240,6 +251,27 @@ spec:
     - { name: api, port: 9000, targetPort: api }
     - { name: raft, port: 7000, targetPort: raft }
     - { name: diagnostics, port: 9100, targetPort: diagnostics }
+{{- if $nodeExternalEnabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $nodeName }}-external
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/component: monofs-server
+spec:
+  type: NodePort
+  selector:
+    app: monofs-server
+    component: {{ $nodeName }}
+  ports:
+    - name: api
+      port: 9000
+      targetPort: api
+      nodePort: {{ add $nodePortBase $nodeIndex }}
+{{- end }}
 {{- end }}
 ---
 # Compatibility alias for single-node tooling/backup/probes: always targets
@@ -316,6 +348,8 @@ spec:
             - --guardian-allow-multi-writer
             - --debug
           env:
+            # MonoFS is Doctor's storage backend; exporting its own traces/logs
+            # back through Doctor would create a feedback loop.
             - name: OTEL_SDK_DISABLED
               value: "true"
             - name: MONOFS_ENCRYPTION_KEY
@@ -324,17 +358,19 @@ spec:
             - name: MONOFS_TOKEN
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: MONOFS_TOKEN }
+            - name: MONOFS_ADMIN_GROUPS
+              value: {{ (default dict $.Values.monofs).adminGroups | default "authentik Admins,strata-admins,strata-admin" | quote }}
             - name: STRATA_TLS_PQC
               value: "{{ $.Values.tls.pqc }}"
             - name: MONOFS_PQ_KEM_KEY_JSON
               valueFrom:
-                secretKeyRef: { name: strata-pq, key: at-rest.kem.json, optional: true }
+                secretKeyRef: { name: {{ include "strata.pqSecretName" $ }}, key: at-rest.kem.json, optional: true }
             - name: MONOFS_PQ_WRAPPED_DEK_B64
               valueFrom:
-                secretKeyRef: { name: strata-pq, key: at-rest.dek.wrapped.b64, optional: true }
+                secretKeyRef: { name: {{ include "strata.pqSecretName" $ }}, key: at-rest.dek.wrapped.b64, optional: true }
             - name: MONOFS_PQ_VERIFY_KEYS_JSON
               valueFrom:
-                secretKeyRef: { name: strata-pq, key: verifier.json, optional: true }
+                secretKeyRef: { name: {{ include "strata.pqSecretName" $ }}, key: verifier.json, optional: true }
             - name: MONOFS_PQ_REQUIRE_COMMIT_SIG
               value: "{{ $.Values.monofs.pqRequireCommitSig }}"
 {{- if $.Values.auth.oidc.enabled }}
@@ -402,3 +438,22 @@ spec:
   ports:
     - { name: grpc, port: 9090, targetPort: grpc }
     - { name: http, port: 8080, targetPort: http }
+{{- if $.Values.monofs.routerExternal.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: monofs-router-external
+  namespace: {{ $ns }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/component: monofs-router
+spec:
+  type: NodePort
+  selector: { app: monofs-router }
+  ports:
+    - name: grpc
+      port: 9090
+      targetPort: grpc
+      nodePort: {{ $.Values.monofs.routerExternal.nodePort | default 30090 }}
+{{- end }}

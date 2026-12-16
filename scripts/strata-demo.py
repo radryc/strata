@@ -7,7 +7,8 @@ The tour walks one feature at a time and narrates the loop explicitly:
 
 It covers Guardian, Doctor, MonoFS, Kestrel, FCB, Agent/Nightwatch, and the
 P0 SRE workflows: on-call, status page, log/trace alerting, metrics ACL,
-supply-chain attestations, runbooks, chaos, FinOps/capacity, and backup/DR.
+supply-chain attestations, runbooks, chaos, FinOps/capacity, Atlas multi-cloud
+capacity (pools, placement plans, simulation, virtual keys), and backup/DR.
 Each step prints a concrete UI checklist (URL + what to verify) in addition to
 the CLI/API output.
 
@@ -68,6 +69,7 @@ DEMO_PARTITION = "strata-demo"
 DEMO_SERVICE_ACCOUNT = "demo"
 DEMO_EXTERNAL_PORT = 28099
 DEMO_IMAGE = "nginx:1.27-alpine"
+ATLAS_MOCK_NAME = "strata-demo-llm-mock"
 
 # Local ports for port-forwarded services. High ports avoid the services the
 # installer itself exposes.
@@ -90,6 +92,8 @@ PORTS = {
     "doctor-status": 18096,
     "agent-ui": 19097,
     "lb-http": 28081,
+    "atlas": 18088,
+    "atlas-gateway": 18089,
 }
 
 
@@ -159,6 +163,7 @@ class StrataDemo:
         self.secrets: dict[str, str] = {}
         self.demo_created = False
         self.can_push = True
+        self.atlas_demo_created: list[str] = []
         used: set[int] = set()
         for key in list(PORTS):
             if key == "monofs-server":
@@ -206,6 +211,7 @@ class StrataDemo:
         )
         self._lazy_bins: dict[str, str] = {}
         self.log_lines: list[str] = []
+        self.last_headers: Any = None
         self._log_lock = threading.Lock()
         self.ui_checks: list[dict[str, Any]] = []
         self.step_states: dict[str, str] = {key: "pending" for key, _, _ in self.STEPS}
@@ -268,7 +274,7 @@ class StrataDemo:
                     "url": "http://guardian.strata.local",
                     "checks": [
                         "Overview shows every partition and its health (expect Healthy/Stable).",
-                        "Partitions should include monofs, doctor, lb, agent, kestrel, core-sre, valkey, authentik.",
+                        "Partitions should include monofs, doctor, lb, agent, kestrel, legacy-observability, valkey, authentik.",
                         "Open monofs partition: expect node-a, node-b, node-c, router-a, router-b, fetcher-a, fetcher-b and monofs-s3.",
                     ],
                 },
@@ -402,6 +408,22 @@ class StrataDemo:
                         "Cost summary/breakdown/forecast reflects the published demo batch.",
                         "Grafana shows cost/capacity panels when the cost datasource is configured.",
                         "Rightsizing recommendation flags over-provisioned demo workload.",
+                    ],
+                }
+            ],
+            "atlas": [
+                {
+                    "title": "Doctor UI — Atlas Capacity",
+                    "url": "http://doctor.strata.local/atlas",
+                    "checks": [
+                        "Capacity Pools lists aws-eu, gcp-eu, demo-llm and their tiers; Pool Sets lists demo-prod with priority reserved -> spot -> api.",
+                        "Workloads lists default/strata-demo/web; Explain shows the placement plan and DecisionTrace candidate scores/rejection reasons.",
+                        "Decision buttons fetch the historical DecisionTrace; the timeline shows atlas.decision events emitted by atlasd into Doctor.",
+                        "Simulate placement dry-runs a failure/freeze and returns a plan with allocations; Drain/Restore honors the Drain TTL field; Freeze/Unfreeze accepts an optional partition scope.",
+                        "Virtual keys lists default/strata-demo-key; creating a key shows the raw sk-strata-... secret once and Revoke removes it; the CLI (`atlasctl`) reads the same MonoFS-backed state.",
+                        "Workload default/strata-demo/web maps to one PlacementPlan keyed tenant/partition/service; allocations carry targetReplicas and trafficWeight; DecisionTrace explains rejected pools.",
+                        "demo-llm is an API pool: workload placement marks it UNREACHABLE without supply; virtual keys use it through atlas-gateway (auth, model/pool-set ACLs, RPM/TPM/budget, revoke).",
+                        "Ingress/UI: http://atlas.strata.local/readyz and http://atlas-gateway.strata.local/healthz respond when enabled.",
                     ],
                 }
             ],
@@ -772,6 +794,20 @@ class StrataDemo:
             **kwargs,
         )
 
+    def atlasctl_cli(self, args: list[Any], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        binary = self.lazily("atlasctl", "atlas", "bin/atlasctl", "./cmd/atlasctl")
+        env = {
+            "ATLAS_MONOFS_ROUTER": f"127.0.0.1:{PORTS['monofs-grpc']}",
+            "ATLAS_MONOFS_TOKEN": self.secret("MONOFS_TOKEN"),
+            "ATLAS_MONOFS_ALLOW_PLAINTEXT": "true",
+        }
+        return self.run(
+            [binary, *args],
+            env=env,
+            display=f"atlasctl {' '.join(shlex.quote(str(a)) for a in args)}",
+            **kwargs,
+        )
+
     # ── secrets / forwarding ─────────────────────────────────────────────
     def secret(self, key: str) -> str:
         if key not in self.secrets:
@@ -877,6 +913,10 @@ class StrataDemo:
                 9000,
                 namespace="authentik",
             )
+        elif base == "atlas":
+            self.forward("atlas", "svc/atlasd", PORTS["atlas"], 8088)
+        elif base == "atlas-gateway":
+            self.forward("atlas-gateway", "svc/atlas-gateway", PORTS["atlas-gateway"], 8080)
         else:
             raise RuntimeError(f"unknown forward base {base}")
 
@@ -918,6 +958,8 @@ class StrataDemo:
             token = self.secret("MONOFS_TOKEN")
         if token is None and base == "doctor":
             token = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
+        if token is None and base == "atlas":
+            token = self.secret("ATLAS_TOKEN")
         base_ports = {
             "monofs": PORTS["monofs-http"],
             "doctor": PORTS["doctor-query"],
@@ -931,6 +973,8 @@ class StrataDemo:
             "status": PORTS["doctor-status"],
             "sentinel": PORTS["doctor-sentinel"],
             "kestrel": PORTS["kestrel"],
+            "atlas": PORTS["atlas"],
+            "atlas-gateway": PORTS["atlas-gateway"],
         }
         if base not in base_ports:
             raise RuntimeError(f"unknown HTTP base {base}")
@@ -965,13 +1009,16 @@ class StrataDemo:
             print(f"{Color.DIM}$ {shown}{Color.RESET}")
 
         req = urllib.request.Request(url, data=data, headers=hdrs, method=method)
+        self.last_headers = None
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read().decode("utf-8", "replace")
                 status = resp.status
+                self.last_headers = resp.headers
         except urllib.error.HTTPError as exc:
             raw = exc.read().decode("utf-8", "replace")
             status = exc.code
+            self.last_headers = exc.headers
         except Exception as exc:
             if expect_ok:
                 raise RuntimeError(f"{method} {url} failed: {exc}")
@@ -1017,60 +1064,66 @@ class StrataDemo:
         (bundle / "intents").mkdir(parents=True, exist_ok=True)
         (bundle / "payloads").mkdir(parents=True, exist_ok=True)
         config = f"""\
-apiVersion: guardian/v1alpha1
-kind: Partition
-metadata:
-  name: {DEMO_PARTITION}
-  labels:
-    role: demo
-spec:
-  defaults:
-    probes:
-      enabled: true
-      allowExternal: true
-  deletionPolicy: destroy
-  reconciliation:
-    mode: auto
-    interval: 1m
-  labels:
-    stack: k8s
-    component: {DEMO_PARTITION}
-    managedBy: guardian
+partition "{DEMO_PARTITION}" {{
+  metadata {{
+    labels = {{
+      role = "demo"
+    }}
+  }}
+  deletion_policy = "destroy"
+  reconciliation {{
+    mode     = "auto"
+    interval = "1m"
+  }}
+  labels = {{
+    stack     = "k8s"
+    component = "{DEMO_PARTITION}"
+    managedBy = "guardian"
+  }}
+  defaults {{
+    probes {{
+      enabled        = true
+      allow_external = true
+    }}
+  }}
+}}
 """
         intent = f"""\
-apiVersion: guardian/v1alpha1
-kind: Intent
-metadata:
-  name: platform
-spec:
-  intentType: standard
-  targetPusher: k8s-main
-  target:
-    cluster: k8s-main
-    namespace: {self.ns}
-  locked: false
-  assets:
-    - type: Compute
-      name: web
-      payload:
-        k8s: /partitions/{DEMO_PARTITION}/payloads/web.yaml
-      properties:
-        image: {DEMO_IMAGE}
-        imagePullPolicy: IfNotPresent
-        ports:
-          - name: http
-            containerPort: 80
-            servicePort: 80
-    - type: Probe
-      name: web-health
-      dependsOn:
-        - web
-      properties:
-        target: web
-        type: http
-        interval: 15s
-        timeout: 3s
-        retries: 2
+intent "platform" {{
+  intent_type   = "standard"
+  target_pusher = "k8s-main"
+  locked        = false
+  target {{
+    cluster   = "k8s-main"
+    namespace = "{self.ns}"
+  }}
+  asset "web" {{
+    type = "Compute"
+    payload = {{
+      k8s = "/partitions/{DEMO_PARTITION}/payloads/web.yaml"
+    }}
+    properties = {{
+      image           = "{DEMO_IMAGE}"
+      imagePullPolicy = "IfNotPresent"
+      ports = [{{
+        name          = "http"
+        containerPort = 80
+        servicePort   = 80
+      }}]
+    }}
+  }}
+  asset "web-health" {{
+    type       = "Probe"
+    depends_on = ["web"]
+    properties = {{
+      target   = "web"
+      type     = "http"
+      interval = "15s"
+      timeout  = "3s"
+      retries  = 2
+    }}
+  }}
+}}
 """
         app_html = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Strata demo storefront</title>
@@ -1094,8 +1147,8 @@ volumeMounts:
     sourceName: index.html
     mountPath: /usr/share/nginx/html/index.html
 """
-        (bundle / "config.yaml").write_text(config)
-        (bundle / "intents" / "platform.yaml").write_text(intent)
+        (bundle / "partition.hcl").write_text(config)
+        (bundle / "intents" / "platform.hcl").write_text(intent)
         (bundle / "payloads" / "web.yaml").write_text(payload)
         return bundle
 
@@ -1292,7 +1345,8 @@ volumeMounts:
         self.kubectl(["get", "svc"], max_lines=30)
         self.note("Guardian UI   http://guardian.strata.local")
         self.note("MonoFS UI     http://monofs.strata.local")
-        self.note("Doctor UI     http://doctor.strata.local")
+        self.note("Doctor UI     http://doctor.strata.local  (Atlas Capacity: /atlas)")
+        self.note("Atlas API     http://atlas.strata.local  (gateway: http://atlas-gateway.strata.local)")
         self.note("Kestrel       http://kestrel.strata.local")
         self.note("Grafana       http://grafana.strata.local")
         self.note("Prometheus    http://prometheus.strata.local")
@@ -1320,7 +1374,8 @@ volumeMounts:
 
         self.section(
             "The same state through MonoFS",
-            "Guardian's desired state lives under /partitions in the MonoFS store.",
+            "Guardian's HCL partition sources compile into canonical manifests; "
+            "the desired state lives under /partitions in the MonoFS store.",
         )
         self.guardian(["filesystem", "tree", "--path", "/partitions/doctor"], max_lines=20)
         self.guardian(
@@ -1342,7 +1397,7 @@ volumeMounts:
             "annotations so the traffic plane registers it automatically.",
         )
         bundle = self.write_demo_bundle()
-        for name in ("config.yaml", "intents/platform.yaml", "payloads/web.yaml"):
+        for name in ("partition.hcl", "intents/platform.hcl", "payloads/web.yaml"):
             self.note(f"--- {name} ---")
             print(bundle.joinpath(name).read_text().rstrip())
         self.pause()
@@ -3649,6 +3704,854 @@ approval: auto
             "rightsizing output above. Cost is showback, not automatic resize."
         )
 
+    def atlas_ensure(self, path: str, body: dict[str, Any], token: str) -> None:
+        status, _, _ = self.http(
+            "GET", path, base="atlas", token=token, quiet=True, expect_ok=False
+        )
+        existed = status == 200
+        headers: dict[str, str] | None = None
+        if existed and self.last_headers is not None:
+            version = self.last_headers.get("X-Atlas-VersionId")
+            if version:
+                headers = {"If-Match": version}
+        self.http(
+            "PUT",
+            path,
+            base="atlas",
+            token=token,
+            headers=headers,
+            body=body,
+            quiet=True,
+            expect_ok=True,
+        )
+        if not existed and path not in self.atlas_demo_created:
+            self.atlas_demo_created.append(path)
+
+    def ensure_atlas_mock_provider(self) -> bool:
+        """Deploy a tiny in-cluster OpenAI-compatible mock for gateway tests."""
+        manifest = f"""\
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {ATLAS_MOCK_NAME}
+  namespace: {self.ns}
+  labels:
+    strata.demo: "atlas"
+data:
+  default.conf: |
+    server {{
+      listen 8080;
+      location / {{
+        default_type application/json;
+        return 200 '{{"id":"chatcmpl-demo","object":"chat.completion","model":"gpt-4o-mini","choices":[{{"index":0,"message":{{"role":"assistant","content":"demo-ok"}},"finish_reason":"stop"}}],"usage":{{"prompt_tokens":12,"completion_tokens":8,"total_tokens":20}}}}';
+      }}
+    }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {ATLAS_MOCK_NAME}
+  namespace: {self.ns}
+  labels:
+    strata.demo: "atlas"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {ATLAS_MOCK_NAME}
+  template:
+    metadata:
+      labels:
+        app: {ATLAS_MOCK_NAME}
+        strata.demo: "atlas"
+    spec:
+      containers:
+        - name: mock
+          image: {DEMO_IMAGE}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {ATLAS_MOCK_NAME}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {ATLAS_MOCK_NAME}
+  namespace: {self.ns}
+  labels:
+    strata.demo: "atlas"
+spec:
+  selector:
+    app: {ATLAS_MOCK_NAME}
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+"""
+        path = self.tmp / f"{ATLAS_MOCK_NAME}.yaml"
+        path.write_text(manifest)
+        proc = self.kubectl(
+            ["apply", "-f", str(path)], capture=True, check=False, max_lines=20
+        )
+        if proc.returncode != 0:
+            self.warn(
+                f"could not deploy Atlas mock provider: {(proc.stdout or proc.stderr).strip()}"
+            )
+            return False
+        proc = self.kubectl(
+            [
+                "rollout",
+                "status",
+                f"deploy/{ATLAS_MOCK_NAME}",
+                "--timeout=90s",
+            ],
+            capture=True,
+            check=False,
+            timeout=100,
+            max_lines=10,
+        )
+        if proc.returncode != 0:
+            self.warn("Atlas mock provider did not become ready")
+            return False
+        return True
+
+    def atlas_create_key(
+        self,
+        key_id: str,
+        raw_key: str,
+        token: str,
+        *,
+        allowed_pool_sets: list[str],
+        allowed_models: list[str],
+        **overrides: Any,
+    ) -> None:
+        body: dict[str, Any] = {
+            "keyId": key_id,
+            "tenant": "default",
+            "partition": DEMO_PARTITION,
+            "rawKey": raw_key,
+            "allowedPoolSets": allowed_pool_sets,
+            "allowedModels": allowed_models,
+            "rpmLimit": 60,
+            "tpmLimit": 100000,
+            "maxConcurrency": 4,
+            "dailyBudgetUsd": 10,
+            "monthlyBudgetUsd": 200,
+            "enabled": True,
+        }
+        body.update(overrides)
+        self.http(
+            "POST",
+            "/v1/keys",
+            base="atlas",
+            token=token,
+            body=body,
+            max_lines=15,
+            quiet=True,
+        )
+        path = f"/v1/keys/default/{key_id}"
+        if path not in self.atlas_demo_created:
+            self.atlas_demo_created.append(path)
+
+    def atlas_delete_key(self, key_id: str, token: str) -> None:
+        path = f"/v1/keys/default/{key_id}"
+        self.http(
+            "DELETE",
+            path,
+            base="atlas",
+            token=token,
+            quiet=True,
+            max_lines=5,
+            expect_ok=False,
+        )
+        if path in self.atlas_demo_created:
+            self.atlas_demo_created.remove(path)
+
+    def step_atlas(self) -> None:
+        self.banner("P0-32 · Atlas capacity management — pools, plans, keys")
+
+        def check(condition: bool, label: str) -> None:
+            if condition:
+                self.ok(label)
+            else:
+                self.warn(f"expected: {label}")
+        self.section(
+            "Atlas control plane",
+            "atlasd stores /atlas/v1 through the live MonoFS GuardianPath CAS API. "
+            "atlas-agent pushes supply snapshots; atlas-gateway fronts API/LLM provider pools.",
+        )
+        self.kubectl(
+            ["get", "deploy,daemonset,svc", "-l", "app.kubernetes.io/name=atlas"],
+            max_lines=30,
+            check=False,
+        )
+        token = self.secret("ATLAS_TOKEN")
+        self.http("GET", "/healthz", base="atlas", token=token, max_lines=10)
+        self.http("GET", "/readyz", base="atlas", token=token, max_lines=10)
+        self.pause()
+
+        self.section(
+            "Seed demo capacity state",
+            "CapacityPool / CapacityPoolSet / PoolRate / WorkloadCapacity are written "
+            "through atlasd's authenticated REST API and persisted in MonoFS.",
+        )
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        aws_pool = {
+            "apiVersion": "atlas/v1alpha1",
+            "kind": "CapacityPool",
+            "metadata": {"name": "aws-eu", "labels": {"strata.demo": "true"}},
+            "spec": {
+                "kind": "kubernetes",
+                "cloud": "aws",
+                "region": "eu-west-1",
+                "marketTier": "reserved",
+                "residencyTags": ["eu"],
+                "kubernetes": {
+                    "pusherRef": "k8s-main",
+                    "clusterName": "prod-aws-eu-1",
+                    "ingressEndpoint": "https://atlas.strata.local",
+                    "tlsSAN": "spiffe://strata/cluster/prod-aws-eu-1/pool/aws-eu",
+                },
+                "capacityCeiling": {
+                    "cpuMillicores": 32000,
+                    "memoryBytes": 137438953472,
+                },
+                "enabled": True,
+            },
+        }
+        gcp_pool = {
+            "apiVersion": "atlas/v1alpha1",
+            "kind": "CapacityPool",
+            "metadata": {"name": "gcp-eu", "labels": {"strata.demo": "true"}},
+            "spec": {
+                "kind": "kubernetes",
+                "cloud": "gcp",
+                "region": "europe-west1",
+                "marketTier": "spot",
+                "residencyTags": ["eu"],
+                "kubernetes": {
+                    "pusherRef": "k8s-gcp-eu",
+                    "clusterName": "prod-gcp-eu-1",
+                    "ingressEndpoint": "https://atlas-gateway.strata.local",
+                    "tlsSAN": "spiffe://strata/cluster/prod-gcp-eu-1/pool/gcp-eu",
+                },
+                "capacityCeiling": {
+                    "cpuMillicores": 64000,
+                    "memoryBytes": 274877906944,
+                },
+                "enabled": True,
+            },
+        }
+        api_pool = {
+            "apiVersion": "atlas/v1alpha1",
+            "kind": "CapacityPool",
+            "metadata": {"name": "demo-llm", "labels": {"strata.demo": "true"}},
+            "spec": {
+                "kind": "api",
+                "cloud": "api",
+                "region": "global",
+                "marketTier": "api",
+                "api": {
+                    "provider": "openai-compat",
+                    "baseUrl": f"http://{ATLAS_MOCK_NAME}.{self.ns}.svc.cluster.local:8080/v1",
+                    "secretEnv": "OPENAI_API_KEY",
+                    "models": ["gpt-4o-mini"],
+                    "compatGroup": "openai",
+                    "rpmLimit": 600,
+                    "tpmLimit": 200000,
+                    "maxConcurrency": 16,
+                },
+                "enabled": True,
+            },
+        }
+        rate = lambda pool, vcpu, mem, inp, outp: {
+            "apiVersion": "atlas/v1alpha1",
+            "kind": "PoolRate",
+            "metadata": {"name": f"rate-{pool}"},
+            "spec": {
+                "pool": pool,
+                "currency": "USD",
+                "vcpuHourlyUsd": vcpu,
+                "memoryGiBHourlyUsd": mem,
+                "inputPer1MTokensUsd": inp,
+                "outputPer1MTokensUsd": outp,
+                "egressUsdPerGbTo": {"europe-west1": 0.02, "eu-west-1": 0.0},
+                "source": "bootstrap",
+                "updatedAt": now,
+            },
+        }
+        poolset = {
+            "apiVersion": "atlas/v1alpha1",
+            "kind": "CapacityPoolSet",
+            "metadata": {"name": "demo-prod", "labels": {"strata.demo": "true"}},
+            "spec": {
+                "tenant": "default",
+                "pools": ["aws-eu", "gcp-eu", "demo-llm"],
+                "poolPriority": ["reserved", "spot", "api"],
+            },
+        }
+        workload = {
+            "apiVersion": "atlas/v1alpha1",
+            "kind": "WorkloadCapacity",
+            "metadata": {"name": "web", "labels": {"strata.demo": "true"}},
+            "spec": {
+                "tenant": "default",
+                "partition": DEMO_PARTITION,
+                "intent": "serve",
+                "service": "web",
+                "namespace": self.ns,
+                "deploymentName": "strata-demo-web",
+                "poolSet": "demo-prod",
+                "homePool": "aws-eu",
+                "strategy": "locality-first-waterfall",
+                "versionSkewPolicy": "strict",
+                "shape": {
+                    "cpuMillicores": 1000,
+                    "memoryBytes": 1073741824,
+                    "estEgressGbPerHr": 10,
+                },
+                "bounds": {
+                    "minReplicas": 2,
+                    "maxReplicas": 6,
+                    "minWarmPerSpillPool": 0,
+                    "maxHourlySpendUsd": 0,
+                    "maxScaleStepPerMin": 0,
+                },
+                "triggers": {
+                    "utilizationWatermark": 0.70,
+                    "pendingPodTimeoutSec": 75,
+                },
+                "constraints": {
+                    "allowedRegions": ["eu-west-1", "europe-west1"],
+                    "maxCrossCloudRttMs": 500,
+                },
+                "hysteresis": {
+                    "minSavingsRatio": 0.15,
+                    "dwellSeconds": 900,
+                    "drainTimeoutSec": 60,
+                },
+            },
+        }
+        self.atlas_ensure("/v1/pools/aws-eu", aws_pool, token)
+        self.atlas_ensure("/v1/pools/gcp-eu", gcp_pool, token)
+        self.atlas_ensure("/v1/pools/demo-llm", api_pool, token)
+        self.atlas_ensure("/v1/rates/aws-eu", rate("aws-eu", 0.05, 0.005, 0.5, 1.5), token)
+        self.atlas_ensure("/v1/rates/gcp-eu", rate("gcp-eu", 0.01, 0.002, 0.0, 0.0), token)
+        self.atlas_ensure("/v1/rates/demo-llm", rate("demo-llm", 0.0, 0.0, 0.15, 0.60), token)
+        self.atlas_ensure("/v1/poolsets/demo-prod", poolset, token)
+        self.atlas_ensure(
+            f"/v1/workloads/default/{DEMO_PARTITION}/web", workload, token
+        )
+        self.ok("seeded aws-eu, gcp-eu, demo-llm, demo-prod and default/strata-demo/web")
+        self.pause()
+
+        self.section(
+            "Live placement plan and explain",
+            "atlasd reconciles every 5s. The plan and DecisionTrace are stored under "
+            "/atlas/v1/plans and /atlas/v1/decisions, readable via REST and atlasctl.",
+        )
+        plan_path = f"/v1/plans/default/{DEMO_PARTITION}/web"
+        self.wait_for(
+            "Atlas PlacementPlan",
+            lambda: self.http(
+                "GET", plan_path, base="atlas", token=token, quiet=True, expect_ok=False
+            )[0]
+            == 200,
+            timeout=45,
+            interval=2,
+        )
+        _, _, workload_doc = self.http(
+            "GET",
+            f"/v1/workloads/default/{DEMO_PARTITION}/web",
+            base="atlas",
+            token=token,
+            max_lines=50,
+            expect_ok=False,
+        )
+        plan_status, _, plan_doc = self.http(
+            "GET", plan_path, base="atlas", token=token, max_lines=70, expect_ok=False
+        )
+        _, _, decision_doc = self.http(
+            "GET",
+            f"/v1/decisions/default/{DEMO_PARTITION}/web",
+            base="atlas",
+            token=token,
+            max_lines=50,
+            expect_ok=False,
+        )
+        if isinstance(workload_doc, dict):
+            wspec = workload_doc.get("spec") or {}
+            check(
+                wspec.get("service") == "web" and wspec.get("poolSet") == "demo-prod",
+                "WorkloadCapacity declares service web on poolSet demo-prod",
+            )
+        if isinstance(plan_doc, dict):
+            allocs = plan_doc.get("allocations") or []
+            check(
+                plan_doc.get("workloadKey") == f"default/{DEMO_PARTITION}/web",
+                "PlacementPlan.workloadKey matches WorkloadCapacity tenant/partition/service",
+            )
+            check(
+                bool(allocs)
+                and all(
+                    isinstance(a, dict)
+                    and "targetReplicas" in a
+                    and "trafficWeight" in a
+                    and "pool" in a
+                    for a in allocs
+                ),
+                "PlacementPlan allocations include pool, targetReplicas, and trafficWeight",
+            )
+            check(
+                sum(int(a.get("trafficWeight", 0)) for a in allocs if isinstance(a, dict))
+                <= 10000,
+                "PlacementPlan traffic weights stay within 10000 basis points",
+            )
+        if isinstance(decision_doc, dict):
+            candidates = {
+                c.get("pool"): c
+                for c in decision_doc.get("candidates") or []
+                if isinstance(c, dict)
+            }
+            check(
+                "demo-llm" in candidates,
+                "DecisionTrace evaluates the demo-llm API pool as a placement candidate",
+            )
+            api_candidate = candidates.get("demo-llm")
+            if isinstance(api_candidate, dict) and not api_candidate.get("accepted"):
+                self.note(
+                    "demo-llm is an API pool: workload placement marks it "
+                    f"{api_candidate.get('rejectionReason')} without a supply heartbeat; "
+                    "atlas-gateway serves it separately through virtual keys."
+                )
+        self.atlasctl_cli(["pools", "list", "--format", "json"], max_lines=30, check=False)
+        self.atlasctl_cli(
+            ["plan", "get", f"{DEMO_PARTITION}/web", "--tenant", "default"],
+            max_lines=30,
+            check=False,
+        )
+        self.atlasctl_cli(
+            ["explain", f"{DEMO_PARTITION}/web", "--tenant", "default"],
+            max_lines=50,
+            check=False,
+        )
+        self.pause()
+
+        self.section(
+            "Simulate spillover offline",
+            "atlasctl simulate runs the real Locality-First + Cost Waterfall pipeline "
+            "against a two-pool supply snapshot: aws-eu is saturated, so replicas spill "
+            "to gcp-eu spot.",
+        )
+        scenario = {
+            "workload": workload,
+            "poolSet": poolset,
+            "pools": [aws_pool, gcp_pool],
+            "rates": [
+                rate("aws-eu", 0.05, 0.005, 0.5, 1.5),
+                rate("gcp-eu", 0.01, 0.002, 0.0, 0.0),
+            ],
+            "supply": [
+                {
+                    "pool": "aws-eu",
+                    "clusterName": "prod-aws-eu-1",
+                    "observedAt": now,
+                    "allocatableCpuMillicores": 3000,
+                    "requestedCpuMillicores": 1000,
+                    "allocatableMemBytes": 5368709120,
+                    "requestedMemBytes": 1073741824,
+                    "workloads": [
+                        {
+                            "tenant": "default",
+                            "partition": DEMO_PARTITION,
+                            "service": "web",
+                            "desiredReplicas": 5,
+                            "readyReplicas": 2,
+                            "observedReleases": ["v2"],
+                            "avgCpuUtilization": 0.85,
+                        }
+                    ],
+                },
+                {
+                    "pool": "gcp-eu",
+                    "clusterName": "prod-gcp-eu-1",
+                    "observedAt": now,
+                    "allocatableCpuMillicores": 100000,
+                    "requestedCpuMillicores": 1000,
+                    "allocatableMemBytes": 107374182400,
+                    "requestedMemBytes": 1073741824,
+                    "measuredRttFromHomeMs": {"aws-eu": 40},
+                    "workloads": [
+                        {
+                            "tenant": "default",
+                            "partition": DEMO_PARTITION,
+                            "service": "web",
+                            "desiredReplicas": 0,
+                            "readyReplicas": 0,
+                            "avgCpuUtilization": 0.10,
+                        }
+                    ],
+                },
+            ],
+        }
+        snapshot_path = self.tmp / "atlas-scenario.json"
+        snapshot_path.write_text(json.dumps(scenario, indent=2))
+        self.atlasctl_cli(
+            ["simulate", "--snapshot", str(snapshot_path)],
+            max_lines=60,
+            check=False,
+        )
+        sim_status, _, sim_doc = self.http(
+            "POST",
+            "/v1/simulate",
+            base="atlas",
+            token=token,
+            body={
+                "tenant": "default",
+                "partition": DEMO_PARTITION,
+                "service": "web",
+                "replicas": 3,
+                "failPools": ["aws-eu"],
+            },
+            max_lines=50,
+            expect_ok=False,
+        )
+        if isinstance(sim_doc, dict):
+            sim_pools = [
+                a.get("pool")
+                for a in sim_doc.get("allocations") or []
+                if isinstance(a, dict)
+            ]
+            check(
+                sim_status == 200 and "gcp-eu" in sim_pools,
+                "simulate failPools=[aws-eu] spills default/strata-demo/web onto gcp-eu",
+            )
+        self.pause()
+
+        self.section(
+            "Virtual key, freeze and drain guardrails",
+            "Virtual keys are stored under /v1/keys and shared with atlas-gateway "
+            "(AllowedPoolSets, model allow-list, RPM/TPM/concurrency, budgets).",
+        )
+        key_id = "strata-demo-key"
+        key_raw = "sk-strata-" + secrets.token_hex(24)
+        key_body = {
+            "keyId": key_id,
+            "tenant": "default",
+            "partition": DEMO_PARTITION,
+            "rawKey": key_raw,
+            "allowedPoolSets": ["demo-prod"],
+            "allowedModels": ["gpt-4o-mini"],
+            "rpmLimit": 120,
+            "tpmLimit": 200000,
+            "maxConcurrency": 8,
+            "dailyBudgetUsd": 25,
+            "monthlyBudgetUsd": 500,
+            "enabled": True,
+        }
+        self.http(
+            "POST",
+            "/v1/keys",
+            base="atlas",
+            token=token,
+            body=key_body,
+            max_lines=25,
+        )
+        key_path = f"/v1/keys/default/{key_id}"
+        if key_path not in self.atlas_demo_created:
+            self.atlas_demo_created.append(key_path)
+        _, _, keys_doc = self.http(
+            "GET", "/v1/keys", base="atlas", token=token, max_lines=30
+        )
+        if isinstance(keys_doc, list):
+            listed = next(
+                (k for k in keys_doc if isinstance(k, dict) and k.get("keyId") == key_id),
+                None,
+            )
+            expected_hash = hashlib.sha256(key_raw.encode()).hexdigest()
+            check(
+                isinstance(listed, dict)
+                and listed.get("keyHashSha256") == expected_hash,
+                "GET /v1/keys returns the stored SHA-256 hash matching the raw key",
+            )
+            check(
+                isinstance(listed, dict) and "rawKey" not in listed,
+                "GET /v1/keys never returns the raw sk-strata-... secret",
+            )
+        self.atlasctl_cli(
+            ["keys", "list", "--tenant", "default"], max_lines=20, check=False
+        )
+        self.note("rawKey is shown once at creation (not echoed here); hash stored in MonoFS.")
+        self.http(
+            "POST",
+            "/v1/freeze",
+            base="atlas",
+            token=token,
+            body={"reason": "strata-demo freeze window", "partition": DEMO_PARTITION},
+            max_lines=20,
+        )
+        self.http(
+            "POST",
+            "/v1/unfreeze",
+            base="atlas",
+            token=token,
+            body={"partition": DEMO_PARTITION},
+            max_lines=20,
+        )
+        self.http(
+            "POST",
+            "/v1/pools/aws-eu/drain",
+            base="atlas",
+            token=token,
+            body={"reason": "strata-demo maintenance", "ttl": "5m"},
+            max_lines=20,
+        )
+        self.http(
+            "POST",
+            "/v1/pools/aws-eu/restore",
+            base="atlas",
+            token=token,
+            max_lines=10,
+        )
+        self.pause()
+
+        self.section(
+            "Gateway, Doctor timeline and UI",
+            "atlas-gateway fronts provider pools with the virtual keys above; "
+            "atlasd emits PlacementPlan decisions to Doctor's /v1/atlas/events timeline; "
+            "Doctor's Atlas Capacity page proxies the same atlasd API.",
+        )
+        gw_status, _, _ = self.http(
+            "GET", "/healthz", base="atlas-gateway", max_lines=10, expect_ok=False
+        )
+        if 200 <= gw_status < 300:
+            self.ok("atlas-gateway healthz is reachable")
+            if self.ensure_atlas_mock_provider():
+                self.note(
+                    "demo-llm now points at the in-cluster OpenAI-compatible mock; "
+                    "restarting atlas-gateway so it reloads provider pools/rates from MonoFS."
+                )
+                self.stop_forward("atlas-gateway")
+                self.kubectl(
+                    ["rollout", "restart", "deploy/atlas-gateway"],
+                    check=False,
+                    max_lines=5,
+                )
+                self.kubectl(
+                    [
+                        "rollout",
+                        "status",
+                        "deploy/atlas-gateway",
+                        "--timeout=90s",
+                    ],
+                    check=False,
+                    timeout=100,
+                    max_lines=5,
+                )
+                self.wait_for(
+                    "atlas-gateway reloaded provider pools",
+                    lambda: self.http(
+                        "GET",
+                        "/healthz",
+                        base="atlas-gateway",
+                        quiet=True,
+                        expect_ok=False,
+                    )[0]
+                    == 200,
+                    timeout=30,
+                    interval=1,
+                )
+
+                def gw_call(
+                    method: str,
+                    path: str,
+                    *,
+                    raw_key: str | None = None,
+                    model: str = "gpt-4o-mini",
+                ) -> tuple[int, str, Any]:
+                    return self.http(
+                        method,
+                        path,
+                        base="atlas-gateway",
+                        token=raw_key,
+                        body={
+                            "model": model,
+                            "messages": [{"role": "user", "content": "demo"}],
+                        },
+                        max_lines=20,
+                        expect_ok=False,
+                    )
+
+                def error_code(payload: Any) -> str:
+                    if isinstance(payload, dict):
+                        err = payload.get("error")
+                        if isinstance(err, dict):
+                            return str(err.get("code") or "")
+                    return ""
+
+                status, _, data = gw_call("POST", "/v1/chat/completions", raw_key=None)
+                check(
+                    status == 401 and error_code(data) == "missing_api_key",
+                    "gateway rejects a missing virtual key with 401 missing_api_key",
+                )
+                status, _, data = gw_call(
+                    "POST", "/v1/chat/completions", raw_key="sk-strata-invalid"
+                )
+                check(
+                    status == 401 and error_code(data) == "invalid_api_key",
+                    "gateway rejects an invalid virtual key with 401 invalid_api_key",
+                )
+                status, _, data = gw_call(
+                    "POST", "/v1/chat/completions", raw_key=key_raw
+                )
+                content = ""
+                if isinstance(data, dict):
+                    choices = data.get("choices") or []
+                    if choices and isinstance(choices[0], dict):
+                        message = choices[0].get("message") or {}
+                        if isinstance(message, dict):
+                            content = str(message.get("content") or "")
+                check(
+                    status == 200 and content == "demo-ok",
+                    "valid virtual key reaches the API pool and returns a completion (demo-ok)",
+                )
+                status, _, data = gw_call(
+                    "POST", "/v1/chat/completions", raw_key=key_raw, model="gpt-4"
+                )
+                check(
+                    status == 403 and error_code(data) == "model_not_allowed",
+                    "virtual key model allow-list returns 403 model_not_allowed",
+                )
+
+                def create_probe_key(
+                    suffix: str, **overrides: Any
+                ) -> tuple[str, str]:
+                    probe_id = f"strata-demo-key-{suffix}"
+                    raw = "sk-strata-" + secrets.token_hex(24)
+                    self.atlas_create_key(
+                        probe_id,
+                        raw,
+                        token,
+                        allowed_pool_sets=["demo-prod"],
+                        allowed_models=["gpt-4o-mini"],
+                        **overrides,
+                    )
+                    return probe_id, raw
+
+                blocked_id, blocked_raw = create_probe_key(
+                    "blocked", allowedPoolSets=["not-demo-prod"]
+                )
+                status, _, data = gw_call(
+                    "POST", "/v1/chat/completions", raw_key=blocked_raw
+                )
+                check(
+                    status == 503 and error_code(data) == "no_capacity_pool",
+                    "virtual key allowedPoolSets ACL rejects an unallowed pool set with 503 no_capacity_pool",
+                )
+                self.atlas_delete_key(blocked_id, token)
+
+                rpm_id, rpm_raw = create_probe_key("rpm", rpmLimit=1)
+                status, _, _ = gw_call("POST", "/v1/chat/completions", raw_key=rpm_raw)
+                first_ok = status == 200
+                status, _, data = gw_call(
+                    "POST", "/v1/chat/completions", raw_key=rpm_raw
+                )
+                check(
+                    first_ok
+                    and status == 429
+                    and error_code(data) == "rate_limit_exceeded",
+                    "virtual key RPM limit allows the first request and returns 429 rate_limit_exceeded on the second",
+                )
+                self.atlas_delete_key(rpm_id, token)
+
+                tpm_id, tpm_raw = create_probe_key("tpm", tpmLimit=1)
+                status, _, data = gw_call(
+                    "POST", "/v1/chat/completions", raw_key=tpm_raw
+                )
+                check(
+                    status == 429 and error_code(data) == "rate_limit_exceeded",
+                    "virtual key TPM limit returns 429 rate_limit_exceeded",
+                )
+                self.atlas_delete_key(tpm_id, token)
+
+                budget_id, budget_raw = create_probe_key(
+                    "budget", dailyBudgetUsd=0.0000001
+                )
+                status, _, data = gw_call(
+                    "POST", "/v1/chat/completions", raw_key=budget_raw
+                )
+                check(
+                    status == 429 and error_code(data) == "budget_exceeded",
+                    "virtual key daily USD budget returns 429 budget_exceeded",
+                )
+                self.atlas_delete_key(budget_id, token)
+
+                revoke_id, revoke_raw = create_probe_key("revoke")
+                status, _, _ = gw_call(
+                    "POST", "/v1/chat/completions", raw_key=revoke_raw
+                )
+                revoke_ok = status == 200
+                self.atlas_delete_key(revoke_id, token)
+                status, _, data = gw_call(
+                    "POST", "/v1/chat/completions", raw_key=revoke_raw
+                )
+                check(
+                    revoke_ok
+                    and status == 401
+                    and error_code(data) == "invalid_api_key",
+                    "revoking a virtual key immediately returns 401 invalid_api_key",
+                )
+                self.note(
+                    "Concurrency and SSE/provider failover paths are covered by "
+                    "atlas/internal/gateway tests; the tour exercises auth, ACL, model, "
+                    "RPM, TPM, budget and revoke live against atlas-gateway."
+                )
+            else:
+                self.warn("Atlas gateway smoke checks skipped: mock provider not ready")
+        else:
+            self.warn("atlas-gateway is not deployed (enable atlas.gatewayEnabled=true)")
+        timeline_path = f"/v1/atlas/events?workloadKey=default/{DEMO_PARTITION}/web&limit=5"
+        timeline_token = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
+        self.wait_for(
+            "Atlas decision timeline event",
+            lambda: (
+                self.http(
+                    "GET",
+                    timeline_path,
+                    base="doctor",
+                    token=timeline_token,
+                    quiet=True,
+                    expect_ok=False,
+                )[2]
+                or {}
+            ).get("count", 0)
+            > 0,
+            timeout=20,
+            interval=2,
+        )
+        self.http(
+            "GET",
+            timeline_path,
+            base="doctor",
+            token=timeline_token,
+            max_lines=30,
+            expect_ok=False,
+        )
+        self.note(
+            "UI: Doctor -> Atlas Capacity (http://doctor.strata.local/atlas) shows pools, "
+            "pool sets, workload plans, historical decision traces, simulation, virtual "
+            "key create/revoke, freeze/drain controls and the decision timeline."
+        )
+
     def step_roadmap(self) -> None:
         self.banner("20 · Design-only SRE capabilities")
         self.section(
@@ -3750,6 +4653,38 @@ approval: auto
             )
         except Exception as exc:
             self.warn(f"SLO cleanup skipped: {exc}")
+        if self.atlas_demo_created:
+            self.section(
+                "Remove Atlas demo resources",
+                "Deletes only pools/poolsets/rates/workloads/keys created by the tour "
+                "through the Atlas API; MonoFS /atlas/v1 history remains auditable.",
+            )
+            token = self.secret("ATLAS_TOKEN")
+            for path in reversed(self.atlas_demo_created):
+                self.http(
+                    "DELETE",
+                    path,
+                    base="atlas",
+                    token=token,
+                    max_lines=5,
+                    expect_ok=False,
+                )
+            self.atlas_demo_created.clear()
+        self.section(
+            "Remove Atlas mock provider",
+            "Deletes the temporary in-cluster OpenAI-compatible mock used by the tour.",
+        )
+        self.kubectl(
+            [
+                "delete",
+                "deploy,svc,configmap",
+                "-l",
+                "strata.demo=atlas",
+                "--ignore-not-found",
+            ],
+            check=False,
+            max_lines=10,
+        )
         self.section("Final inventory", "The platform is back to its pre-tour shape.")
         self.guardian(["partition", "list"], max_lines=30)
         self.guardian(["probe", "list"], max_lines=20)
@@ -3770,6 +4705,7 @@ approval: auto
         ("runbook", "Runbooks: validate, dry-run, approvals, worker (P0-06)", "step_runbook"),
         ("chaos", "Chaos: plan, guards, execute fault, verify recovery (P0-08)", "step_chaos"),
         ("finops", "FinOps + capacity: rightsize, forecast, anomaly (P0-09)", "step_finops"),
+        ("atlas", "Atlas: pools, placement plans, simulation, keys, freeze/drain (P0-32)", "step_atlas"),
         ("fcb", "FCB/fcm-bridge routing + device ack/nack callback", "step_fcb"),
         ("kestrel", "Kestrel: projects, issues, reviews, checks, inbox, links", "step_kestrel"),
         ("agent", "Agent + Nightwatch", "step_agent"),
@@ -4068,7 +5004,7 @@ DEMO_WEB_HTML = r"""<!doctype html>
 <body>
 <header>
   <h1>Strata Guided Demo</h1>
-  <p>Interactive tour of Doctor, Guardian, MonoFS, Kestrel, FCB and P0 SRE features. Each step lists what to check in the real UIs.</p>
+  <p>Interactive tour of Doctor, Guardian, MonoFS, Atlas, Kestrel, FCB and P0 SRE features. Each step lists what to check in the real UIs.</p>
 </header>
 <div class="wrap">
   <div>

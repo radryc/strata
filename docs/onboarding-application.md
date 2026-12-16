@@ -23,9 +23,9 @@ my-app/
 │   └── ...
 ├── .github/workflows/strata-deploy.yml       # optional CI
 └── guardian/partitions/my-app/               # dedicated partition
-    ├── config.yaml
+    ├── partition.hcl
     ├── intents/
-    │   └── app.yaml
+    │   └── app.hcl
     └── payloads/                             # optional config/scripts
 ```
 
@@ -52,69 +52,74 @@ For AWS, set the pusher to the AWS pusher registered in Guardian, for example
 
 ## 2. Create the partition
 
-`guardian/partitions/my-app/config.yaml`:
+`guardian/partitions/my-app/partition.hcl`:
 
-```yaml
-apiVersion: guardian/v1alpha1
-kind: Partition
-metadata:
-  name: my-app
-  labels:
-    role: application
-spec:
-  defaults:
-    probes:
-      enabled: true
-      interval: 30s
-      timeout: 3s
-      retries: 2
-      httpPaths: ["/healthz"]
-  deletionPolicy: destroy
-  reconciliation:
-    mode: auto
-    interval: 1m
+```hcl
+partition "my-app" {
+  metadata {
+    labels = {
+      role = "application"
+    }
+  }
+  deletion_policy = "destroy"
+  reconciliation {
+    mode     = "auto"
+    interval = "1m"
+  }
+  defaults {
+    probes {
+      enabled    = true
+      interval   = "30s"
+      timeout    = "3s"
+      retries    = 2
+      http_paths = ["/healthz"]
+    }
+  }
+}
 ```
 
-`guardian/partitions/my-app/intents/app.yaml`:
+`guardian/partitions/my-app/intents/app.hcl`:
 
-```yaml
-apiVersion: guardian/v1alpha1
-kind: Intent
-metadata:
-  name: app
-spec:
-  intentType: standard
-  targetPusher: k8s-main
-  target:
-    cluster: k8s-main
-    namespace: my-app
-  assets:
-    - type: Compute
-      name: app
-      properties:
-        image: ghcr.io/your-org/my-app:sha-<commit>
-        imagePullPolicy: IfNotPresent
-        env:
-          PORT: "8080"
-        ports:
-          - containerPort: 8080
-            name: http
-            protocol: TCP
-            servicePort: 8080
-        resources:
-          limits: { cpu: 250m, memory: 256Mi }
-          requests: { cpu: 50m, memory: 64Mi }
-    - type: Probe
-      name: app-health
-      dependsOn: [app]
-      properties:
-        target: app
-        type: http
-        path: /healthz
-        port: 8080
-        interval: 30s
-        timeout: 3s
-        retries: 2
+```hcl
+intent "app" {
+  intent_type   = "standard"
+  target_pusher = "k8s-main"
+  target {
+    cluster   = "k8s-main"
+    namespace = "my-app"
+  }
+  asset "app" {
+    type = "Compute"
+    properties = {
+      image           = "ghcr.io/your-org/my-app:sha-<commit>"
+      imagePullPolicy = "IfNotPresent"
+      env             = { PORT = "8080" }
+      ports = [{
+        containerPort = 8080
+        name          = "http"
+        protocol      = "TCP"
+        servicePort   = 8080
+      }]
+      resources = {
+        limits   = { cpu = "250m", memory = "256Mi" }
+        requests = { cpu = "50m", memory = "64Mi" }
+      }
+    }
+  }
+  asset "app-health" {
+    type       = "Probe"
+    depends_on = ["app"]
+    properties = {
+      target   = "app"
+      type     = "http"
+      path     = "/healthz"
+      port     = 8080
+      interval = "30s"
+      timeout  = "3s"
+      retries  = 2
+    }
+  }
+}
 ```
 
 No credentials belong in the repository. If the application needs a secret,
@@ -131,8 +136,8 @@ docker build -t ghcr.io/your-org/my-app:"sha-$(git rev-parse --short HEAD)" ./ap
 docker push ghcr.io/your-org/my-app:"sha-$(git rev-parse --short HEAD)"
 ```
 
-Commit the same image reference in `intents/app.yaml`, or render it in CI before
-pushing the partition.
+Commit the same image reference in `intents/app.hcl`, or use an HCL `variable`
+with a `terraform.tfvars` value rendered in CI before pushing the partition.
 
 ## 4. Onboard the repository
 
@@ -189,7 +194,7 @@ jobs:
           IMAGE="ghcr.io/${{ github.repository }}:sha-${GITHUB_SHA::8}"
           docker build -t "$IMAGE" ./app
           docker push "$IMAGE"
-          sed -i "s|image: .*|image: $IMAGE|" guardian/partitions/my-app/intents/app.yaml
+          sed -i "s|image           = .*|image           = \"$IMAGE\"|" guardian/partitions/my-app/intents/app.hcl
       - name: Push partition
         env:
           MONOFS_ROUTER: ${{ secrets.MONOFS_ROUTER }}

@@ -2,14 +2,16 @@
 
 Phase 0 installs the **control plane** on any Kubernetes cluster:
 
-- MonoFS (server, router, fetcher, search, DuckDB logquery)
+- MonoFS (3 storage nodes, 2 routers, 2 fetchers, bundled S3-compatible object
+  store, search, DuckDB logquery) — all replica counts are configurable in
+  `values.yaml`
 - Guardian (daemon + Kubernetes pusher)
 - Doctor (ingest, query, rules, sentinel, oncall, status)
 - lb-edge
 - Agent (frontend + backend)
 - Valkey L2 (optional, on by default)
 
-Core SRE partitions, Authentik, and Kestrel are added in later phases. The
+legacy observability partitions, Authentik, and Kestrel are added in later phases. The
 manifests are portable: no `hostPath`, `hostNetwork`, Docker socket, or host
 port mappings.
 
@@ -54,6 +56,10 @@ helm install strata ./deploy/helm/strata \
   --set ingress.hosts[2].host=doctor.strata.local
 ```
 
+Atlas is dark-shipped in the chart (`atlas.enabled=false`). Enable it with
+`--set atlas.enabled=true --set atlas.gatewayEnabled=true` (or use
+`strata up`, which enables Atlas by default).
+
 Or from the published OCI chart:
 
 ```bash
@@ -63,6 +69,13 @@ helm install strata oci://ghcr.io/radryc/charts/strata \
 
 On k3s/k3d the IngressClass is `traefik`; on kind with ingress-nginx it is
 `nginx`. Leave `ingress.className` empty to use the cluster default.
+
+> **First boot notice:** Authentik runs its database migrations on the first
+> `authentik-server` start. Until the readiness probe passes (typically 1–2
+> minutes on kind), `http://authentik.strata.local/` returns `503` from
+> ingress-nginx. `strata up --local` waits for the Deployments and enters this
+> wait phase automatically; a direct `helm install` should wait for
+> `kubectl -n authentik rollout status deploy/authentik-server`.
 
 Add the hosts to `/etc/hosts` for local access, or port-forward instead:
 
@@ -89,17 +102,96 @@ kubectl -n strata get ingress
 ```bash
 make strata            # or: go build -o bin/strata ./cmd/strata
 
-./bin/strata up                       # kind + ingress-nginx + chart
+./bin/strata up                       # kind + ingress-nginx + chart + Atlas
 ./bin/strata up --cluster k3d         # k3s parity (Traefik + local-path)
-./bin/strata up --local               # build sibling images, load, install
+./bin/strata up --local               # build sibling images (incl. Atlas), load, install
 ./bin/strata up --kubeconfig ~/.kube/hetzner.yaml --cluster existing
+./bin/strata up --atlas-mode active --atlas-gateway=true
 ./bin/strata status
 ./bin/strata down --delete-cluster
+# Deletes every local Strata cluster (strata-dev, strata-region-b, ...).
+# Scope to one cluster with: ./bin/strata down --delete-cluster --name strata-dev
 ```
+
+Atlas flags: `--atlas` (default true; `--atlas=false` disables),
+`--atlas-mode=observe|active`, `--atlas-gateway` (default true),
+`--atlas-monofs-router` (empty uses in-cluster `monofs-router:9090`; `local`
+uses the PVC filesystem fallback), `--atlas-default-poolset` (default true;
+`--atlas-default-poolset=false` disables seeding/binding), and
+`--atlas-poolset`, `--atlas-home-pool`, `--atlas-pool`,
+`--atlas-cluster-name`, `--guardian-pusher`, `--guardian-cluster` for
+multi-cluster overrides.
+
+Post-quantum flags: `--tls-pqc=off|preferred|required` (default `preferred`,
+sets `tls.pqc` across every workload) and `--pq-require-commit-sig` (sets
+`monofs.pqRequireCommitSig=true`). In production, pre-create the `strata-pq`
+Secret with `monofs-pqkey` and pass `--set pq.existingSecret=strata-pq` (see
+[docs/post-quantum.md](post-quantum.md)).
+
+atlasd is wired to Doctor's timeline
+(`ATLAS_DOCTOR_URL`), Doctor proxies `/v1/atlas/*` for the UI, and ingress
+hosts `atlas.strata.local` / `atlas-gateway.strata.local` are created.
+
+### Atlas default pool set and multi-cluster fan-out
+
+When `atlas.defaultPoolSet.enabled=true` (and `strata up` enables it by
+default together with Atlas), the chart:
+
+1. Seeds `CapacityPool` objects, bootstrap `PoolRate` objects, and a
+   `CapacityPoolSet` (default name `default`) through the atlasd REST API in
+   the post-install Job (`push-partitions.sh`). Pools come from
+   `atlas.defaultPoolSet.pools`; the set contains every pool in that list.
+2. Sets `GUARDIAN_ATLAS_POOLS_ENABLED=true` and `ATLAS_URL`/`ATLAS_TOKEN` on
+   Guardiand so it resolves the pool set and fans each default Guardian-owned
+   partition (`valkey`, `authentik`, `doctor`, `lb`, `agent`, `kestrel`,
+   `backup`, `chaos`, `runbook`) out to every reachable pool.
+3. Stamps each workload with `atlas.strata.io/managed`, `pool`, `pool-set`,
+   `home`, and `guardian.strata.io/release-hash` labels. Home replicas use the
+   partition manifest's normal replicas; spill pools bootstrap at
+   `minWarmPerSpillPool` (set it to `1` to run one warm pod per default
+   partition on the secondary cluster). Atlas agents own subsequent replica
+   scaling; Guardian ignores `spec.replicas` drift for Atlas-managed workloads.
+
+The chart's default pool list has one `aws-eu` pool. For a two-cluster setup
+use the example files:
+
+```bash
+# Primary cluster (kind cluster strata-dev in this workspace)
+./bin/strata up --cluster kind --name strata-dev \
+  --values deploy/strata.multicluster-primary.example.yaml
+
+# Secondary cluster registers a remote Guardian pusher that consumes the
+# primary Guardian queue and an atlas-agent that reports supply to the primary
+# atlasd. Replace the 172.18.0.x kind node IPs in the example files with the
+# addresses from `docker inspect`.
+./bin/strata up --cluster kind --name strata-region-b --skip-cluster \
+  --atlas-default-poolset=false \
+  --values deploy/strata.multicluster-secondary.example.yaml
+```
+
+The primary example enables `monofs.routerExternal` (NodePort 30091),
+`monofs.nodeExternal` (NodePorts 30100+ so the remote pusher can dial storage
+nodes through the router-advertised external addresses),
+`atlas.grpcExternal` (NodePort 30089 for the remote `atlas-agent`), and
+`atlas.replicaMonofsRouter` (mirrors `/atlas/v1` to the secondary MonoFS).
+The secondary example disables local partition pushing
+(`partitions.enabled=false`) while still rendering its local PVCs/secrets,
+and configures `guardian.remotePushers` for `k8s-gcp-eu`.
+
+Only sibling chart workloads should be fanned out across pools. The
+observe-only platform partitions (`guardian`, `monofs`, `monofs-search`,
+`atlas`, `atlas-gateway`, `opentelemetry`) adopt chart-managed Deployments and
+stay local; leave `atlas.defaultPoolSet.bindPlatformPartitions=false` unless
+every pool runs the full chart substrate. If a secondary cluster skips local
+partition pushing, keep `doctor.rules.enabled=true` (or provide
+`DOCTOR_RULES_API_TOKEN` in its Secret) because the primary-rendered Doctor
+payload mounts that key, and keep `kestrel`/`backup`/`chaos`/`runbook`
+enabled if you want their PVCs rendered there.
 
 Use `--dry-run` to print the commands. `--local` expects the sibling repos
 (`monofs`, `guardian`, `doctor`, `lb`, `agent`, `kestrel`, `k8s-top`, `sse`,
-`kvs`, `prefetcher`) next to this checkout, as in the workspace layout.
+`kvs`, `prefetcher`, `cfg`, `sqlagregator`, `atlas`) next to this checkout, as
+in the workspace layout.
 
 ## What Helm owns
 
@@ -109,6 +201,8 @@ The chart is the bootstrap layer only:
 |---|---|
 | MonoFS server/router/fetcher/search | storage substrate Guardian runs on |
 | Guardian daemon + k8s pusher | control plane |
+| `otel-collector` | central OTLP collector at `otel-collector.otel.svc.cluster.local:4317/4318` |
+| Atlas control plane / gateway / agent | optional capacity plane when `atlas.enabled=true` |
 | `strata-secrets` | shared credentials |
 | Ingress resources + the `strata-partitions` Job | cluster wiring and partition push |
 
@@ -122,7 +216,7 @@ Deployments, Services, ConfigMaps, PVCs, and CronJobs.
 |---|---|---|
 | `valkey` | Valkey | `valkey.enabled=true` |
 | `authentik` | Authentik namespace, Postgres, Redis, server, worker, blueprint, ingress | `authentik.enabled=true` |
-| `doctor` | `doctor-ingest`, `doctor-query`, `doctor-sentinel`, `doctor-oncall`, `doctor-status`, plus `doctor-rules` when enabled | always |
+| `doctor` | `doctor-ingest`, `doctor-query` (including Atlas UI + `/v1/atlas/*` proxy), `doctor-sentinel`, `doctor-oncall`, `doctor-status`, plus `doctor-rules` when enabled | always |
 | `lb` | `lb-edge`, `lb-k8s-agent` | `lb.enabled=true` |
 | `agent` | `lagent-backend`, `lagent-nightwatch`, `lagent-frontend` | `agent.enabled=true` |
 | `kestrel` | `kestrel` + PVC | `kestrel.enabled=true` |
@@ -135,39 +229,73 @@ stay in the Helm release so moving a component into a partition never deletes
 application data.
 
 With `partitions.platform.enabled=true` (the default) the same Job also pushes
-observe-only partitions for the Helm substrate: `guardian`, `monofs`, and
-`monofs-search`. They use `observeExisting` so they do not duplicate the
+observe-only partitions for the Helm substrate: `guardian`, `monofs`,
+`monofs-search`, and (when enabled) `atlas`, `atlas-gateway`, and
+`opentelemetry`. They use `observeExisting` so they do not duplicate the
 chart-managed Deployments. Set `partitions.platform.enabled=false` to keep
-Guardian limited to `core-sre` and the owned partitions.
+Guardian limited to `legacy-observability` and the owned partitions.
 
 ## Guided feature tour
 
-After install, `scripts/strata-demo.py` walks every major feature with the real
-CLIs and APIs (Guardian partitions and drift, MonoFS storage, Doctor traces and
-SLOs, LB routes and drains, Agent/Nightwatch, backups). It manages its own
-port-forwards and cleans up the demo partition, SLO, rule group, and Job.
+After install, `scripts/strata-demo.py` walks every component and P0 SRE feature
+with the real CLIs and APIs: Guardian partitions/control loop, distributed MonoFS
+(upload + edit + re-ingest), Doctor (OTLP, RUM, profiles, errors), on-call,
+status page, Sentinel log/trace alerting, metrics ACL, supply-chain
+attestations/policy, runbooks, real chaos fault + recovery, FinOps/capacity,
+FCB routing + signed ack callback, Kestrel issue/review workflow,
+Agent/Nightwatch, and backup + restore drill + game-day CronJobs.
+
+With no arguments it starts a local browser dashboard (stdlib HTTP server,
+default `http://127.0.0.1:19099/`) for selecting steps, streaming output, and
+reading the UI checklists. `--cli` keeps the terminal menu; `--all`/`--step`
+stay scriptable. Every step prints **CHECK IN UI** blocks with concrete URLs
+and verification bullets. The tour authors its ephemeral `strata-demo`
+partition in Terraform/HCL (`partition.hcl` + `intents/platform.hcl`) and pushes
+it through `guardianctl`; no Terraform/OpenTofu state is used. The two supported
+authoring languages are Helm (Kubernetes packaging/templates) and Terraform/HCL
+(Guardian partitions).
 
 ```bash
-./scripts/strata-demo.py                # interactive menu
-./scripts/strata-demo.py --all --yes    # complete automated tour
+./scripts/strata-demo.py                    # browser dashboard
+./scripts/strata-demo.py --cli              # terminal menu
+./scripts/strata-demo.py --all --yes        # complete automated CLI tour
+./scripts/strata-demo.py --step control     # one feature (repeatable)
+./scripts/strata-demo.py --web --port 19099 --no-open
 ./scripts/strata-demo.py --list
 make demo
 ```
 
-The tour writes only the ephemeral `strata-demo` partition, a tiny uploaded
-MonoFS repo, a demo SLO/rule group, and one backup Job. Use `--keep` to inspect
-the demo partition afterwards, then `--step cleanup` to remove it.
+`strata up --local` turns on backup/drill CronJobs, the chaos worker, the
+standalone runbook worker, Sentinel delivery and Atlas cost blending so all
+steps run on a fresh local cluster. On an existing release enable them with:
 
-## Core SRE partition
+```bash
+helm upgrade strata <chart> -n strata --reuse-values \
+  --set backup.enabled=true --set backup.sources.monofs=true \
+  --set backup.sources.kestrel=true --set chaos.enabled=true \
+  --set runbook.worker.enabled=true \
+  --set doctor.sentinel.deliveryEnabled=true \
+  --set atlas.enabled=true --set atlas.gatewayEnabled=true
+```
 
-With `coreSre.enabled=true` (the default) the chart runs a post-install Job
-that pushes the `core-sre` partition through Guardian. Guardian then deploys:
+The tour writes the ephemeral `strata-demo` partition, demo MonoFS repos, demo
+SLO/rule/alert groups, one backup/drill/game-day Job, on-call objects, a
+status page, FCB receiver config/test alert, a cost batch, and sample
+profile/RUM/error records. Use `--keep` to inspect the demo partition
+afterwards, then `--step cleanup` to remove it (the status page, cost batch,
+and demo MonoFS repos are additive and have no delete endpoint).
+
+## legacy-observability partition
+
+With `legacyObservability.enabled=true` (the default; deprecated alias
+`coreSre.enabled` is still accepted) the chart runs a post-install Job that
+pushes the `legacy-observability` partition through Guardian. Guardian then deploys:
 
 | Asset | What |
 |---|---|
 | `k8s-top` | Kubernetes metrics exporter, OTLP to Doctor |
 | `prometheus` | Scrapes Guardian, MonoFS router, Doctor, and annotated pods |
-| `grafana` | Prometheus datasource, `grafana.strata.local` |
+| `grafana` | Doctor datasources (metrics, logs, traces, alerts), Authentik SSO, `grafana.strata.local` |
 
 `k8s-top` needs the Kubernetes metrics API. Managed clusters normally provide
 it; kind does not. `strata up` installs a pinned `metrics-server` on kind
@@ -188,14 +316,41 @@ kubectl -n strata port-forward svc/grafana 3000:3000
 # open http://localhost:3000 (admin / GRAFANA_ADMIN_PASSWORD from strata-secrets)
 ```
 
-`guardianctl partition list` shows `core-sre` plus the platform partitions; the
-Guardian UI shows their assets and health.
+`guardianctl partition list` shows `legacy-observability` plus the platform partitions; the
+Guardian UI shows their assets and health. All chart-managed partitions declare
+membership in the Guardian virtual set `Core SRE`.
 
-The OpenTelemetry collector is deferred: the published
-`otel/opentelemetry-collector-contrib` images evaluated in the smoke test had a
-missing dynamic loader (`exec /otelcol-contrib: no such file or directory`).
-`k8s-top` exports directly to Doctor's OTLP endpoint until a working image is
-pinned.
+### OpenTelemetry collector
+
+`otelCollector.enabled=true` (default) deploys an OTLP collector at the
+canonical in-cluster address used by Atlas, Guardian-injected Compute envs, and
+chart workloads:
+
+- gRPC: `otel-collector.otel.svc.cluster.local:4317`
+- HTTP: `otel-collector.otel.svc.cluster.local:4318`
+- health: `otel-collector.otel.svc.cluster.local:13133`
+
+The collector runs in the release namespace (so it can read
+`DOCTOR_INGEST_AUTH_TOKEN` from `strata-secrets`) and is aliased into the `otel`
+namespace with an `ExternalName` Service. It forwards traces, metrics, and logs
+to `doctor-ingest.<release-namespace>.svc.cluster.local:4317` with the ingest
+bearer token. Atlas, Doctor services, Guardian, and the collector's injected
+endpoint all use this path. MonoFS keeps `OTEL_SDK_DISABLED=true` because it is
+Doctor's storage backend; exporting MonoFS traces/logs back through Doctor
+would create a feedback loop.
+
+Images: pin a working contrib build (the default is
+`otel/opentelemetry-collector-contrib:0.121.0`; `0.116.0` failed with a missing
+dynamic loader). `k8s-top`, LB, and Agent still export directly to Doctor with
+per-workload bearer headers.
+
+Verify:
+
+```bash
+kubectl -n strata get deploy otel-collector
+kubectl -n otel get svc otel-collector
+kubectl -n strata logs deploy/otel-collector --tail=20
+```
 
 ### P0 backups (opt-in)
 
@@ -270,7 +425,8 @@ Add the hosts once:
 
 ```bash
 echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
-  grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local" \
+  grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
+  atlas.strata.local atlas-gateway.strata.local" \
   | sudo tee -a /etc/hosts
 ```
 
@@ -278,14 +434,16 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 |---|---|
 | <http://authentik.strata.local> | `akadmin` / `password` (chart defaults) |
 | <http://monofs.strata.local> | Authentik SSO |
-| <http://doctor.strata.local> | Authentik SSO |
+| <http://doctor.strata.local/atlas> | Authentik SSO (Atlas Capacity page) |
+| <http://atlas.strata.local> | `ATLAS_TOKEN` / OIDC (when `atlas.enabled=true`) |
+| <http://atlas-gateway.strata.local> | `sk-strata-...` virtual key (when enabled) |
 | <http://kestrel.strata.local> | Authentik SSO |
-| <http://grafana.strata.local> | `admin` / `GRAFANA_ADMIN_PASSWORD` |
+| <http://grafana.strata.local> | Authentik SSO; local fallback `admin` / `GRAFANA_ADMIN_PASSWORD` |
 | <http://guardian.strata.local> | read-only UI |
 | <http://prometheus.strata.local> | none |
 
-Log in at Authentik first, then open MonoFS/Doctor/Kestrel; the redirects use
-the `monofs` OAuth2 client. Grafana's password:
+Log in at Authentik first, then open MonoFS/Doctor/Kestrel/Grafana; the
+redirects use the `monofs` OAuth2 client. Grafana's local fallback password:
 
 ```bash
 kubectl -n strata get secret strata-secrets \
@@ -313,6 +471,8 @@ See `deploy/helm/strata/values.yaml`. The important knobs:
 | `images.registry`, `images.tag` | GHCR prefix and release tag |
 | `images.bootstrapTag` | Tag for the one-shot `strata-bootstrap` Job image; empty reuses `images.tag` |
 | `images.pullSecrets` | Pull secret names for private GHCR packages |
+| `monofs.nodeCount`, `routerCount`, `fetcherCount` | Distributed MonoFS replicas (defaults: 3 storage nodes, 2 routers, 2 fetchers) |
+| `monofs.objectStorage.*` | Bundled path-style S3 emulator (`enabled`, `bucket`, `region`, `storageSize`, `endpoint` for external S3) |
 | `monofs.storageClassName`, `storageSize`, `searchStorageSize` | Storage class and sizes (`""` = cluster default) |
 | `monofs.logquery.enabled` | DuckDB sidecar; works on amd64 and arm64 |
 | `features.search`, `features.prefetch*`, `valkey.enabled` | Feature toggles (on by default) |
@@ -320,8 +480,18 @@ See `deploy/helm/strata/values.yaml`. The important knobs:
 | `lb.registryUrl` | Registry URL for Guardian's Traffic inventory; empty uses the chart `lb-edge` Service |
 | `guardian.requireUiAuth` | Require Guardian UI/API authentication (default `false` for the local chart; set `true` with OIDC in production) |
 | `agent.llm.baseUrl`, `agent.llm.model` | OpenAI-compatible LLM endpoint |
-| `coreSre.enabled` | Push the Core SRE partition (k8s-top, Prometheus, Grafana) |
-| `partitions.platform.enabled` | Push observe-only partitions for the Helm substrate (`guardian`, `monofs`, `monofs-search`); owned component partitions are pushed regardless |
+| `legacyObservability.enabled` | Push the legacy-observability partition (k8s-top, Prometheus, Grafana); deprecated alias `coreSre.enabled` |
+| `otelCollector.enabled`, `otelCollector.image`, `otelCollector.namespace` | Central OTLP collector (defaults: enabled, contrib `0.121.0`, `otel` alias namespace) |
+| `otelCollector.doctorEndpoint`, `otelCollector.tenant` | Collector export target (default `doctor-ingest.<namespace>:4317`) and Doctor tenant |
+| `partitions.enabled` | Master switch for the post-install partition push Job and generated partition ConfigMaps (set false on a secondary cluster whose partitions are fanned out by the primary) |
+| `partitions.platform.enabled` | Push observe-only partitions for the Helm substrate (`guardian`, `monofs`, `monofs-search`, `atlas`, `atlas-gateway`, `opentelemetry` when enabled); owned component partitions are pushed regardless |
+| `atlas.defaultPoolSet.*` | Seed the `default` Atlas pool set and bind default Guardian-owned partitions to it; set `pools` to multiple entries for multi-cluster fan-out (`minWarmPerSpillPool`, `bindPartitions`, `bindPlatformPartitions`) |
+| `atlas.defaultPoolSet.pools[]` | Each entry creates a `CapacityPool` and bootstrap `PoolRate`: `name`, `cloud`, `region`, `marketTier`, `pusherRef`, `clusterName`, `ingressEndpoint`, `tlsSAN`, optional `capacityCeiling`/`rate` |
+| `guardian.pusherName`, `guardian.clusterName` | Local Guardian pusher identity and cluster name matched against pool `pusherRef`/`clusterName` |
+| `guardian.extraPushers` | Additional pusher names advertised by Guardiand (`GUARDIAN_PUSHERS`) for remote queues |
+| `guardian.remotePushers[]` | Extra pusher Deployments in this cluster that consume another cluster's Guardian queue (`name`, `cluster`, `monofsRouter`, optional `useExternalAddresses` default true) |
+| `monofs.routerExternal.enabled/nodePort`, `monofs.nodeExternal.enabled/host/nodePortBase` | Optional NodePort endpoints for cross-cluster pushers and Atlas replication mirrors |
+| `atlas.grpcExternal.enabled/nodePort` | Optional NodePort Service exposing atlasd gRPC for remote agents |
 | `authentik.enabled`, `authentik.*` | Authentik + OIDC provider |
 | `kestrel.enabled`, `kestrel.authMode`, `kestrel.oidc.*` | Kestrel app + login |
 | `ingress.*` | IngressClass, hosts, TLS |
@@ -348,9 +518,16 @@ kubectl -n strata patch serviceaccount default \
 ## Uninstall
 
 ```bash
+./bin/strata down --delete-cluster      # uninstall + delete all local strata-* clusters
+# or manually:
 helm uninstall strata -n strata
 kind delete cluster --name strata-dev   # or: k3d cluster delete strata-dev
 ```
+
+`strata down --delete-cluster` without `--name` discovers and removes every
+local kind/k3d cluster whose name starts with `strata-` (for example the
+primary `strata-dev` and a multi-cluster `strata-region-b`). Pass `--name` to
+delete just one cluster.
 
 PVCs are retained by Kubernetes by default; delete them explicitly if you want
 a clean slate.

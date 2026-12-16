@@ -85,6 +85,8 @@ spec:
               value: authorization=Bearer%20$(DOCTOR_INGEST_AUTH_TOKEN)
             - name: OTEL_SERVICE_NAME
               value: lb.edge
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=lb,guardian.intent=edge,guardian.asset=lb-edge,service.namespace=lb"
           ports:
             - { name: registry-http, containerPort: 18081 }
             - { name: registry-grpc, containerPort: 15051 }
@@ -192,6 +194,8 @@ spec:
               value: authorization=Bearer%20$(DOCTOR_INGEST_AUTH_TOKEN)
             - name: OTEL_SERVICE_NAME
               value: lb.k8s-agent
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: "guardian.partition=lb,guardian.intent=k8s-agent,guardian.asset=lb-k8s-agent,service.namespace=lb"
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 500m, memory: 256Mi }
