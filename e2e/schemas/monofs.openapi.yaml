@@ -1,0 +1,988 @@
+openapi: 3.1.0
+info:
+  title: MonoFS Router API
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: MFS
+    description: MFS endpoints
+paths:
+  /health:
+    get:
+      operationId: api_mfs_01
+      summary: "`GET /health`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-01
+      x-strata-method: GET
+      x-strata-path: /health
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: '`GET /health` | public | — | `{status:"healthy",service:"monofs-router"}`'
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/auth/me:
+    get:
+      operationId: api_mfs_02
+      summary: "`GET /api/auth/me`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-02
+      x-strata-method: GET
+      x-strata-path: /api/auth/me
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/auth/me` | auth identity | — | `{authenticated,subject,email,groups,client_id,display}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/status:
+    get:
+      operationId: api_mfs_03
+      summary: "`GET /api/status`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-03
+      x-strata-method: GET
+      x-strata-path: /api/status
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/status` | auth | — | `StatusData` cluster/router status (2s cache); 503 if internal UI request fails"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/ingest:
+    get:
+      operationId: api_mfs_05
+      summary: "`GET/POST /api/ingest`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-05
+      x-strata-method: GET
+      x-strata-path: /api/ingest
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/POST /api/ingest` | whitelist + admin/policy grant | form: `source`, `ref`, `source_id?`,
+        `ingestion_type=git | file`, `fetch_type`, `replicate_data=true`, `client_id` (or `X-Client-ID`) | Git/file
+        ingest queued; 400 missing source/disabled local/guardian-not-allowed; 403 whitelist denied"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/ingest/file:
+    post:
+      operationId: api_mfs_06
+      summary: "`POST /api/ingest/file`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-06
+      x-strata-method: POST
+      x-strata-path: /api/ingest/file
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/ingest/file` | whitelist + admin/policy grant + local ingest enabled | multipart form:
+        files + `source_id`, `ref`, `client_id` | Folder/file upload ingest; 400 parse/no files; 403 whitelist"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/workspace-sync/jobs:
+    get:
+      operationId: api_mfs_07
+      summary: "`GET /api/workspace-sync/jobs`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-07
+      x-strata-method: GET
+      x-strata-path: /api/workspace-sync/jobs
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/workspace-sync/jobs` | auth visibility | — | List jobs (limit 100) filtered by repo access"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/workspace-sync/jobs/{id}:
+    get:
+      operationId: api_mfs_08
+      summary: "`GET /api/workspace-sync/jobs/{id}`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-08
+      x-strata-method: GET
+      x-strata-path: /api/workspace-sync/jobs/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/workspace-sync/jobs/{id}` | auth visibility | — | Job detail; 404 hidden/not found"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/workspace-sync/jobs/{id}/cancel:
+    post:
+      operationId: api_mfs_09
+      summary: "`POST /api/workspace-sync/jobs/{id}/cancel`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-09
+      x-strata-method: POST
+      x-strata-path: /api/workspace-sync/jobs/{id}/cancel
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/workspace-sync/jobs/{id}/cancel` | auth | — | Cancelled job; 500 error"
+      x-strata-limits:
+        - "500"
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/repositories:
+    get:
+      operationId: api_mfs_10
+      summary: "`GET /api/repositories`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-10
+      x-strata-method: GET
+      x-strata-path: /api/repositories
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/repositories` | auth visibility | — | `RepositoriesData` merged peers, cached 3s;
+        `X-MonoFS-Peer-Merge:1` internal"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/repositories/refresh:
+    post:
+      operationId: api_mfs_11
+      summary: "`POST /api/repositories/refresh`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-11
+      x-strata-method: POST
+      x-strata-path: /api/repositories/refresh
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/repositories/refresh` | admin | query/form? | Refresh repositories"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/workers/auto-refresh:
+    get:
+      operationId: api_mfs_12
+      summary: "`GET/POST /api/workers/auto-refresh`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-12
+      x-strata-method: GET
+      x-strata-path: /api/workers/auto-refresh
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/POST /api/workers/auto-refresh` | GET auth, POST admin | worker auto-refresh status/control | GET
+        view / POST control"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/routers:
+    get:
+      operationId: api_mfs_13
+      summary: "`GET /api/routers`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-13
+      x-strata-method: GET
+      x-strata-path: /api/routers
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/routers` | auth | — | Routers data, nodes, metrics, statuses"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/rebalance:
+    post:
+      operationId: api_mfs_14
+      summary: "`POST /api/rebalance`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-14
+      x-strata-method: POST
+      x-strata-path: /api/rebalance
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/rebalance` | admin | form: `storage_id` | Rebalance result; 400 storage_id required"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/clients:
+    get:
+      operationId: api_mfs_15
+      summary: "`GET /api/clients`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-15
+      x-strata-method: GET
+      x-strata-path: /api/clients
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/clients` | auth | — | FUSE clients list/ops"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/local-clients:
+    get:
+      operationId: api_mfs_16
+      summary: "`GET /api/local-clients`, `GET /api/guardian/clients`, `GET /api/guardian/local-clients`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-16
+      x-strata-method: GET
+      x-strata-path: /api/local-clients
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/local-clients`, `GET /api/guardian/clients`, `GET /api/guardian/local-clients` | auth | — |
+        Local/guardian client inventories"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/fetchers:
+    get:
+      operationId: api_mfs_17
+      summary: "`GET /api/fetchers`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-17
+      x-strata-method: GET
+      x-strata-path: /api/fetchers
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/fetchers` | auth | — | Fetcher cluster stats"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/fetchers/storage-objects:
+    get:
+      operationId: api_mfs_18
+      summary: "`GET /api/fetchers/storage-objects`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-18
+      x-strata-method: GET
+      x-strata-path: /api/fetchers/storage-objects
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/fetchers/storage-objects` | auth | — | `{fetchers[],total_objects,healthy,generated_at}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/fetchers/observability:
+    get:
+      operationId: api_mfs_19
+      summary: "`GET /api/fetchers/observability`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-19
+      x-strata-method: GET
+      x-strata-path: /api/fetchers/observability
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/fetchers/observability` | auth | — | Per-fetcher observability + replication stats"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/fetcher-key-status:
+    get:
+      operationId: api_mfs_20
+      summary: "`GET /api/fetcher-key-status`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-20
+      x-strata-method: GET
+      x-strata-path: /api/fetcher-key-status
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/fetcher-key-status` | auth | — | Key status"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/confirm-fetcher-key:
+    post:
+      operationId: api_mfs_21
+      summary: "`POST /api/confirm-fetcher-key`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-21
+      x-strata-method: POST
+      x-strata-path: /api/confirm-fetcher-key
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/confirm-fetcher-key` | admin | empty | Confirms key; returns result"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/logengine:
+    get:
+      operationId: api_mfs_22
+      summary: "`GET /api/logengine`, `GET /api/span-engine`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-22
+      x-strata-method: GET
+      x-strata-path: /api/logengine
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/logengine`, `GET /api/span-engine` | auth | — | Log/span engine status data"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/fs/ls:
+    get:
+      operationId: api_mfs_23
+      summary: "`GET /api/fs/ls`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-23
+      x-strata-method: GET
+      x-strata-path: /api/fs/ls
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/fs/ls` | admin/access | `?path=/dir` | `{path,entries[{name,isDir}],error?}`; non-admin 403;
+        missing dir returns 200 with `error` field"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/access/policy:
+    get:
+      operationId: api_mfs_24
+      summary: "`GET /api/access/policy`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-24
+      x-strata-method: GET
+      x-strata-path: /api/access/policy
+      x-strata-auth: bearer
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/access/policy` | serve token (`Authorization: Bearer` or `X-Monofs-Access-Token`) if
+        configured | — | Policy JSON + `ETag`, `X-Policy-Version`, `304` on `If-None-Match`; 404 disabled; 401 token
+        mismatch"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/whitelist:
+    get:
+      operationId: api_mfs_25
+      summary: "`GET/POST/DELETE /api/whitelist`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-25
+      x-strata-method: GET
+      x-strata-path: /api/whitelist
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/POST/DELETE /api/whitelist` | admin | GET none; POST/DELETE JSON `{client_id,label?}` |
+        `{enabled,clients[]}` / `{success,message}`; DELETE 404 not found; 400 missing id"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/whitelist/toggle:
+    post:
+      operationId: api_mfs_26
+      summary: "`POST /api/whitelist/toggle`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-26
+      x-strata-method: POST
+      x-strata-path: /api/whitelist/toggle
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/whitelist/toggle` | admin | `{enabled:bool}` | `{success,message,enabled?}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/access/enforce:
+    get:
+      operationId: api_mfs_27
+      summary: "`GET /api/access/enforce`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-27
+      x-strata-method: GET
+      x-strata-path: /api/access/enforce
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/access/enforce` | admin | — | `{configured,enforce}` (method GET)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/access/enforce/toggle:
+    post:
+      operationId: api_mfs_28
+      summary: "`POST /api/access/enforce/toggle`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-28
+      x-strata-method: POST
+      x-strata-path: /api/access/enforce/toggle
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/access/enforce/toggle` | admin | `{enforce:bool}` | `{success,message}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/merge-requests:
+    get:
+      operationId: api_mfs_29
+      summary: "`GET /api/merge-requests`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-29
+      x-strata-method: GET
+      x-strata-path: /api/merge-requests
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/merge-requests` | auth | `?partition=&status=` | `{proposals:[]}` (501 if ownership gate not
+        configured)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_mfs_30
+      summary: "`POST /api/merge-requests`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-30
+      x-strata-method: POST
+      x-strata-path: /api/merge-requests
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/merge-requests` | auth identity | `{partition | workspace, paths[], title, description}` |
+        201 Proposal; 400/401"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/merge-requests/{id}:
+    get:
+      operationId: api_mfs_31
+      summary: "`GET /api/merge-requests/{id}`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-31
+      x-strata-method: GET
+      x-strata-path: /api/merge-requests/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/merge-requests/{id}` | auth | — | Proposal; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/merge-requests/{id}/{approve:
+    post:
+      operationId: api_mfs_32
+      summary: "`POST /api/merge-requests/{id}/{approve"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-32
+      x-strata-method: POST
+      x-strata-path: /api/merge-requests/{id}/{approve
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/merge-requests/{id}/{approve | merge | reject}` | auth identity | — | Updated proposal; 400/401/404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/predictor:
+    get:
+      operationId: api_mfs_33
+      summary: "`GET /api/predictor`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-33
+      x-strata-method: GET
+      x-strata-path: /api/predictor
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/predictor` | auth | — | Prefetch predictor stats"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/pprof/collect:
+    post:
+      operationId: api_mfs_34
+      summary: "`POST /api/pprof/collect`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-34
+      x-strata-method: POST
+      x-strata-path: /api/pprof/collect
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/pprof/collect` | admin | body/query per handler | Collect profile result"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/bazel/status:
+    get:
+      operationId: api_mfs_35
+      summary: "`GET /api/bazel/status`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-35
+      x-strata-method: GET
+      x-strata-path: /api/bazel/status
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/bazel/status` | auth | — | Bazel adoption/repo migration status"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/search:
+    post:
+      operationId: api_mfs_36
+      summary: "`POST /api/search`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-36
+      x-strata-method: POST
+      x-strata-path: /api/search
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/search` | auth (+ access filter forwarded) | `{query, storage_id?, case_sensitive?, regex?,
+        max_results? (default 100), file_patterns?[]}` | Search results proto/JSON; 405 wrong method; 503 search not
+        configured; 500 search failure"
+      x-strata-limits:
+        - "500"
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/search/indexes:
+    get:
+      operationId: api_mfs_37
+      summary: "`GET /api/search/indexes`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-37
+      x-strata-method: GET
+      x-strata-path: /api/search/indexes
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/search/indexes` | auth | — | Search indexes; 503/500 with error"
+      x-strata-limits:
+        - "500"
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/search/rebuild:
+    post:
+      operationId: api_mfs_38
+      summary: "`POST /api/search/rebuild`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-38
+      x-strata-method: POST
+      x-strata-path: /api/search/rebuild
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/search/rebuild` | admin | `{storage_id?, all?, force?}` | Rebuild result; timeout 60s (all
+        120s); 405/503"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/search/stats:
+    get:
+      operationId: api_mfs_39
+      summary: "`GET /api/search/stats`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-39
+      x-strata-method: GET
+      x-strata-path: /api/search/stats
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/search/stats` | auth | — | Search stats"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/file/content:
+    post:
+      operationId: api_mfs_40
+      summary: "`POST /api/file/content`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-40
+      x-strata-method: POST
+      x-strata-path: /api/file/content
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/file/content` | auth + repo read access | `{storage_id, file_path}` | File content; 400
+        missing fields; 403 access denied; 404 repo/file; 503 node unavailable"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/guardian/partitions:
+    get:
+      operationId: api_mfs_41
+      summary: "`GET /api/guardian/partitions`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-41
+      x-strata-method: GET
+      x-strata-path: /api/guardian/partitions
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/guardian/partitions` | auth | — | Guardian partitions list"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/guardian/partitions/{name}:
+    get:
+      operationId: api_mfs_42
+      summary: "`GET /api/guardian/partitions/{name}`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-42
+      x-strata-method: GET
+      x-strata-path: /api/guardian/partitions/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/guardian/partitions/{name}` | auth/visibility | — | Partition detail"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/guardian/inject:
+    post:
+      operationId: api_mfs_43
+      summary: "`POST /api/guardian/inject`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-43
+      x-strata-method: POST
+      x-strata-path: /api/guardian/inject
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/guardian/inject` | admin | injection request (source, ref, partition name, token) | Inject
+        guardian partition; validation errors"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/registry/stats:
+    get:
+      operationId: api_mfs_44
+      summary: "`GET /api/registry/stats`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-44
+      x-strata-method: GET
+      x-strata-path: /api/registry/stats
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/registry/stats` | auth | — | Container registry stats"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/registry/repos:
+    get:
+      operationId: api_mfs_45
+      summary: "`GET /api/registry/repos`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-45
+      x-strata-method: GET
+      x-strata-path: /api/registry/repos
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/registry/repos` | auth | `?q=&offset=&limit=` | Registry repos list"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/registry/repos/{repo}:
+    get:
+      operationId: api_mfs_46
+      summary: "`GET /api/registry/repos/{repo}`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-46
+      x-strata-method: GET
+      x-strata-path: /api/registry/repos/{repo}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/registry/repos/{repo}` | auth | — | Repo detail/tags"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/dependencies:
+    get:
+      operationId: api_mfs_47
+      summary: "`GET /api/dependencies`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-47
+      x-strata-method: GET
+      x-strata-path: /api/dependencies
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/dependencies` | auth | — | Dependency distribution data"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/pipelines:
+    get:
+      operationId: api_mfs_48
+      summary: "`GET /api/pipelines` and subroutes `/api/pipelines/{name}`, `/{name}/run`, `/{name}/runs`, `/runs/{runId}`,
+        `/runs/{runId}/cancel`, `/stats`, `/workers`, `/help`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-48
+      x-strata-method: GET
+      x-strata-path: /api/pipelines
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/pipelines` and subroutes `/api/pipelines/{name}`, `/{name}/run`, `/{name}/runs`,
+        `/runs/{runId}`, `/runs/{runId}/cancel`, `/stats`, `/workers`, `/help` | auth; run/delete likely admin | GET
+        list/stats/workers/help; POST `/api/pipelines/{name}/run` trigger; POST `/api/pipelines/runs/{id}/cancel`;
+        DELETE `/api/pipelines/{name}` unregister | JSON; not-found/method errors; `{pipelines:[]}` i"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/webhooks/github:
+    post:
+      operationId: api_mfs_49
+      summary: "`POST /api/webhooks/github`, `POST /api/webhooks/gitlab`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-49
+      x-strata-method: POST
+      x-strata-path: /api/webhooks/github
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/webhooks/github`, `POST /api/webhooks/gitlab` | webhook auth/signature | provider payload |
+        Trigger pipeline events"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /metrics:
+    get:
+      operationId: api_mfs_50
+      summary: "`GET /metrics`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-50
+      x-strata-method: GET
+      x-strata-path: /metrics
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /metrics` | public/internal? | — | Prometheus metrics"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /debug/pprof/{path}:
+    get:
+      operationId: api_mfs_51
+      summary: "`GET /debug/pprof/*`"
+      tags:
+        - MFS
+      x-strata-id: API-MFS-51
+      x-strata-method: GET
+      x-strata-path: /debug/pprof/{path}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /debug/pprof/*` | internal | standard pprof | Profiling endpoints"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)

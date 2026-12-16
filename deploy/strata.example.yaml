@@ -113,6 +113,8 @@ auth:
   oidc:
     enabled: true
     issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
+    acceptedIssuers:
+      - http://authentik.strata.local/application/o/monofs/
     audience: monofs
     clientId: monofs
     clientSecret: monofs-oidc-secret

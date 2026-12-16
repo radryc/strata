@@ -3,6 +3,9 @@ export default {
   tests: [
     {
       name: "atlas control plane and gateway health endpoints",
+      catalog: ["ATL-01", "ATL-02", "ATLGW-01", "JRN-ATL-01"],
+      priority: "P0",
+      tags: ["smoke", "atlas"],
       anonymous: true,
       async run(ctx) {
         const ready = await ctx.apiRequest("atlas", "/readyz");

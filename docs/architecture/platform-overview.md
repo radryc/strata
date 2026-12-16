@@ -6,7 +6,7 @@
 > paths below are historical.
 
 
-> **Scope:** the whole `/home/rydzu/strata` checkout — five runtime planes plus the shared libraries, tooling, and cloud projects that support them.
+> **Scope:** the whole `/home/rydzu/strata` checkout — six runtime planes plus the shared libraries, tooling, and cloud projects that support them.
 > **Audience:** engineers onboarding to the platform, reviewers of cross-component changes, and anyone who needs the system-level picture before diving into a component doc.
 
 ## What Strata Is
@@ -69,6 +69,7 @@ flowchart TB
 | Federation | [sqlagregator](sql-federation.md) | Go | library + `sqlag` CLI | One SQL statement over CloudWatch, BigQuery, ClickHouse, Logs Insights, and MonoFS DuckDB. |
 | Deployment | [Guardian](guardian.md) | Go | `guardiand`, `guardian-pusher-*`, `guardianctl` | Compile intent to assets, compute drift, queue and execute deployment tasks. |
 | Traffic | [lb-edge](lb-edge.md) | Go | `lb-edge`, `lb-registry`, `lb-proxy`, `lb-k8s-agent` | Register backends and proxy raw TCP to live workloads. |
+| Capacity | [Atlas](https://github.com/radryc/atlas) | Go | `atlasd`, `atlas-agent`, `atlas-gateway`, `atlasctl` | Broker capacity across Kubernetes clusters and API/LLM providers: monotonic-epoch placement plans, spillover, virtual keys, drain/freeze, persisted under MonoFS `/atlas/v1`. |
 | Observability | [Doctor](doctor.md) | Go + React | `doctor-ingest`, `doctor-query`, `doctor-rules`, `doctor-sentinel` | Receive, privatize, store, query, alert on traces/logs/metrics. |
 | Assistance | [Agent](agent.md) | Python + React | `app.main`, `app.nightwatch.main` | Answer with live evidence; propose/execute changes behind approval. |
 | Shared storage | [kvs, cfg, packager, tlsx](shared-libraries.md) | Go | libraries | Raft KV, versioned config, encrypted archives, TLS/SPIFFE. |

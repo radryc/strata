@@ -6,7 +6,8 @@ metadata:
 data:
   prometheus.yml: |
     global:
-      scrape_interval: 30s
+      # 10s scrape interval during load windows (plan §3.3 recommends 5-10s).
+      scrape_interval: 10s
       evaluation_interval: 30s
     scrape_configs:
       - job_name: kubernetes-pods
@@ -84,6 +85,10 @@ spec:
           args:
             - --config.file=/etc/prometheus/prometheus.yml
             - --storage.tsdb.path=/prometheus
+            # k6 load tests remote-write metrics into this cluster-internal
+            # Prometheus (never exposed publicly; ingress guards the API).
+            - --web.enable-remote-write-receiver
+            - --enable-feature=native-histograms
             # Do not enable the unauthenticated /-/reload and /-/quit
             # lifecycle endpoints.
           ports:
@@ -97,8 +102,8 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 20
           resources:
-            requests: { cpu: 100m, memory: 256Mi }
-            limits: { cpu: "1", memory: 1Gi }
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "2", memory: 2Gi }
           volumeMounts:
             - { name: config, mountPath: /etc/prometheus }
             - { name: prometheus-auth, mountPath: /prometheus-auth, readOnly: true }

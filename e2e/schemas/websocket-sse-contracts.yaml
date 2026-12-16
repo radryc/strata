@@ -1,0 +1,55 @@
+version: 1
+description: Streaming and wire-protocol contracts not expressible as plain OpenAPI request/response operations.
+websocket:
+  - id: API-AGT-27
+    app: agent
+    path: /ws/chat
+    auth:
+      - query token (AGENT_API_TOKEN)
+      - Authorization Bearer header
+      - lagent_sso cookie
+    clientFrames:
+      - type: ping
+        expect: pong
+      - type: message
+        data: string
+        session_id: optional
+        persona: auto|assistant|otto|steve
+        expect: session, persona, token*, verdict?, approval_required?, turn_stats, done
+      - type: approval
+        id: approvalId
+        approved: boolean
+        expect: session?, token?, done
+      - type: terminal_start|terminal_input|terminal_resize|terminal_signal|exec
+        expect: terminal_* or error/terminal_error
+    negative:
+      - invalid JSON -> {type: error, data: "Invalid JSON"}
+      - empty message -> {type: error, data: "Empty message"}
+      - missing/invalid auth -> close code 1008
+sse:
+  - id: API-GRD-80
+    app: guardian-flags
+    path: /v1/flags/stream
+    auth: bearer/service-token
+    expect: text/event-stream flag updates
+  - id: API-ATLGW-02
+    app: atlas-gateway
+    path: /{path}
+    auth: virtual-key bearer
+    expect: SSE passthrough from compatible upstream pool; JSON error envelope on failures
+grpc:
+  - id: API-ATL-23
+    app: atlas
+    service: atlas.v1.AtlasControl
+    proto: atlas/pkg/proto/atlas/v1/control.proto
+    methods:
+      - ReportSupply (bidirectional stream)
+      - ReportGatewayUsage (stream)
+      - AckPlan
+  - id: API-ING-03..05
+    app: doctor-ingest
+    service: opentelemetry.proto.collector.{trace,logs,metrics}.v1.*Service/Export
+    port: 4317 (gRPC) / 4318 (HTTP)
+    headers:
+      - authorization: Bearer <DOCTOR_INGEST_AUTH_TOKEN>
+      - x-doctor-tenant: default

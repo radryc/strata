@@ -1,0 +1,19 @@
+# Helm values overlay for load runs with traced traffic. The default collector
+# limits (500m CPU / 512Mi RAM, 400MiB memory limiter / 100MiB spike) drop spans
+# under heavy load. Apply via Helm/Guardian-approved path (never kubectl patch
+# on auto-reconciled partitions):
+#
+#   helm upgrade --install strata deploy/helm/strata -n strata \
+#     -f values.yaml -f e2e/load/k8s/otel-load-overlay.yaml
+#
+# Restore the default values after the load window.
+otelCollector:
+  memoryLimitMiB: 1536
+  memorySpikeLimitMiB: 512
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi

@@ -1,0 +1,270 @@
+openapi: 3.1.0
+info:
+  title: LB Edge API
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: LBE
+    description: LBE endpoints
+paths:
+  /healthz:
+    get:
+      operationId: api_lbe_01
+      summary: "`GET /healthz`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-01
+      x-strata-method: GET
+      x-strata-path: /healthz
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /healthz` | public | — | 200 `ok` (plain text)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /ready:
+    get:
+      operationId: api_lbe_02
+      summary: "`GET /ready`, `GET /metrics`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-02
+      x-strata-method: GET
+      x-strata-path: /ready
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /ready`, `GET /metrics` | public/exempt | — | registry/telemetry handlers (per server wiring)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /services:
+    get:
+      operationId: api_lbe_03
+      summary: "`GET /services`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-03
+      x-strata-method: GET
+      x-strata-path: /services
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /services` | public in registry mux (auth wrapper exempts only `/`, `/ui`, `/fonts`, health;
+        verify deployment) | — | `state.Snapshot()` services list"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/me:
+    get:
+      operationId: api_lbe_04
+      summary: "`GET /api/me`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-04
+      x-strata-method: GET
+      x-strata-path: /api/me
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/me` | auth | — | `{authenticated,principal,email,groups,auth}` or `{authenticated:false}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/overview:
+    get:
+      operationId: api_lbe_05
+      summary: "`GET /api/overview`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-05
+      x-strata-method: GET
+      x-strata-path: /api/overview
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/overview` | auth | — | Overview KPIs, routes, upstreams, connections, stats"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/routes:
+    get:
+      operationId: api_lbe_06
+      summary: "`GET /api/routes`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-06
+      x-strata-method: GET
+      x-strata-path: /api/routes
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/routes` | auth | — | `{routes:[...]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/routes/{port}:
+    get:
+      operationId: api_lbe_07
+      summary: "`GET /api/routes/{port}`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-07
+      x-strata-method: GET
+      x-strata-path: /api/routes/{port}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/routes/{port}` | auth | port int | Route detail; 400 bad port; 404 route not found"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/routes/{port}/{action}:
+    post:
+      operationId: api_lbe_08
+      summary: "`POST /api/routes/{port}/{action}`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-08
+      x-strata-method: POST
+      x-strata-path: /api/routes/{port}/{action}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /api/routes/{port}/{action}` | control group/service identity (mutation) | `action=drain |
+        restore`; body optional `{reason?, ttl?}` (`ttl:"0" | "never"` indefinite; default 24h) | 200
+        `{status:"ok",route,action,persisted,store,actor,expires_at}`; 503 data plane not attached; 404 unknown
+        action/route; 403 control denied'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/routes/{port}/backends/{ip}/{backendPort}/{action}:
+    post:
+      operationId: api_lbe_09
+      summary: "`POST /api/routes/{port}/backends/{ip}/{backendPort}/{action}`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-09
+      x-strata-method: POST
+      x-strata-path: /api/routes/{port}/backends/{ip}/{backendPort}/{action}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /api/routes/{port}/backends/{ip}/{backendPort}/{action}` | control group/service | `action=drain
+        | restore`; body `{reason?,ttl?}` | 200 with `backend:"ip:port"`; 400 port errors; 404; 503'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/drains:
+    get:
+      operationId: api_lbe_10
+      summary: "`GET /api/drains`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-10
+      x-strata-method: GET
+      x-strata-path: /api/drains
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/drains` | auth (control path? auth allows read) | — | `{drains:[DrainRecord],persisted}`;
+        503 drain store error"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/drains/{id}:
+    delete:
+      operationId: api_lbe_11
+      summary: "`DELETE /api/drains/{id}`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-11
+      x-strata-method: DELETE
+      x-strata-path: /api/drains/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`DELETE /api/drains/{id}` | control group/service | — | `{status:"ok",deleted:id}` and restores
+        route/backend traffic; 404; 503'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /auth/login:
+    get:
+      operationId: api_lbe_12
+      summary: "`GET/POST /auth/login`, `GET /auth/callback`, `GET/POST /auth/logout`"
+      tags:
+        - LBE
+      x-strata-id: API-LBE-12
+      x-strata-method: GET
+      x-strata-path: /auth/login
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/POST /auth/login`, `GET /auth/callback`, `GET/POST /auth/logout` | public | OIDC web flow | sets
+        `lb_session` cookie; `/auth/*` redirects to `/` if OIDC not configured"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+      x-strata-additional-ids:
+        - API-LBE-13
+  /api/{path}:
+    get:
+      operationId: api_lbe_14
+      summary: Catch-all /api/* returns 404 JSON
+      tags:
+        - LBE
+      x-strata-id: API-LBE-14
+      x-strata-method: GET
+      x-strata-path: /api/{path}
+      x-strata-auth: auth
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: Catch-all `/api/*` | auth | — | 404 JSON `{"error":"not found"}`
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)

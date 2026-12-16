@@ -2,16 +2,22 @@
 
 Playwright-based browser testing for the Strata web surfaces:
 
-- **Guardian** — partitions, workspace tabs, command palette, new-partition dialog, mobile layout
-- **Doctor** — dashboard, primary routes, sidebar/command-palette navigation, mobile layout
-- **MonoFS** — dashboard and router pages
-- **Kestrel** — authenticated shell and command palette/empty state
-- **Platform** — anonymous auth wall, unauthenticated API rejection, health endpoints
-- **Atlas** — control-plane and gateway health endpoints
+- **Guardian** — partitions, workspace tabs, command palette, new-partition dialog, diagnostic modal hook, mobile layout
+- **Doctor** — dashboard, primary routes (30-route surfaces), sidebar/command-palette, mobile layout, empty state
+- **MonoFS** — dashboard, 16 routes, whitelist UI/toasts
+- **Kestrel** — authenticated shell, command palette/empty state
+- **Platform** — anonymous auth wall, unauthenticated API rejection, health endpoints, identity parity, CSRF
+- **Atlas** — control-plane and gateway health endpoints, Doctor Atlas page
+- **Agent / LB Edge / Forge / Hub** — opt-in product surfaces (skip with explicit reason when their URL is not configured/reachable)
+- **Journeys** — alert lifecycle (`journeys-alerts`) and operator flows (`journeys-ops`) in isolated `e2e-<runId>` fixtures
+- **Design/a11y** — 5 shared themes + persistence, keyboard palette/skip-link, empty-state contract
 
 It is designed for local kind/k3d clusters (`strata up`) as well as any ingress
 that serves the `*.strata.local` hosts. Everything is read-only by default;
-mutation coverage is opt-in.
+mutation coverage is opt-in (`--mode mutate|full`, or
+`STRATA_E2E_INCLUDE_WRITES=1`). Tests declare `catalog`, `priority`, and `tags`
+metadata consumed by `e2e/coverage/report.mjs`; successful and failed runs
+record injected W3C trace IDs as Doctor deep links.
 
 ## Quick start
 
@@ -79,7 +85,12 @@ For every browser test the harness automatically captures and asserts:
 ```text
 --only guardian,doctor     run selected suites
 --grep overview            filter tests by name
---list                     list suites/tests
+--tag smoke,alerts         filter tests by tag
+--catalog JRN-ALERT-02     filter tests by catalog ID
+--mode readonly|mutate|full  mutation gating (default readonly)
+--include-writes           alias for --mode mutate
+--list / --list-json       list suites/tests (JSON includes catalog metadata)
+--fail-on-unmapped         fail tests without catalog metadata
 --headed                   show Chromium
 --anonymous                skip shared SSO login setup
 --timeout 45000            per-test timeout
@@ -90,6 +101,12 @@ For every browser test the harness automatically captures and asserts:
 --ai-review                run optional AI visual review (see below)
 --ai-strict                fail tests when AI marks the page as failed
 ```
+
+New suites (`agent`, `lb-edge`, `journeys-alerts`,
+`journeys-ops`, `design-a11y`, `forge`, `hub`) and helper modules
+(`fixtures.mjs`, `selectors.mjs`) are included. `ctx` also provides
+`ctx.poll(...)`, `ctx.defer(cleanup)`, `ctx.skip(reason)`, `ctx.expectStatus(...)`,
+and `ctx.fixtures` for unique `e2e-<runId>` seeding/teardown.
 
 Environment overrides:
 
@@ -103,10 +120,20 @@ Environment overrides:
 | `STRATA_E2E_ATLAS_URL` | `http://atlas.<domain>` |
 | `STRATA_E2E_ATLAS_GATEWAY_URL` | `http://atlas-gateway.<domain>` |
 | `STRATA_E2E_AUTHENTIK_URL` | `http://authentik.<domain>` |
+| `STRATA_E2E_AGENT_URL` / `STRATA_E2E_LB_URL` | optional Agent/LB Edge URLs (port-forward) |
+| `STRATA_E2E_FORGE_URL` / `STRATA_E2E_HUB_URL` | optional Forge/Hub surfaces |
+| `STRATA_E2E_GRAFANA_URL` / `STRATA_E2E_PROMETHEUS_URL` | `http://grafana.<domain>` / `http://prometheus.<domain>` |
 | `STRATA_E2E_USER` | `akadmin` |
-| `STRATA_E2E_PASSWORD` | `password` |
-| `STRATA_E2E_INCLUDE_WRITES` | `0` (opt in to mutation tests) |
+| `STRATA_E2E_PASSWORD` | auto-resolved from the `authentik` Secret, else `password` |
+| `STRATA_E2E_MODE` | `readonly` (default) / `mutate` / `full` |
+| `STRATA_E2E_INCLUDE_WRITES` | `1` alias for mutate mode |
+| `STRATA_E2E_MAINTAINER_USER/PASSWORD`, `STRATA_E2E_VIEWER_USER/PASSWORD`, `STRATA_E2E_NO_PARTITION_USER/PASSWORD` | optional multi-persona credentials |
 | `STRATA_E2E_CHROMIUM_PATH` | uses Playwright's installed Chromium; optional override |
+
+Tokens (`MONOFS_TOKEN`, `DOCTOR_BREAK_GLASS_TOKEN`, `AGENT_API_TOKEN`,
+`ATLAS_TOKEN`, etc.) are resolved from the live `strata-secrets` Secret with
+`.strata/dev.env` fallback; they are never logged. See
+[`docs/testing/load-runbook.md`](../../docs/testing/load-runbook.md).
 
 ## AI-assisted UI review (optional)
 

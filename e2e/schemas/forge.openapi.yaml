@@ -1,0 +1,381 @@
+openapi: 3.1.0
+info:
+  title: Guardian Forge API
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: FRG
+    description: FRG endpoints
+paths:
+  /api/health:
+    get:
+      operationId: api_frg_01
+      summary: "`GET /api/health`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-01
+      x-strata-method: GET
+      x-strata-path: /api/health
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/health` | — | 200 `{ok:true}` (no auth)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/overview:
+    get:
+      operationId: api_frg_02
+      summary: "`GET /api/overview`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-02
+      x-strata-method: GET
+      x-strata-path: /api/overview
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/overview` | — | Repo root, display keys, partitions, validation summary"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/catalog:
+    get:
+      operationId: api_frg_03
+      summary: "`GET /api/catalog`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-03
+      x-strata-method: GET
+      x-strata-path: /api/catalog
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/catalog` | — | `{assetTypes, quotaProfiles}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partition:
+    get:
+      operationId: api_frg_04
+      summary: "`GET /api/partition`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-04
+      x-strata-method: GET
+      x-strata-path: /api/partition
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/partition` | `?name=<partition>` | Partition detail: config YAML, intents, alerts, quota,
+        values, access template/exists, quotaProfiles; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_frg_05
+      summary: "`POST /api/partition`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-05
+      x-strata-method: POST
+      x-strata-path: /api/partition
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/partition` | `{name,repo?,source?,branch?,deletionPolicy?,interval?,force?}` | 201
+        `{name,configPath,repoConfigPath}`; 400"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/intent:
+    post:
+      operationId: api_frg_06
+      summary: "`POST /api/intent`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-06
+      x-strata-method: POST
+      x-strata-path: /api/intent
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/intent` | `{partition,name,pusher?,cluster?,namespace?,force?}` | 201 `{name,path}`; 404 partition"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/quota:
+    post:
+      operationId: api_frg_07
+      summary: "`POST /api/quota`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-07
+      x-strata-method: POST
+      x-strata-path: /api/quota
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/quota` | `{partition, quota?:<policy.Quota>, clear?:bool}` | 200 `{path,quota,cleared}`;
+        400 validation or neither quota/clear"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/access:
+    post:
+      operationId: api_frg_08
+      summary: "`POST /api/access`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-08
+      x-strata-method: POST
+      x-strata-path: /api/access
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/access` | `{partition, yaml}` | 200 `{path}`; validates partition access YAML; 400"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/values:
+    post:
+      operationId: api_frg_09
+      summary: "`POST /api/values`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-09
+      x-strata-method: POST
+      x-strata-path: /api/values
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/values` | `{partition,intent?,asset?,values?,clear?}` | 200 `{path,cleared}`; precedence
+        partition < intent < asset"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/validate:
+    post:
+      operationId: api_frg_10
+      summary: "`POST /api/validate`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-10
+      x-strata-method: POST
+      x-strata-path: /api/validate
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/validate` | (no body) | Validation result `{partitionsChecked,errors,warnings,diagnostics[]}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/asset:
+    post:
+      operationId: api_frg_11
+      summary: "`POST /api/asset`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-11
+      x-strata-method: POST
+      x-strata-path: /api/asset
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/asset` | `{partition,intent,type,name,image?,replicas?,port?,properties?}` | 200 `{path}`;
+        type-specific validation (Compute image required, Secret secretRef)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/asset/connect:
+    post:
+      operationId: api_frg_12
+      summary: "`POST /api/asset/connect`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-12
+      x-strata-method: POST
+      x-strata-path: /api/asset/connect
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/asset/connect` | `{partition,intent,from,to}` | 200 `{path}` (dependsOn edge)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/probe:
+    post:
+      operationId: api_frg_13
+      summary: "`POST /api/probe`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-13
+      x-strata-method: POST
+      x-strata-path: /api/probe
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/probe` | `{partition,intent,asset,name?,path?,port?}` | 200 `{path}` (adds Probe asset)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/secret:
+    post:
+      operationId: api_frg_14
+      summary: "`POST /api/secret`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-14
+      x-strata-method: POST
+      x-strata-path: /api/secret
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/secret` | `{partition,intent,asset,env,ref}` | 200 `{path}` (attaches secret ref)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/alert/suggest:
+    post:
+      operationId: api_frg_15
+      summary: "`POST /api/alert/suggest`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-15
+      x-strata-method: POST
+      x-strata-path: /api/alert/suggest
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/alert/suggest` | `{partition, overwrite?}` | 200 `{yaml}` generated starter alert group"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/alert/write:
+    post:
+      operationId: api_frg_16
+      summary: "`POST /api/alert/write`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-16
+      x-strata-method: POST
+      x-strata-path: /api/alert/write
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/alert/write` | `{partition, overwrite?}` | 200 `{path}` writes
+        `alerts/suggested-health.yaml`; 409 if exists without overwrite"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/submit:
+    post:
+      operationId: api_frg_17
+      summary: "`POST /api/submit`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-17
+      x-strata-method: POST
+      x-strata-path: /api/submit
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/submit` | `{partition,message,title?,body?,all?,dryRun?,confirm?}` | 200 `{result}` (or
+        `{result,error}` on submit error); 400 confirm required for real; 501 submit not configured"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/status:
+    get:
+      operationId: api_frg_18
+      summary: "`GET /api/status`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-18
+      x-strata-method: GET
+      x-strata-path: /api/status
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/status` | — | `{proposals:[...]}` from local proposal cache"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/display:
+    get:
+      operationId: api_frg_19
+      summary: "`GET /api/display`"
+      tags:
+        - FRG
+      x-strata-id: API-FRG-19
+      x-strata-method: GET
+      x-strata-path: /api/display
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/display` | — | `{keys:{...}}` display alias map"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)

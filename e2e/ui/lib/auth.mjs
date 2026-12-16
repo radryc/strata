@@ -113,14 +113,18 @@ export async function loginApp(page, config, app) {
  * Log in once per app in a temporary context and return Playwright
  * storageState (cookies/localStorage) for reuse by authenticated suites.
  */
-export async function establishSession(browser, config) {
+export async function establishSession(browser, config, overrides = {}) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true });
   const page = await context.newPage();
   const failures = [];
-  for (const app of config.authApps) {
+  const effectiveConfig = overrides.user
+    ? { ...config, auth: { ...config.auth, user: overrides.user, password: overrides.password } }
+    : config;
+  const apps = overrides.apps || config.authApps;
+  for (const app of apps) {
     try {
       const loginTimer = Date.now();
-      const result = await loginApp(page, config, app);
+      const result = await loginApp(page, effectiveConfig, app);
       console.log(`  ✓ auth login ${app} (${Date.now() - loginTimer}ms, form=${result.sawLoginForm})`);
     } catch (err) {
       failures.push({ app, error: err.message });
@@ -130,4 +134,39 @@ export async function establishSession(browser, config) {
   const storageState = await context.storageState();
   await context.close();
   return { storageState, failures };
+}
+
+/**
+ * Establish optional non-admin persona sessions when credentials are provided
+ * via STRATA_E2E_MAINTAINER_* / STRATA_E2E_VIEWER_* / STRATA_E2E_NO_PARTITION_*.
+ * Missing personas are simply reported as unavailable; tests check availability
+ * and emit explicit skips instead of silently dropping P0 assertions.
+ */
+export async function establishPersonas(browser, config) {
+  const personas = { admin: null, maintainer: null, viewer: null, noPartition: null };
+  const missing = [];
+  for (const [name, creds] of Object.entries(config.auth.personas || {})) {
+    if (!creds?.user || !creds?.password) {
+      if (name !== "admin") missing.push(name);
+      continue;
+    }
+    // Reuse the admin session when configured with the same identity.
+    if (name === "admin" || (creds.user === config.auth.user && creds.password === config.auth.password)) {
+      personas[name] = { configured: true, user: creds.user, storageState: null, failures: [] };
+      continue;
+    }
+    const session = await establishSession(browser, config, { user: creds.user, password: creds.password });
+    personas[name] = { configured: true, user: creds.user, storageState: session.storageState, failures: session.failures };
+  }
+  return { personas, missing };
+}
+
+export function cookieHeaderForUrl(storageState, urlString) {
+  if (!storageState?.cookies?.length) return "";
+  const host = new URL(urlString).hostname;
+  const matching = storageState.cookies.filter((cookie) => {
+    const domain = String(cookie.domain || "").replace(/^\./, "");
+    return host === domain || host.endsWith(`.${domain}`);
+  });
+  return matching.map((cookie) => `${cookie.name}=${cookie.value}`).join("; ");
 }

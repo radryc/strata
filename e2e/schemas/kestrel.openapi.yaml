@@ -1,0 +1,635 @@
+openapi: 3.1.0
+info:
+  title: Kestrel API
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: KES
+    description: KES endpoints
+paths:
+  /healthz:
+    get:
+      operationId: api_kes_01
+      summary: "`GET /healthz`"
+      tags:
+        - KES
+      x-strata-id: API-KES-01
+      x-strata-method: GET
+      x-strata-path: /healthz
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /healthz` | public | — | 200"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /auth/login:
+    get:
+      operationId: api_kes_02
+      summary: "`GET /auth/login`, `/auth/callback`, `/auth/logout`"
+      tags:
+        - KES
+      x-strata-id: API-KES-02
+      x-strata-method: GET
+      x-strata-path: /auth/login
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /auth/login`, `/auth/callback`, `/auth/logout` | public | OIDC flow | Browser session cookie"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/me:
+    get:
+      operationId: api_kes_03
+      summary: "`GET /api/v1/me`"
+      tags:
+        - KES
+      x-strata-id: API-KES-03
+      x-strata-method: GET
+      x-strata-path: /api/v1/me
+      x-strata-auth: cookie
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: '`GET /api/v1/me` | auth | — | `{principal, authMode:"dev | token | oidc"}`'
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/meta:
+    get:
+      operationId: api_kes_04
+      summary: "`GET /api/v1/meta`"
+      tags:
+        - KES
+      x-strata-id: API-KES-04
+      x-strata-method: GET
+      x-strata-path: /api/v1/meta
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/meta` | auth | — | `{name,version,commit,builtAt,authMode,publicURL,capabilities[]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/projects:
+    get:
+      operationId: api_kes_05
+      summary: "`GET /api/v1/projects`"
+      tags:
+        - KES
+      x-strata-id: API-KES-05
+      x-strata-method: GET
+      x-strata-path: /api/v1/projects
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/projects` | auth (project visibility filtered) | — | `[Project]` visible to principal/admin"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_kes_06
+      summary: "`POST /api/v1/projects`"
+      tags:
+        - KES
+      x-strata-id: API-KES-06
+      x-strata-method: POST
+      x-strata-path: /api/v1/projects
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/v1/projects` | auth | `CreateProjectInput`: `{key,name,description?}` (key lowercase 2–16
+        chars) | 201 Project; 400 validation; 409 conflict"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/projects/{key}:
+    get:
+      operationId: api_kes_07
+      summary: "`GET /api/v1/projects/{key}`"
+      tags:
+        - KES
+      x-strata-id: API-KES-07
+      x-strata-method: GET
+      x-strata-path: /api/v1/projects/{key}
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/projects/{key}` | project read (member/admin) | — | Project; 403/404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/projects/{key}/members:
+    get:
+      operationId: api_kes_08
+      summary: "`GET /api/v1/projects/{key}/members`"
+      tags:
+        - KES
+      x-strata-id: API-KES-08
+      x-strata-method: GET
+      x-strata-path: /api/v1/projects/{key}/members
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/projects/{key}/members` | project read | — | `[ProjectMember]`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_kes_09
+      summary: "`POST /api/v1/projects/{key}/members`"
+      tags:
+        - KES
+      x-strata-id: API-KES-09
+      x-strata-method: POST
+      x-strata-path: /api/v1/projects/{key}/members
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /api/v1/projects/{key}/members` | project owner/admin | `AddProjectMemberInput`:
+        `{principal,role:"owner | maintainer | viewer"}` | 201 member; 403'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/projects/{key}/members/{principal}:
+    delete:
+      operationId: api_kes_10
+      summary: "`DELETE /api/v1/projects/{key}/members/{principal}`"
+      tags:
+        - KES
+      x-strata-id: API-KES-10
+      x-strata-method: DELETE
+      x-strata-path: /api/v1/projects/{key}/members/{principal}
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /api/v1/projects/{key}/members/{principal}` | project owner/admin | — | 204; 403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/projects/{key}/issues:
+    get:
+      operationId: api_kes_11
+      summary: "`GET /api/v1/projects/{key}/issues`"
+      tags:
+        - KES
+      x-strata-id: API-KES-11
+      x-strata-method: GET
+      x-strata-path: /api/v1/projects/{key}/issues
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/projects/{key}/issues` | project read | `?state=open,...&assignee=&limit=1..500` (default
+        100) | `[WorkItem]`; 400 invalid state"
+      x-strata-limits:
+        - "500"
+        - 1..
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_kes_12
+      summary: "`POST /api/v1/projects/{key}/issues`"
+      tags:
+        - KES
+      x-strata-id: API-KES-12
+      x-strata-method: POST
+      x-strata-path: /api/v1/projects/{key}/issues
+      x-strata-auth: operator
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/v1/projects/{key}/issues` | project write (maintainer+) | `CreateWorkItemInput`: `{title,
+        body?, priority?, assignee?, labels?, issueType?}` | 201 WorkItem; 400 validation; 403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/projects/{key}/reviews:
+    get:
+      operationId: api_kes_13
+      summary: "`GET /api/v1/projects/{key}/reviews`"
+      tags:
+        - KES
+      x-strata-id: API-KES-13
+      x-strata-method: GET
+      x-strata-path: /api/v1/projects/{key}/reviews
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/projects/{key}/reviews` | project read | `?state=&assignee=&limit=&reviewKind=code |
+        deploy | incident | design` | `[WorkItem]`; 400 invalid reviewKind"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_kes_14
+      summary: "`POST /api/v1/projects/{key}/reviews`"
+      tags:
+        - KES
+      x-strata-id: API-KES-14
+      x-strata-method: POST
+      x-strata-path: /api/v1/projects/{key}/reviews
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/v1/projects/{key}/reviews` | project write | `CreateWorkItemInput` plus `reviewKind`,
+        `subjectRef`, `risk?` | 201 WorkItem; 400/403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/issues/{id}:
+    get:
+      operationId: api_kes_15
+      summary: "`GET /api/v1/issues/{id}`"
+      tags:
+        - KES
+      x-strata-id: API-KES-15
+      x-strata-method: GET
+      x-strata-path: /api/v1/issues/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/issues/{id}` | project read (kind issue) | — | `Detail {item,comments,links,events}`; 404
+        wrong kind/not found; 403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    patch:
+      operationId: api_kes_16
+      summary: "`PATCH /api/v1/issues/{id}`"
+      tags:
+        - KES
+      x-strata-id: API-KES-16
+      x-strata-method: PATCH
+      x-strata-path: /api/v1/issues/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PATCH /api/v1/issues/{id}` | project write | Partial `UpdateWorkItemInput`:
+        `{title?,body?,state?,priority?,assignee?,labels?,issueType?}` | Updated WorkItem; 400/403/404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/issues/{id}/comments:
+    get:
+      operationId: api_kes_17
+      summary: "`GET/POST /api/v1/issues/{id}/comments`"
+      tags:
+        - KES
+      x-strata-id: API-KES-17
+      x-strata-method: GET
+      x-strata-path: /api/v1/issues/{id}/comments
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/POST /api/v1/issues/{id}/comments` | read/write | POST `{body, anchor?}` | GET `[Comment]`; POST
+        201 Comment"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/issues/{id}/links:
+    get:
+      operationId: api_kes_18
+      summary: "`GET/POST /api/v1/issues/{id}/links`"
+      tags:
+        - KES
+      x-strata-id: API-KES-18
+      x-strata-method: GET
+      x-strata-path: /api/v1/issues/{id}/links
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: '`GET/POST /api/v1/issues/{id}/links` | read/write | POST `{kind:"monofs | guardian | deploy | trace |
+        incident | repo | doc | url", ref, label?}` | GET `[Link]`; POST 201 Link'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/issues/{id}/events:
+    get:
+      operationId: api_kes_19
+      summary: "`GET /api/v1/issues/{id}/events`"
+      tags:
+        - KES
+      x-strata-id: API-KES-19
+      x-strata-method: GET
+      x-strata-path: /api/v1/issues/{id}/events
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/issues/{id}/events` | read | — | `[Event]`; 404 wrong kind"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/reviews/{id}:
+    get:
+      operationId: api_kes_20
+      summary: "`GET /api/v1/reviews/{id}`"
+      tags:
+        - KES
+      x-strata-id: API-KES-20
+      x-strata-method: GET
+      x-strata-path: /api/v1/reviews/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/reviews/{id}` | project read | — | Detail; 404/403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    patch:
+      operationId: api_kes_21
+      summary: "`PATCH /api/v1/reviews/{id}`"
+      tags:
+        - KES
+      x-strata-id: API-KES-21
+      x-strata-method: PATCH
+      x-strata-path: /api/v1/reviews/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PATCH /api/v1/reviews/{id}` | project write | Partial update
+        (`state,priority,assignee,labels,title,body`) | Updated WorkItem"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/reviews/{id}/decision:
+    post:
+      operationId: api_kes_22
+      summary: "`POST /api/v1/reviews/{id}/decision`"
+      tags:
+        - KES
+      x-strata-id: API-KES-22
+      x-strata-method: POST
+      x-strata-path: /api/v1/reviews/{id}/decision
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /api/v1/reviews/{id}/decision` | project write | `{decision:"approve | reject |
+        request_changes", comment}` | Updated WorkItem; 400 invalid decision; 409?'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/reviews/{id}/comments:
+    get:
+      operationId: api_kes_23
+      summary: "`GET/POST /api/v1/reviews/{id}/comments`"
+      tags:
+        - KES
+      x-strata-id: API-KES-23
+      x-strata-method: GET
+      x-strata-path: /api/v1/reviews/{id}/comments
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/POST /api/v1/reviews/{id}/comments` | read/write | POST `{body, anchor?}` | `[Comment]` / 201 Comment"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/reviews/{id}/links:
+    get:
+      operationId: api_kes_24
+      summary: "`GET/POST /api/v1/reviews/{id}/links`"
+      tags:
+        - KES
+      x-strata-id: API-KES-24
+      x-strata-method: GET
+      x-strata-path: /api/v1/reviews/{id}/links
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/POST /api/v1/reviews/{id}/links` | read/write | POST `{kind,ref,label?}` | `[Link]` / 201 Link"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/reviews/{id}/events:
+    get:
+      operationId: api_kes_25
+      summary: "`GET /api/v1/reviews/{id}/events`"
+      tags:
+        - KES
+      x-strata-id: API-KES-25
+      x-strata-method: GET
+      x-strata-path: /api/v1/reviews/{id}/events
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/reviews/{id}/events` | read | — | `[Event]`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/reviews/{id}/checks:
+    get:
+      operationId: api_kes_26
+      summary: "`GET /api/v1/reviews/{id}/checks`"
+      tags:
+        - KES
+      x-strata-id: API-KES-26
+      x-strata-method: GET
+      x-strata-path: /api/v1/reviews/{id}/checks
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/reviews/{id}/checks` | read | — | `[Check]`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_kes_27
+      summary: "`POST /api/v1/reviews/{id}/checks`"
+      tags:
+        - KES
+      x-strata-id: API-KES-27
+      x-strata-method: POST
+      x-strata-path: /api/v1/reviews/{id}/checks
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /api/v1/reviews/{id}/checks` | write | `UpsertCheckInput`: `{name,status:"pending | passing |
+        failing | neutral",detail?}` | 200 Check'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/reviews/{id}/votes:
+    get:
+      operationId: api_kes_28
+      summary: "`GET /api/v1/reviews/{id}/votes`"
+      tags:
+        - KES
+      x-strata-id: API-KES-28
+      x-strata-method: GET
+      x-strata-path: /api/v1/reviews/{id}/votes
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/reviews/{id}/votes` | read | — | `[Vote]`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/inbox:
+    get:
+      operationId: api_kes_29
+      summary: "`GET /api/v1/inbox`"
+      tags:
+        - KES
+      x-strata-id: API-KES-29
+      x-strata-method: GET
+      x-strata-path: /api/v1/inbox
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/inbox` | auth | — |
+        `{principal,assigned[],reviewQueue[],failingChecks[],recentActivity[]}` filtered by project access"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/events:
+    get:
+      operationId: api_kes_30
+      summary: "`GET /api/v1/events`"
+      tags:
+        - KES
+      x-strata-id: API-KES-30
+      x-strata-method: GET
+      x-strata-path: /api/v1/events
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/events` | auth | `?limit=1..500 (default 50)` | `[Event]` recent visible events"
+      x-strata-limits:
+        - "500"
+        - 1..
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/oncall:
+    get:
+      operationId: api_kes_31
+      summary: "`GET /api/v1/oncall`"
+      tags:
+        - KES
+      x-strata-id: API-KES-31
+      x-strata-method: GET
+      x-strata-path: /api/v1/oncall
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: '`GET /api/v1/oncall` | auth | — | `{configured:false}` or `{configured:true,assignee,source}`; 502
+        upstream error with `{configured:true,assignee:"",error}`'
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/oncall/sync:
+    post:
+      operationId: api_kes_32
+      summary: "`POST /api/v1/oncall/sync`"
+      tags:
+        - KES
+      x-strata-id: API-KES-32
+      x-strata-method: POST
+      x-strata-path: /api/v1/oncall/sync
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/v1/oncall/sync` | auth | — | `{assignee,source,considered,updated,updatedRefs?}`; 400 not
+        configured; 502 upstream"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)

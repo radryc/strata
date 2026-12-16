@@ -41,9 +41,9 @@ repos.txt                    component repositories in build order
 
 ## Platform topology
 
-The platform spans five planes. The public bootstrap starts the three core
-planes (MonoFS, Guardian, and Doctor); LB and Agent run from their own
-repositories. Each plane is one or more component repositories:
+The platform spans six planes. The public bootstrap starts the three core
+planes (MonoFS, Guardian, and Doctor); LB, Atlas, and Agent run from their own
+repositories or opt-in chart toggles. Each plane is one or more component repositories:
 
 ```mermaid
 flowchart TB
@@ -109,6 +109,7 @@ instead of creating duplicate deployments.
 | `guardian` | Declarative deployment control plane: partitions, intents, typed assets, reconciliation, drift |
 | `doctor` | Privacy-first telemetry backend: OTLP ingest, HMAC tokenization, trace/log/metric query, alerts |
 | `lb` | L4 registry and TCP proxy (LB-Edge) |
+| `atlas` | Capacity plane: placement plans over clusters and API/LLM pools, spillover, virtual keys, drain/freeze, MonoFS `/atlas/v1` state |
 | `agent` | Assistance plane: platform questions, incident investigation, approval-gated changes |
 | `kvs` | Raft-replicated versioned KV backing Guardian and MonoFS state |
 | `cfg` | Two-tier versioned config store over KVS and packager |

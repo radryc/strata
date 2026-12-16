@@ -4,6 +4,7 @@ Start here:
 
 | Guide | Use it when |
 |---|---|
+| [getting-started.md](getting-started.md) | **You want a guided walkthrough from install to first app** |
 | [post-quantum.md](post-quantum.md) | **You want full post-quantum encryption details (ML-KEM-768/1024 TLS, ML-KEM DEK wrapping, ML-DSA-65 signatures, backups, K8s & AWS rollout)** |
 | [architecture.md](architecture.md) | You want the repository layout, platform topology, and bootstrap flow |
 | [architecture/](architecture/README.md) | You want the deep, code-grounded architecture of every public component |

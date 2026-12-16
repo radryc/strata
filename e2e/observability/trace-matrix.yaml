@@ -1,0 +1,60 @@
+version: 1
+# Required trace-propagation canaries. Each probe injects a unique W3C
+# traceparent and verifies Doctor's trace store contains a server span under the
+# same trace_id whose parent_span_id is the injected span ID.
+required:
+  - id: doctor-query
+    app: doctor
+    method: GET
+    path: /api/v1/query?query=vector(1)&tenant=default
+    auth: token
+    expectServices:
+      - doctor.query.query
+    expectDownstream: []
+  - id: guardian
+    app: guardian
+    method: GET
+    path: /api/overview
+    auth: cookie
+    expectServices:
+      - guardian
+    expectDownstream:
+      - monofs
+  - id: agent
+    app: agent
+    method: GET
+    path: /api/nightwatch/overview
+    auth: token
+    expectServices:
+      - agent
+    expectDownstream: []
+  - id: lb-edge
+    app: lbEdge
+    method: GET
+    path: /api/overview
+    auth: token
+    expectServices:
+      - lb.
+    expectDownstream: []
+# Known Phase-0 instrumentation gaps from the plan. Probes run and report
+# status; missing spans are reported as warnings (knownGap) rather than
+# failing the canary until those services are instrumented.
+knownGaps:
+  - id: atlas
+    app: atlas
+    method: GET
+    path: /v1/pools
+    auth: token
+    reason: "Atlas telemetry.Init does not install the W3C propagator / otelhttp handler wrapping yet (Phase 0 gap)."
+  - id: monofs
+    app: monofs
+    method: GET
+    path: /api/status
+    auth: token
+    reason: "MonoFS Helm deployments set OTEL_SDK_DISABLED=true for Doctor storage loop-safety; storage visibility uses Prometheus histograms."
+  - id: kestrel
+    app: kestrel
+    method: GET
+    path: /api/v1/projects
+    auth: cookie
+    reason: "Kestrel has no OTel SDK initialization/otelhttp wrapping in this deployment (Phase 0 gap)."

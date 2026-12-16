@@ -3,6 +3,9 @@ export default {
   tests: [
     {
       name: "overview renders partitions, stats, and API data",
+      catalog: ["GRD-01", "GRD-03", "GRD-04", "JRN-NAV-01", "JRN-DEP-01"],
+      priority: "P0",
+      tags: ["smoke", "guardian"],
       app: "guardian",
       timeout: 45000,
       async run(ctx) {
@@ -27,6 +30,9 @@ export default {
     },
     {
       name: "partition selection and workspace tabs work",
+      catalog: ["GRD-05", "GRD-06", "GRD-07", "JRN-NAV-01", "JRN-DEP-02"],
+      priority: "P0",
+      tags: ["smoke", "guardian"],
       app: "guardian",
       timeout: 45000,
       async run(ctx) {
@@ -56,6 +62,9 @@ export default {
     },
     {
       name: "command palette opens, filters, and closes",
+      catalog: ["GRD-02", "JRN-NAV-01"],
+      priority: "P1",
+      tags: ["guardian", "a11y"],
       app: "guardian",
       async run(ctx) {
         await ctx.open("guardian", "/");
@@ -74,6 +83,9 @@ export default {
     },
     {
       name: "new-partition dialog opens without mutating",
+      catalog: ["GRD-12", "GRD-13", "JRN-NAV-01"],
+      priority: "P1",
+      tags: ["guardian"],
       app: "guardian",
       async run(ctx) {
         await ctx.open("guardian", "/");
@@ -90,6 +102,9 @@ export default {
     },
     {
       name: "partition search filters the overview grid",
+      catalog: ["GRD-01", "JRN-NAV-01"],
+      priority: "P1",
+      tags: ["guardian"],
       app: "guardian",
       async run(ctx) {
         await ctx.open("guardian", "/");
@@ -106,7 +121,35 @@ export default {
       },
     },
     {
+      name: "diagnostic badge opens modal and Escape closes",
+      app: "guardian",
+      catalog: ["JRN-ALERT-12", "GRD-04", "ALT-09"],
+      priority: "P1",
+      tags: ["guardian", "alerts"],
+      timeout: 45000,
+      async run(ctx) {
+        await ctx.open("guardian", "/", { settle: 800 });
+        await ctx.page.locator("#appGrid .app-tile, #partitionList .partition-list-item").first().waitFor({ state: "visible", timeout: 20000 });
+        await ctx.settle(500);
+        const badge = ctx.page.locator("[data-diagnostic-title]").first();
+        if (!(await badge.count()) || !(await badge.isVisible().catch(() => false))) {
+          ctx.skip("no diagnostic badge visible in this Guardian state");
+        }
+        await badge.click();
+        const modal = ctx.page.locator("#diagnosticsModal");
+        await modal.waitFor({ state: "visible", timeout: 5000 });
+        ctx.assert((await modal.innerText()).trim().length > 5, "diagnostics modal rendered empty");
+        await ctx.screenshot("guardian-diagnostics-modal", { fullPage: false });
+        await ctx.page.keyboard.press("Escape");
+        await ctx.settle(350);
+        ctx.assert(!(await modal.isVisible().catch(() => false)), "diagnostics modal did not close on Escape");
+      },
+    },
+    {
       name: "mobile overview remains usable",
+      catalog: ["GRD-17", "JRN-NAV-01"],
+      priority: "P2",
+      tags: ["guardian", "responsive"],
       app: "guardian",
       viewport: { width: 390, height: 844 },
       async run(ctx) {

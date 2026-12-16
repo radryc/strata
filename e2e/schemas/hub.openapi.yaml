@@ -1,0 +1,76 @@
+openapi: 3.1.0
+info:
+  title: Hub API
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: HUB
+    description: HUB endpoints
+paths:
+  /api/contact:
+    post:
+      operationId: api_hub_01
+      summary: "`POST /api/contact`"
+      tags:
+        - HUB
+      x-strata-id: API-HUB-01
+      x-strata-method: POST
+      x-strata-path: /api/contact
+      x-strata-auth: public
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /api/contact` | public; same-origin Pages Function forwards to private `stratasre-contact`
+        worker via `CONTACT` service binding | JSON or form-derived payload: `{name, email, subject, message, website
+        (honeypot), elapsedMs}`; body ≤20,000 bytes | 200 `{ok:true,id}`; 400 `{ok:false,error}` for `name_required |
+        email_invalid | subject_required | message_too_short | rejected` (spam/too_fast); 4"
+      x-strata-limits:
+        - "500"
+        - ≤
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /:
+    get:
+      operationId: api_hub_02
+      summary: Static site routes
+      tags:
+        - HUB
+      x-strata-id: API-HUB-02
+      x-strata-method: GET
+      x-strata-path: /
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /` and static site routes | public | — | Static HTML/JS/CSS; no API"
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /send:
+    post:
+      operationId: api_hub_03
+      summary: Contact worker internal endpoint (stratasre-contact.internal/send)
+      tags:
+        - HUB
+      x-strata-id: API-HUB-03
+      x-strata-method: POST
+      x-strata-path: /send
+      x-strata-auth: service-binding
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST https://stratasre-contact.internal/send` (worker internal endpoint) | service binding only |
+        Same payload + `x-contact-ip/country/city/ua` headers | Worker validates limits (name 100/email 254/subject
+        200/message 5000), sends email via `EMAIL`; returns `{ok:true,id}` or `{ok:false,error}`"
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
