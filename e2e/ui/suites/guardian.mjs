@@ -67,7 +67,7 @@ export default {
         await ctx.settle(250);
         const listText = await ctx.page.locator("#commandList").innerText();
         ctx.assert(/doctor/i.test(listText), `command palette did not filter doctor results: ${listText.slice(0, 160)}`);
-        await ctx.screenshot("guardian-command-palette");
+        await ctx.screenshot("guardian-command-palette", { fullPage: false });
         await ctx.page.keyboard.press("Escape");
         await palette.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
       },
@@ -83,7 +83,7 @@ export default {
         await focus.waitFor({ state: "visible", timeout: 5000 });
         const text = await ctx.page.locator("#builderPanel").innerText();
         ctx.assert(/partition/i.test(text), `new partition builder did not render: ${text.slice(0, 160)}`);
-        await ctx.screenshot("guardian-new-partition-builder");
+        await ctx.screenshot("guardian-new-partition-builder", { fullPage: false });
         await ctx.page.keyboard.press("Escape");
         await ctx.settle(250);
       },
@@ -115,6 +115,11 @@ export default {
         await ctx.settle(500);
         const toggle = ctx.page.locator("#sidebarToggle");
         await toggle.waitFor({ state: "visible", timeout: 5000 });
+        await toggle.click();
+        await ctx.settle(350);
+        await ctx.page.locator("#sidebar.is-open, #sidebar.open").waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
+        // Close the drawer before capturing the overview so we review the page,
+        // not the intentionally open navigation overlay.
         await toggle.click();
         await ctx.settle(350);
         await ctx.checkLayout({ minText: 100, maxOverflow: 8 });

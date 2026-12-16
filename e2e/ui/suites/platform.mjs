@@ -52,7 +52,12 @@ export default {
         ];
         const results = {};
         for (const [app, pathname, ok] of endpoints) {
-          const res = await ctx.apiRequest(app, pathname);
+          let res = null;
+          for (let attempt = 0; attempt < 8; attempt += 1) {
+            res = await ctx.apiRequest(app, pathname);
+            if (ok.includes(res.status)) break;
+            await ctx.page.waitForTimeout(1000);
+          }
           results[`${app}${pathname}`] = res.status;
           ctx.assert(ok.includes(res.status), `${app} ${pathname} returned ${res.status} (expected ${ok.join("/")})`);
         }

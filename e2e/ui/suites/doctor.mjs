@@ -53,6 +53,11 @@ export default {
         for (const [route, expectPattern] of CORE_ROUTES) {
           await ctx.open("doctor", `/#${route}`, { settle: 650 });
           await ctx.page.locator("main").waitFor({ state: "visible", timeout: 15000 });
+          await ctx.page.waitForFunction(
+            () => !/Loading…|Loading federation targets…/.test(document.body.innerText || ""),
+            null,
+            { timeout: 12000 },
+          ).catch(() => {});
           await ctx.page.waitForTimeout(350);
           const body = await ctx.page.locator("main").innerText();
           if (expectPattern) ctx.assert(expectPattern.test(body), `route ${route} missing expected content ${expectPattern}`);
@@ -95,7 +100,7 @@ export default {
         await ctx.hasText("Doctor Triage", 20000);
         await ctx.settle(500);
         await ctx.checkLayout({ minText: 100, maxOverflow: 12 });
-        await ctx.screenshot("doctor-mobile-dashboard");
+        await ctx.screenshot("doctor-mobile-dashboard", { fullPage: false });
       },
     },
   ],
