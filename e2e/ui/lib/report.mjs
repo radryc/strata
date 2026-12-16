@@ -68,7 +68,7 @@ export class Reporter {
       "",
       `- Started: ${this.startedAt.toISOString()}`,
       `- Results: **${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped**`,
-      "- Self-contained HTML report: [`report.html`](report.html) (screenshots embedded)",
+      "- Self-contained HTML report: [`report.html`](report.html) (screenshots embedded; optional Markdown export)",
       "- Artifact paths below are relative to the report directory.",
       "",
       "| Suite | Test | Status | Duration | Notes |",
@@ -180,10 +180,9 @@ ${sections}
   write() {
     fs.mkdirSync(this.config.artifactsDir, { recursive: true });
     const jsonPath = this.config.flags.json || path.join(this.config.artifactsDir, "report.json");
-    const mdPath = this.config.flags.markdown || path.join(this.config.artifactsDir, "report.md");
-    const htmlPath = path.join(this.config.artifactsDir, "report.html");
+    const htmlPath = this.config.flags.html || path.join(this.config.artifactsDir, "report.html");
     fs.mkdirSync(path.dirname(jsonPath), { recursive: true });
-    fs.mkdirSync(path.dirname(mdPath), { recursive: true });
+    fs.mkdirSync(path.dirname(htmlPath), { recursive: true });
     const payload = {
       startedAt: this.startedAt.toISOString(),
       finishedAt: new Date().toISOString(),
@@ -203,8 +202,14 @@ ${sections}
       artifacts: this.artifacts,
     };
     fs.writeFileSync(jsonPath, JSON.stringify(payload, null, 2));
-    fs.writeFileSync(mdPath, this.markdown());
     fs.writeFileSync(htmlPath, this.html());
-    return { jsonPath, mdPath, htmlPath };
+    const out = { jsonPath, htmlPath, mdPath: null };
+    if (this.config.flags.markdown) {
+      const mdPath = this.config.flags.markdown;
+      fs.mkdirSync(path.dirname(mdPath), { recursive: true });
+      fs.writeFileSync(mdPath, this.markdown());
+      out.mdPath = mdPath;
+    }
+    return out;
   }
 }

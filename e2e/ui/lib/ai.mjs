@@ -44,7 +44,7 @@ function lastJsonValue(text) {
   return candidates.length ? candidates[candidates.length - 1] : null;
 }
 
-async function chat(config, messages, maxTokens = 2500) {
+async function chatOnce(config, messages, maxTokens) {
   const endpoint = `${config.ai.endpoint}/chat/completions`;
   const headers = { "Content-Type": "application/json" };
   if (config.ai.apiKey) headers.Authorization = `Bearer ${config.ai.apiKey}`;
@@ -76,16 +76,27 @@ async function chat(config, messages, maxTokens = 2500) {
       content = content.map((part) => (typeof part === "string" ? part : part.text || "")).join("");
     }
     if (!String(content || "").trim()) {
-      // Reasoning models (e.g. DeepSeek Flash) may place draft JSON in
-      // reasoning_content if content is empty; use the last JSON object.
+      const finish = data?.choices?.[0]?.finish_reason || "unknown";
+      if (finish === "length") return { retry: true, error: `empty AI response (finish_reason=length)` };
       const fallback = lastJsonValue(message.reasoning_content || message.reasoning || "");
-      if (fallback) return JSON.stringify(fallback);
-      throw new Error(`empty AI response (finish_reason=${data?.choices?.[0]?.finish_reason || "unknown"})`);
+      if (fallback) return { content: JSON.stringify(fallback) };
+      throw new Error(`empty AI response (finish_reason=${finish})`);
     }
-    return String(content);
+    return { content: String(content) };
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function chat(config, messages, maxTokens = 3500) {
+  const first = await chatOnce(config, messages, maxTokens);
+  if (!first.retry) return first.content;
+  // Reasoning models such as DeepSeek Flash can spend the whole first budget
+  // on reasoning_content for large screenshots; retry once with a larger cap.
+  const retryTokens = Math.max(maxTokens * 2, 6000);
+  const second = await chatOnce(config, messages, retryTokens);
+  if (!second.retry) return second.content;
+  throw new Error(second.error || "empty AI response");
 }
 
 export async function aiReviewScreenshot(config, filePath, context = {}) {

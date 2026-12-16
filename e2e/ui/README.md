@@ -32,17 +32,19 @@ STRATA_E2E_PASSWORD="$(kubectl -n authentik get secret authentik \
   make e2e-ui
 ```
 
-> **Local only:** reports and screenshots can contain authenticated UI, session,
-> and tenant data. Do not publish or commit them; `e2e/ui/artifacts/` and
-> `report.*` are gitignored.
+> **Local / CI artifact only:** reports and screenshots can contain authenticated
+> UI, session, and tenant data. Do not publish them in a public repo or PR.
+> `e2e/ui/artifacts/` and `report.*` are gitignored. Teams that publish CI test
+> results should upload the generated `report.html` (and artifacts folder) as a
+> private build artifact with retention/access controls, not as public content.
 
-The runner prints per-test results and writes:
+The runner prints per-test results and writes **HTML** by default (Markdown is
+opt-in with `--markdown FILE`):
 
 ```text
 e2e/ui/artifacts/<timestamp>/
+  report.html        default report: self-contained HTML with embedded screenshots (local/CI-artifact viewing)
   report.json        machine-readable results, metrics, errors, AI review (relative artifact paths)
-  report.md          human summary table with relative screenshot embeds
-  report.html        self-contained HTML report with screenshots embedded as data URIs (for local viewing)
   <suite>/<test>/
     *.png            full-page screenshots
     *.aria.yml       accessibility snapshots
@@ -81,8 +83,9 @@ For every browser test the harness automatically captures and asserts:
 --anonymous                skip shared SSO login setup
 --timeout 45000            per-test timeout
 --artifacts-dir DIR        custom artifact directory
+--html FILE                custom HTML report path
 --json FILE                custom JSON report path
---markdown FILE            custom markdown report path
+--markdown FILE            optional extra Markdown report (off by default)
 --ai-review                run optional AI visual review (see below)
 --ai-strict                fail tests when AI marks the page as failed
 ```
@@ -142,7 +145,7 @@ When enabled:
    charts) with strict JSON output;
 2. failed tests send the failure screenshot + console/network/HTTP error
    context for AI triage (`product-bug` vs `test-issue` vs `environment`);
-3. findings are attached to `report.json` and `report.md`; use `--ai-strict`
+3. findings are attached to `report.html` and `report.json`; use `--ai-strict`
    if AI `fail` verdicts should fail the run.
 
 No screenshots leave the machine unless `STRATA_E2E_AI_URL` is explicitly
