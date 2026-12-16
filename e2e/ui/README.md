@@ -34,15 +34,16 @@ STRATA_E2E_PASSWORD="$(kubectl -n authentik get secret authentik \
 
 > **Local only — do not publish:** reports and screenshots can contain
 > authenticated UI, session, and tenant data. Do not commit, upload, attach to
-> PRs, or publish them. `e2e/ui/artifacts/` and `report.*` are gitignored, and
-> the framework performs no upload/publishing. Review reports locally, then
-> delete `e2e/ui/artifacts/` when finished.
+> PRs, or publish them. By default they are written under
+> `/tmp/strata-e2e-ui/<timestamp>/` (outside the repository) and kept for
+> inspection; the framework performs no upload/publishing. Override with
+> `--artifacts-dir` or `--html` if needed.
 
 The runner prints per-test results and writes **HTML** by default (Markdown is
 opt-in with `--markdown FILE`):
 
 ```text
-e2e/ui/artifacts/<timestamp>/
+/tmp/strata-e2e-ui/<timestamp>/
   report.html        default report: self-contained HTML with embedded screenshots (local/CI-artifact viewing)
   report.json        machine-readable results, metrics, errors, AI review (relative artifact paths)
   <suite>/<test>/
