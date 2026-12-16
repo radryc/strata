@@ -1,0 +1,136 @@
+# Strata UI E2E framework
+
+Playwright-based browser testing for the Strata web surfaces:
+
+- **Guardian** — partitions, workspace tabs, command palette, new-partition dialog, mobile layout
+- **Doctor** — dashboard, primary routes, sidebar/command-palette navigation, mobile layout
+- **MonoFS** — dashboard and router pages
+- **Kestrel** — authenticated shell and command palette/empty state
+- **Platform** — anonymous auth wall, unauthenticated API rejection, health endpoints
+- **Atlas** — control-plane and gateway health endpoints
+
+It is designed for local kind/k3d clusters (`strata up`) as well as any ingress
+that serves the `*.strata.local` hosts. Everything is read-only by default;
+mutation coverage is opt-in.
+
+## Quick start
+
+```bash
+cd strata/e2e/ui
+npm install
+npx playwright install chromium   # if no compatible Chromium is cached
+STRATA_E2E_PASSWORD="$(kubectl -n authentik get secret authentik \
+  -o jsonpath='{.data.AUTHENTIK_BOOTSTRAP_PASSWORD}' | base64 -d)" \
+  node run.mjs --headed
+```
+
+Or from the repository root:
+
+```bash
+STRATA_E2E_PASSWORD="$(kubectl -n authentik get secret authentik \
+  -o jsonpath='{.data.AUTHENTIK_BOOTSTRAP_PASSWORD}' | base64 -d)" \
+  make e2e-ui
+```
+
+The runner prints per-test results and writes:
+
+```text
+e2e/ui/artifacts/<timestamp>/
+  report.json        machine-readable results, metrics, errors, AI review
+  report.md          human summary table
+  <suite>/<test>/
+    *.png            full-page screenshots
+    *.aria.yml       accessibility snapshots
+    failure.png      captured on failure
+    trace.zip        Playwright trace for failed tests
+```
+
+## What it checks
+
+For every browser test the harness automatically captures and asserts:
+
+- **Auth session** — one Authentik OIDC login per app, reused through
+  Playwright `storageState`. Anonymous tests use a clean context and verify
+  protected UI/API routes reject access.
+- **Runtime health** — uncaught page errors, console errors, failed network
+  requests, and HTTP 5xx responses fail the test.
+- **Layout sanity** — blank pages, horizontal overflow, broken images, stuck
+  loading indicators, visible headings, optional load-time budget, and
+  unlabeled interactive controls.
+- **Performance** — DOMContentLoaded and load timings are recorded in the
+  report for each test.
+- **Accessibility** — key pages save an ARIA snapshot and interactive elements
+  are screened for missing accessible names.
+- **Visual artifacts** — full-page screenshots for every key page and on
+  failure, plus Playwright traces for failures.
+- **API contracts** — authenticated browser requests validate Guardian
+  `/api/overview`, `/api/me`, Doctor config, and health endpoints.
+
+## Options
+
+```text
+--only guardian,doctor     run selected suites
+--grep overview            filter tests by name
+--list                     list suites/tests
+--headed                   show Chromium
+--anonymous                skip shared SSO login setup
+--timeout 45000            per-test timeout
+--artifacts-dir DIR        custom artifact directory
+--json FILE                custom JSON report path
+--markdown FILE            custom markdown report path
+--ai-review                run optional AI visual review (see below)
+--ai-strict                fail tests when AI marks the page as failed
+```
+
+Environment overrides:
+
+| Variable | Default |
+|---|---|
+| `STRATA_E2E_DOMAIN` | `strata.local` |
+| `STRATA_E2E_GUARDIAN_URL` | `http://guardian.<domain>` |
+| `STRATA_E2E_DOCTOR_URL` | `http://doctor.<domain>` |
+| `STRATA_E2E_MONOFS_URL` | `http://monofs.<domain>` |
+| `STRATA_E2E_KESTREL_URL` | `http://kestrel.<domain>` |
+| `STRATA_E2E_ATLAS_URL` | `http://atlas.<domain>` |
+| `STRATA_E2E_ATLAS_GATEWAY_URL` | `http://atlas-gateway.<domain>` |
+| `STRATA_E2E_AUTHENTIK_URL` | `http://authentik.<domain>` |
+| `STRATA_E2E_USER` | `akadmin` |
+| `STRATA_E2E_PASSWORD` | `password` |
+| `STRATA_E2E_INCLUDE_WRITES` | `0` (opt in to mutation tests) |
+| `STRATA_E2E_CHROMIUM_PATH` | uses Playwright's installed Chromium; optional override |
+
+## AI-assisted UI review (optional)
+
+The framework has a provider-agnostic AI hook using an OpenAI-compatible
+`/chat/completions` vision endpoint. It is disabled unless configured:
+
+```bash
+export STRATA_E2E_AI_URL=http://127.0.0.1:11434/v1   # Ollama/vLLM/LiteLLM/OpenAI-compatible
+export STRATA_E2E_AI_MODEL=qwen2.5vl:7b              # any vision-capable model
+export STRATA_E2E_AI_KEY=                            # optional bearer token
+node run.mjs --ai-review
+```
+
+When enabled:
+
+1. every screenshot is sent to the vision model for visual QA (blank/error
+   pages, overlap/clipping, contrast, broken layout, stuck loading, empty
+   charts) with strict JSON output;
+2. failed tests send the failure screenshot + console/network/HTTP error
+   context for AI triage (`product-bug` vs `test-issue` vs `environment`);
+3. findings are attached to `report.json` and `report.md`; use `--ai-strict`
+   if AI `fail` verdicts should fail the run.
+
+No screenshots leave the machine unless `STRATA_E2E_AI_URL` is explicitly
+configured.
+
+## Adding tests
+
+Suites live in `suites/*.mjs` and export `{ name, tests: [{ name, app,
+anonymous, timeout, viewport, run(ctx) }] }`. The `ctx` object exposes:
+
+- `open(app, route)`, `settle(ms)`, `screenshot(label)`, `a11ySnapshot(label)`
+- `checkLayout({ minText, maxOverflow, maxLoadMs, allowLoading, ... })`
+- `apiRequest(app, path)` / `apiJson(app, path)`
+- `assert`, `equal`, `includes`, `hasText`, `visibleText`
+- `note(key, value)` for report metadata

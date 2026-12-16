@@ -278,6 +278,12 @@ helm upgrade strata <chart> -n strata --reuse-values \
   --set atlas.enabled=true --set atlas.gatewayEnabled=true
 ```
 
+For automated UI regression tests, the Playwright harness under `e2e/ui/`
+(`make e2e-ui`, see [`e2e/ui/README.md`](../e2e/ui/README.md)) covers the
+Guardian, Doctor, MonoFS and Kestrel UIs: SSO login, auth walls, API contracts,
+layout/overflow checks, accessibility snapshots, performance timings, failure
+traces, and an optional AI visual review hook.
+
 The tour writes the ephemeral `strata-demo` partition, demo MonoFS repos, demo
 SLO/rule/alert groups, one backup/drill/game-day Job, on-call objects, a
 status page, FCB receiver config/test alert, a cost batch, and sample

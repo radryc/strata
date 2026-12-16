@@ -1,0 +1,17 @@
+{
+  "name": "strata-ui-e2e",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Playwright-based UI E2E framework for Strata (Guardian, Doctor, MonoFS, Kestrel) with visual, accessibility, auth, API and optional AI review.",
+  "scripts": {
+    "test": "node run.mjs",
+    "test:headed": "node run.mjs --headed",
+    "test:anonymous": "node run.mjs --only platform",
+    "list": "node run.mjs --list",
+    "install:browser": "playwright install chromium"
+  },
+  "dependencies": {
+    "playwright": "1.64.1"
+  }
+}
