@@ -356,6 +356,7 @@ atlas:
 
 agent:
   enabled: true
+  host: agent.strata.local
   llm:
     # Any OpenAI-compatible endpoint. The agent starts even if it is down.
     baseUrl: http://host.docker.internal:11434

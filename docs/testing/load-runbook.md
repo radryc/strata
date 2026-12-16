@@ -17,12 +17,12 @@ publish screenshots, traces, reports, or tokens.
   and `strata-prometheus-auth` Kubernetes Secrets, falling back to
   `.strata/dev.env`. Process env overrides both. Tokens are never printed.
 - Optional surfaces:
-  - Agent API/UI are not exposed on ingress in the default chart. Port-forward
-    them when exercising the optional Agent suites/load scenarios:
-    `kubectl -n strata port-forward svc/lagent-backend 18090:8090` and
-    `kubectl -n strata port-forward svc/lagent-frontend 13000:3000`, then set
-    `STRATA_E2E_AGENT_URL=http://127.0.0.1:18090` (API) or
-    `http://127.0.0.1:13000` (UI).
+  - Agent API/UI are exposed at `http://agent.strata.local` when
+    `agent.enabled=true` (default; the frontend proxies `/api/*` and `/ws/*`).
+    Add `127.0.0.1 agent.strata.local` to `/etc/hosts`; keep port-forwards
+    (`svc/lagent-backend 18090:8090`, `svc/lagent-frontend 13000:3000`) only as
+    a fallback/debug path. Avoid host `kubectl port-forward` for load runs
+    because it can add intermittent 0.5–1s latency under mixed traffic.
   - LB Edge registry: `kubectl -n strata port-forward svc/lb-edge 18081:18081`
     and `STRATA_E2E_LB_URL=http://127.0.0.1:18081`.
   - Forge: run local `forge ui` with `STRATA_E2E_FORGE_URL` and

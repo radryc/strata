@@ -431,7 +431,7 @@ Add the hosts once:
 
 ```bash
 echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
-  grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
+  agent.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
   atlas.strata.local atlas-gateway.strata.local" \
   | sudo tee -a /etc/hosts
 ```

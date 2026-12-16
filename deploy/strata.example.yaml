@@ -73,6 +73,8 @@ ingress:
     secretName: ""
 
 agent:
+  enabled: true
+  host: agent.strata.local
   llm:
     baseUrl: http://host.docker.internal:11434
     model: llama3.1

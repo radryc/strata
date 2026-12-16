@@ -402,7 +402,7 @@ func cmdUp(args []string) error {
 
 	fmt.Println("\nStrata installed.")
 	if t.cluster == "kind" {
-		hosts := "guardian.strata.local monofs.strata.local doctor.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local"
+		hosts := "guardian.strata.local monofs.strata.local doctor.strata.local agent.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local"
 		if *atlasEnabled {
 			hosts += " atlas.strata.local"
 			if *atlasGateway {
