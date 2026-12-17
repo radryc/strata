@@ -356,6 +356,7 @@ atlas:
 
 agent:
   enabled: true
+  host: agent.strata.local
   llm:
     # Any OpenAI-compatible endpoint. The agent starts even if it is down.
     baseUrl: http://host.docker.internal:11434
@@ -456,6 +457,11 @@ auth:
   oidc:
     enabled: true
     issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
+    # Additional issuer aliases accepted in token iss claims. The browser flow
+    # exchanges codes via the internal issuer while CLI login (keg) uses the
+    # external ingress hostname, so both issuer values must be accepted.
+    acceptedIssuers:
+      - http://authentik.strata.local/application/o/monofs/
     audience: monofs
     clientId: monofs
     # Generated/preserved by `strata up`; set explicitly for Helm installs.

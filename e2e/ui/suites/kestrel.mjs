@@ -3,6 +3,9 @@ export default {
   tests: [
     {
       name: "authenticated shell loads",
+      catalog: ["KES-01", "KES-02", "KES-03", "JRN-COL-01", "JRN-COL-02", "JRN-COL-03", "JRN-NAV-05"],
+      priority: "P0",
+      tags: ["smoke", "kestrel"],
       app: "kestrel",
       timeout: 45000,
       async run(ctx) {
@@ -22,6 +25,9 @@ export default {
     },
     {
       name: "command palette opens",
+      catalog: ["KES-09", "JRN-NAV-05", "JRN-A11Y-01"],
+      priority: "P1",
+      tags: ["kestrel", "a11y"],
       app: "kestrel",
       async run(ctx) {
         await ctx.open("kestrel", "/");

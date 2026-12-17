@@ -12,3 +12,10 @@ bin/
 # Python bytecode
 __pycache__/
 *.pyc
+
+# E2E / load local-only artifacts and dependencies
+e2e/node_modules/
+e2e/ui/node_modules/
+e2e/load/results/
+e2e/coverage/out/
+strata-e2e-*/

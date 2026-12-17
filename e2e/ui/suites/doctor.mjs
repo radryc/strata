@@ -28,6 +28,9 @@ export default {
   tests: [
     {
       name: "dashboard renders telemetry overview and API data",
+      catalog: ["DOC-01", "DOC-15", "JRN-TEL-01", "JRN-NAV-02"],
+      priority: "P0",
+      tags: ["smoke", "doctor"],
       app: "doctor",
       timeout: 45000,
       async run(ctx) {
@@ -37,7 +40,7 @@ export default {
         await ctx.settle(700);
         const text = await ctx.page.locator("main").innerText();
         ctx.assert(text.length > 100, "doctor dashboard rendered almost no text");
-        const configRes = await ctx.apiRequest("doctor", "/api/config");
+        const configRes = await ctx.apiRequest("doctor", "/v1/ui/config");
         ctx.assert([200, 404].includes(configRes.status), `doctor config endpoint returned ${configRes.status}`);
         await ctx.checkLayout({ minText: 120, maxOverflow: 10, requireHeadings: true });
         await ctx.screenshot("doctor-dashboard");
@@ -46,6 +49,9 @@ export default {
     },
     {
       name: "primary pages render without runtime errors",
+      catalog: ["DOC-02", "DOC-03", "DOC-15", "JRN-TEL-01", "JRN-TEL-02", "JRN-TEL-03", "JRN-TEL-04", "JRN-TEL-05", "JRN-TEL-06", "JRN-TEL-07", "JRN-NAV-02", "JRN-DASH-04", "JRN-SLO-05", "JRN-SLO-06", "JRN-ONC-03", "JRN-ONC-04", "JRN-INC-01", "JRN-INC-02", "JRN-INC-03", "JRN-INC-04", "JRN-SEC-03"],
+      priority: "P0",
+      tags: ["smoke", "doctor"],
       app: "doctor",
       timeout: 150000,
       async run(ctx) {
@@ -53,6 +59,11 @@ export default {
         for (const [route, expectPattern] of CORE_ROUTES) {
           await ctx.open("doctor", `/#${route}`, { settle: 650 });
           await ctx.page.locator("main").waitFor({ state: "visible", timeout: 15000 });
+          await ctx.page.waitForFunction(
+            () => !/Loading…|Loading federation targets…/.test(document.body.innerText || ""),
+            null,
+            { timeout: 12000 },
+          ).catch(() => {});
           await ctx.page.waitForTimeout(350);
           const body = await ctx.page.locator("main").innerText();
           if (expectPattern) ctx.assert(expectPattern.test(body), `route ${route} missing expected content ${expectPattern}`);
@@ -69,6 +80,9 @@ export default {
     },
     {
       name: "sidebar navigation and command palette work",
+      catalog: ["DOC-02", "DOC-03", "DOC-12", "JRN-NAV-02", "JRN-A11Y-01"],
+      priority: "P0",
+      tags: ["doctor", "a11y"],
       app: "doctor",
       async run(ctx) {
         await ctx.open("doctor", "/");
@@ -88,6 +102,9 @@ export default {
     },
     {
       name: "mobile dashboard remains usable",
+      catalog: ["DOC-05", "JRN-NAV-02"],
+      priority: "P2",
+      tags: ["doctor", "responsive"],
       app: "doctor",
       viewport: { width: 390, height: 844 },
       async run(ctx) {
@@ -95,7 +112,7 @@ export default {
         await ctx.hasText("Doctor Triage", 20000);
         await ctx.settle(500);
         await ctx.checkLayout({ minText: 100, maxOverflow: 12 });
-        await ctx.screenshot("doctor-mobile-dashboard");
+        await ctx.screenshot("doctor-mobile-dashboard", { fullPage: false });
       },
     },
   ],

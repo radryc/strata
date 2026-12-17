@@ -134,6 +134,14 @@ data:
           name: MonoFS
           slug: monofs
           provider: !Find [authentik_providers_oauth2.oauth2provider, [name, monofs]]
+      # The OAuth2 device-code verification page (/device) requires the
+      # brand's flow_device_code; without it DeviceEntryView returns 404.
+      - model: authentik_brands.brand
+        identifiers:
+          domain: authentik-default
+        attrs:
+          flow_device_code:
+            !Find [authentik_flows.flow, [slug, default-authentication-flow]]
 ---
 apiVersion: apps/v1
 kind: Deployment

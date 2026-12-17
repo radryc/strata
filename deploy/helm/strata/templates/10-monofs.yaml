@@ -203,6 +203,9 @@ spec:
             - --duckdb-max-concurrent-queries=1
             - --max-metric-series=200000
             - --isolate-sql-queries=true
+            - --isolated-sql-workers=2
+            - --isolated-sql-queue-size=8
+            - --isolated-sql-queue-timeout=2s
             - --query-mode=auto
             - --native-max-limit=500
             - --native-max-range=6h
@@ -212,6 +215,9 @@ spec:
               value: 900MiB
             - name: GOGC
               value: "50"
+          resources:
+            requests: { cpu: 250m, memory: 768Mi }
+            limits: { cpu: "2", memory: 4Gi }
           ports:
             - { name: duckdb, containerPort: 9101 }
           readinessProbe:
@@ -228,9 +234,6 @@ spec:
             tcpSocket: { port: duckdb }
             periodSeconds: 5
             failureThreshold: 60
-          resources:
-            requests: { cpu: 100m, memory: 512Mi }
-            limits: { cpu: "1", memory: 3Gi }
           volumeMounts:
             - { name: data, mountPath: /data }
 {{- end }}
@@ -376,6 +379,12 @@ spec:
 {{- if $.Values.auth.oidc.enabled }}
             - name: MONOFS_OIDC_ISSUER
               value: {{ $.Values.auth.oidc.issuer | quote }}
+            {{- $acceptedIssuers := $.Values.auth.oidc.acceptedIssuers }}
+            {{- if not $acceptedIssuers }}
+            {{- $acceptedIssuers = list (printf "http://%s/application/o/monofs/" $.Values.authentik.host) }}
+            {{- end }}
+            - name: MONOFS_OIDC_ACCEPTED_ISSUERS
+              value: {{ join "," $acceptedIssuers | quote }}
             - name: MONOFS_OIDC_AUDIENCE
               value: {{ $.Values.auth.oidc.audience | quote }}
             - name: MONOFS_OIDC_CLIENT_ID

@@ -43,6 +43,7 @@ export class Reporter {
     const ms = `${result.durationMs}ms`;
     console.log(`  ${icon} [${result.suite}] ${result.name} (${ms})`);
     if (result.error) console.log(`      ${result.error.split("\n")[0]}`);
+    if (result.skipReason) console.log(`      skipped: ${result.skipReason}`);
   }
 
   artifact(filePath) {
@@ -59,27 +60,42 @@ export class Reporter {
     return counts;
   }
 
+  doctorTraceUrl(traceId) {
+    const base = this.config.urls?.doctor || "";
+    return `${base}/#/traces?trace_id=${encodeURIComponent(traceId)}`;
+  }
+
   markdown() {
     const counts = this.summary();
     const lines = [
       "# Strata UI E2E report",
       "",
-      "> **LOCAL ONLY** — screenshots and reports can contain authenticated UI data. Do not publish or commit them; `e2e/ui/artifacts/` is gitignored.",
+      "> **LOCAL ONLY** — screenshots and reports can contain authenticated UI data. Do not publish or commit them; artifacts live under /tmp and are gitignored.",
       "",
       `- Started: ${this.startedAt.toISOString()}`,
+      `- Mode: ${this.config.mode || "readonly"}`,
       `- Results: **${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped**`,
       "- Self-contained HTML report: [`report.html`](report.html) (screenshots embedded; optional Markdown export)",
       "- Artifact paths below are relative to the report directory.",
       "",
-      "| Suite | Test | Status | Duration | Notes |",
-      "| --- | --- | --- | --- | --- |",
+      "| Suite | Test | Status | Catalog | Duration | Notes |",
+      "| --- | --- | --- | --- | --- | --- |",
     ];
     for (const r of this.results) {
       const notes = [];
       if (r.error) notes.push(r.error.split("\n")[0].replace(/\|/g, "\\|"));
+      if (r.skipReason) notes.push(`skipped: ${r.skipReason}`.replace(/\|/g, "\\|"));
       if (r.ai?.verdict) notes.push(`AI: ${r.ai.verdict}`);
       if (r.metrics?.horizontalOverflow) notes.push(`overflow ${r.metrics.horizontalOverflow}px`);
-      lines.push(`| ${r.suite} | ${r.name} | ${r.status} | ${r.durationMs}ms | ${notes.join("; ")} |`);
+      lines.push(`| ${r.suite} | ${r.name} | ${r.status} | ${(r.catalog || []).join(", ")} | ${r.durationMs}ms | ${notes.join("; ")} |`);
+    }
+
+    const traceRows = this.results.flatMap((r) => (r.traceIds || []).map((t) => ({ r, ...t })));
+    if (traceRows.length) {
+      lines.push("", "## Trace context", "", "Injected W3C trace IDs (open in Doctor UI after ingest):", "");
+      for (const row of traceRows.slice(0, 200)) {
+        lines.push(`- [${row.traceId}](${this.doctorTraceUrl(row.traceId)}) — ${row.r.suite} / ${row.r.name}${row.endpoint ? ` (${row.endpoint})` : ""}`);
+      }
     }
 
     const screenshots = this.results.flatMap((r) =>
@@ -124,8 +140,9 @@ export class Reporter {
     const rows = this.results.map((r) => {
       const notes = [];
       if (r.error) notes.push(r.error.split("\n")[0]);
+      if (r.skipReason) notes.push(`skipped: ${r.skipReason}`);
       if (r.ai?.verdict) notes.push(`AI: ${r.ai.verdict}`);
-      return `<tr class="${r.status}"><td>${escapeHtml(r.suite)}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.status)}</td><td>${r.durationMs}ms</td><td>${escapeHtml(notes.join("; "))}</td></tr>`;
+      return `<tr class="${r.status}"><td>${escapeHtml(r.suite)}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.status)}</td><td>${escapeHtml((r.catalog || []).join(", "))}</td><td>${r.durationMs}ms</td><td>${escapeHtml(notes.join("; "))}</td></tr>`;
     }).join("\n");
 
     const sections = this.results.map((r) => {
@@ -134,6 +151,8 @@ export class Reporter {
         return `<figure><img src="${src}" alt="${escapeHtml(path.basename(p))}" loading="lazy"><figcaption><a href="${escapeHtml(p)}">${escapeHtml(p)}</a></figcaption></figure>`;
       }).join("\n");
       const traceLinks = (r.artifacts || []).filter((p) => p.endsWith(".zip") || p.endsWith(".yml")).map((p) => `<a href="${escapeHtml(p)}">${escapeHtml(p)}</a>`).join(" · ");
+      const traceDeepLinks = (r.traceIds || []).slice(0, 20).map((t) => `<a href="${escapeHtml(this.doctorTraceUrl(t.traceId))}">${escapeHtml(t.traceId)}</a>`).join(" · ");
+      const skip = r.skipReason ? `<pre class="error">skipped: ${escapeHtml(r.skipReason)}</pre>` : "";
       const ai = r.ai ? `<div class="ai"><strong>AI (${escapeHtml(r.ai.verdict || "unknown")})</strong>: ${escapeHtml(r.ai.summary || "")}${
         (r.ai.screenshots || []).length ? `<ul>${r.ai.screenshots.map((s) => `<li><a href="${escapeHtml(s.path)}">${escapeHtml(s.path)}</a>: <b>${escapeHtml(s.verdict || "unknown")}</b> — ${escapeHtml(s.summary || "")}${(s.issues || []).map((i) => `<div class="issue">[${escapeHtml(i.severity || "info")}] ${escapeHtml(i.title || "")}: ${escapeHtml(i.detail || "")}</div>`).join("")}</li>`).join("")}</ul>` : ""
       }</div>` : "";
@@ -141,9 +160,11 @@ export class Reporter {
       const meta = r.metrics ? `<details><summary>Metrics</summary><pre>${escapeHtml(JSON.stringify({ headings: r.metrics.headings, performance: r.metrics.performance, overflow: r.metrics.horizontalOverflow, textLength: r.metrics.textLength, url: r.url }, null, 2))}</pre></details>` : "";
       return `<section class="test ${escapeHtml(r.status)}">
   <h3>${escapeHtml(r.suite)} / ${escapeHtml(r.name)} <span class="badge">${escapeHtml(r.status)}</span> <small>${r.durationMs}ms</small></h3>
-  ${errors}${ai}
+  ${(r.catalog || []).length ? `<p class="links">Catalog: ${escapeHtml(r.catalog.join(", "))}</p>` : ""}
+  ${errors}${skip}${ai}
   <div class="shots">${images}</div>
   ${traceLinks ? `<p class="links">Artifacts: ${traceLinks}</p>` : ""}
+  ${traceDeepLinks ? `<p class="links">Traces: ${traceDeepLinks}</p>` : ""}
   ${meta}
 </section>`;
     }).join("\n");
@@ -171,7 +192,7 @@ details{margin-top:8px;color:#9fb0d0}.links{font-size:12px;color:#9fb0d0;word-br
 <p style="padding:10px 14px;border-radius:8px;background:#3a2a12;border:1px solid #7a5a1a;color:#ffe0a3"><strong>LOCAL ONLY</strong> — screenshots and reports can contain authenticated UI data. Do not publish or commit them.</p>
 <p>Started ${this.startedAt.toISOString()} · Domain ${escapeHtml(this.config.domain)} · AI ${this.config.ai.enabled ? `${escapeHtml(this.config.ai.provider)}/${escapeHtml(this.config.ai.model)}` : "disabled"}</p>
 <div class="summary"><span class="pill">✓ ${counts.passed} passed</span><span class="pill">✗ ${counts.failed} failed</span><span class="pill">○ ${counts.skipped} skipped</span></div>
-<table><thead><tr><th>Suite</th><th>Test</th><th>Status</th><th>Duration</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table>
+<table><thead><tr><th>Suite</th><th>Test</th><th>Status</th><th>Catalog</th><th>Duration</th><th>Notes</th></tr></thead><tbody>${rows}</tbody></table>
 ${sections}
 </main></body></html>
 `;
@@ -190,6 +211,8 @@ ${sections}
         domain: this.config.domain,
         urls: this.config.urls,
         authApps: this.config.authApps,
+        mode: this.config.mode,
+        includeWrites: this.config.includeWrites,
         ai: {
           enabled: this.config.ai.enabled,
           provider: this.config.ai.provider,

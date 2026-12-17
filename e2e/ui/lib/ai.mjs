@@ -111,6 +111,8 @@ export async function aiReviewScreenshot(config, filePath, context = {}) {
       "Return strict JSON only with shape:",
       '{"verdict":"pass|warn|fail","summary":"one sentence","issues":[{"severity":"high|medium|low","title":"...","detail":"..."}]}',
       "Use fail only for clearly broken user-visible state.",
+      "Context: screenshots may show full-page captures of an app shell with internal scrolling; content extending below the viewport is normal, not clipping, unless it overlaps or is unexpectedly hidden.",
+      "If a modal, command palette, or mobile navigation drawer is intentionally open in the test, treat its overlay as expected UI rather than a defect unless it is clearly broken.",
       "",
       `App: ${context.app || "unknown"}`,
       `Route: ${context.route || "unknown"}`,

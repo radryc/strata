@@ -1,0 +1,127 @@
+openapi: 3.1.0
+info:
+  title: Standalone strata-flags API
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: GRD
+    description: GRD endpoints
+paths:
+  /v1/flags:
+    get:
+      operationId: api_grd_79
+      summary: "`GET /v1/flags`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-79
+      x-strata-method: GET
+      x-strata-path: /v1/flags
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/flags` | list flags for tenant/partition (per service API)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/flags/stream:
+    get:
+      operationId: api_grd_80
+      summary: "`GET /v1/flags/stream`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-80
+      x-strata-method: GET
+      x-strata-path: /v1/flags/stream
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/flags/stream` | SSE flag update stream"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/flags/{key}:
+    get:
+      operationId: api_grd_81
+      summary: "`GET /v1/flags/{key}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-81
+      x-strata-method: GET
+      x-strata-path: /v1/flags/{key}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/flags/{key}` | flag definition"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_grd_82
+      summary: "`PUT /v1/flags/{key}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-82
+      x-strata-method: PUT
+      x-strata-path: /v1/flags/{key}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/flags/{key}` | update flag definition"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/flags/{key}/kill:
+    post:
+      operationId: api_grd_83
+      summary: "`POST /v1/flags/{key}/kill`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-83
+      x-strata-method: POST
+      x-strata-path: /v1/flags/{key}/kill
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/flags/{key}/kill` | kill switch"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/evaluate:
+    post:
+      operationId: api_grd_84
+      summary: "`POST /v1/evaluate`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-84
+      x-strata-method: POST
+      x-strata-path: /v1/evaluate
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/evaluate` | evaluate flag"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)

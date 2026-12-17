@@ -1,0 +1,1505 @@
+openapi: 3.1.0
+info:
+  title: Guardian API
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: GRD
+    description: GRD endpoints
+paths:
+  /health:
+    get:
+      operationId: api_grd_01
+      summary: "`GET /health`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-01
+      x-strata-method: GET
+      x-strata-path: /health
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /health` | public | — | 200 health payload"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/me:
+    get:
+      operationId: api_grd_02
+      summary: "`GET /api/me`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-02
+      x-strata-method: GET
+      x-strata-path: /api/me
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/me` | public/identity | — | `{authenticated, subject, email, groups, client_id, display}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/status/buildinfo:
+    get:
+      operationId: api_grd_03
+      summary: "`GET /api/v1/status/buildinfo`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-03
+      x-strata-method: GET
+      x-strata-path: /api/v1/status/buildinfo
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: '`GET /api/v1/status/buildinfo` | public | — | `{status:"success", data:{...}}`'
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/client-config:
+    get:
+      operationId: api_grd_04
+      summary: "`GET /api/client-config`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-04
+      x-strata-method: GET
+      x-strata-path: /api/client-config
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/client-config` | loopback or discovery token | — | MonoFS router config `{monofs:{...}}`; 403/404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/access/policy:
+    get:
+      operationId: api_grd_05
+      summary: "`GET /api/access/policy`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-05
+      x-strata-method: GET
+      x-strata-path: /api/access/policy
+      x-strata-auth: service-token
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/access/policy` | internal token, admin, or loopback | — | Compiled JSON policy + `ETag`,
+        `Cache-Control: no-store`; 503 if disabled"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/access/explain:
+    get:
+      operationId: api_grd_06
+      summary: "`GET /api/access/explain`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-06
+      x-strata-method: GET
+      x-strata-path: /api/access/explain
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/access/explain` | admin | `?user=<id>&groups=a,b` | Access explanation; 400 missing user,
+        403 non-admin"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/overview:
+    get:
+      operationId: api_grd_07
+      summary: "`GET /api/overview`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-07
+      x-strata-method: GET
+      x-strata-path: /api/overview
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/overview` | auth + partition visibility | — | Overview summary, partitions health, generatedAt"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/catalog:
+    get:
+      operationId: api_grd_08
+      summary: "`GET /api/catalog`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-08
+      x-strata-method: GET
+      x-strata-path: /api/catalog
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/catalog` | auth | — | Asset type catalog / metadata"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/display-profiles:
+    get:
+      operationId: api_grd_09
+      summary: "`GET /api/display-profiles`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-09
+      x-strata-method: GET
+      x-strata-path: /api/display-profiles
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/display-profiles` | auth | — | `{profiles:[...]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_grd_10
+      summary: "`POST /api/display-profiles`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-10
+      x-strata-method: POST
+      x-strata-path: /api/display-profiles
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/display-profiles` | auth | Profile JSON | 201 created"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/display-profiles/effective:
+    get:
+      operationId: api_grd_11
+      summary: "`GET /api/display-profiles/effective`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-11
+      x-strata-method: GET
+      x-strata-path: /api/display-profiles/effective
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/display-profiles/effective` | auth | — | `{profile, subject}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_grd_12
+      summary: "`PUT /api/display-profiles/effective`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-12
+      x-strata-method: PUT
+      x-strata-path: /api/display-profiles/effective
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`PUT /api/display-profiles/effective` | auth | `{profile:"<id>"}` | 200 `{profile}`'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/display-profiles/{id}:
+    get:
+      operationId: api_grd_13
+      summary: "`GET/PATCH/PUT/DELETE /api/display-profiles/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-13
+      x-strata-method: GET
+      x-strata-path: /api/display-profiles/{id}
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/PATCH/PUT/DELETE /api/display-profiles/{id}` | auth/admin rules | Profile JSON | GET 200;
+        PATCH/PUT 200; DELETE 204"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/display-profiles/bundle:
+    get:
+      operationId: api_grd_14
+      summary: "`GET /api/display-profiles/bundle`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-14
+      x-strata-method: GET
+      x-strata-path: /api/display-profiles/bundle
+      x-strata-auth: service-token
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/display-profiles/bundle` | service token or admin | — | Bundle + `ETag`/version header; 403 otherwise"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions:
+    get:
+      operationId: api_grd_15
+      summary: "`GET /api/partitions`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-15
+      x-strata-method: GET
+      x-strata-path: /api/partitions
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/partitions` | auth + visibility | — | Partition summaries"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions/{name}:
+    get:
+      operationId: api_grd_16
+      summary: "`GET /api/partitions/{name}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-16
+      x-strata-method: GET
+      x-strata-path: /api/partitions/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/partitions/{name}` | auth + visibility | — | Enriched partition detail; 404 invisible/unknown"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_grd_17
+      summary: "`DELETE /api/partitions/{name}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-17
+      x-strata-method: DELETE
+      x-strata-path: /api/partitions/{name}
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /api/partitions/{name}` | maintainer/admin | — | `{success, partition, deletedPaths,
+        deletionInProgress}`; 404/500"
+      x-strata-limits:
+        - "500"
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions/{name}/topology:
+    get:
+      operationId: api_grd_18
+      summary: "`GET /api/partitions/{name}/topology`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-18
+      x-strata-method: GET
+      x-strata-path: /api/partitions/{name}/topology
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/partitions/{name}/topology` | auth + visibility | — | Topology graph `{nodes, edges,...}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions/{name}/rollouts:
+    get:
+      operationId: api_grd_19
+      summary: "`GET /api/partitions/{name}/rollouts`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-19
+      x-strata-method: GET
+      x-strata-path: /api/partitions/{name}/rollouts
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/partitions/{name}/rollouts` | auth + visibility | `?since=&until=&limit=` (RFC3339, positive
+        int) | Rollouts (default window 24h/limit); 400 bad time/limit"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions/{name}/history:
+    get:
+      operationId: api_grd_20
+      summary: "`GET /api/partitions/{name}/history`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-20
+      x-strata-method: GET
+      x-strata-path: /api/partitions/{name}/history
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/partitions/{name}/history` | auth + visibility | `?since=&until=&limit=` | Deployment + event history"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions/{name}/bundle:
+    put:
+      operationId: api_grd_21
+      summary: "`PUT /api/partitions/{name}/bundle`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-21
+      x-strata-method: PUT
+      x-strata-path: /api/partitions/{name}/bundle
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /api/partitions/{name}/bundle` | maintainer/admin | `SaveBundleRequest`: `partition`,
+        `partitionExpectedVersionID?`, `intents[{manifest,expectedVersionID?}]`, `removeMissingIntents?` |
+        `SaveBundleResponse` `{success,batchRevisionID,partitionVersionID,intentVersionIDs,removedIntents}`; 400
+        validation"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions/{name}/validate:
+    post:
+      operationId: api_grd_22
+      summary: "`POST /api/partitions/{name}/validate`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-22
+      x-strata-method: POST
+      x-strata-path: /api/partitions/{name}/validate
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/partitions/{name}/validate` | maintainer/admin? | Same as bundle | Validation report (`issues`)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions/{name}/reconcile:
+    post:
+      operationId: api_grd_23
+      summary: "`POST /api/partitions/{name}/reconcile`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-23
+      x-strata-method: POST
+      x-strata-path: /api/partitions/{name}/reconcile
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/partitions/{name}/reconcile` | maintainer/admin | `?forceApply=true` optional |
+        `{success,partition,forceApply}`; 404/500"
+      x-strata-limits:
+        - "500"
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/partitions/{name}/intents/{intent}/activity:
+    get:
+      operationId: api_grd_24
+      summary: "`GET /api/partitions/{name}/intents/{intent}/activity`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-24
+      x-strata-method: GET
+      x-strata-path: /api/partitions/{name}/intents/{intent}/activity
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/partitions/{name}/intents/{intent}/activity` | auth + visibility | — | Intent activity
+        (task/log/drift info)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/rollouts:
+    get:
+      operationId: api_grd_25
+      summary: "`GET /api/rollouts`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-25
+      x-strata-method: GET
+      x-strata-path: /api/rollouts
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/rollouts` | auth + visibility | `?partition=&intent=&active=false | all=true` | `{rollouts:[...]}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/rollouts/{id}:
+    get:
+      operationId: api_grd_26
+      summary: "`GET /api/rollouts/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-26
+      x-strata-method: GET
+      x-strata-path: /api/rollouts/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/rollouts/{id}` | auth + visibility | — | Rollout execution; 404/403 visibility"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_grd_27
+      summary: "`DELETE /api/rollouts/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-27
+      x-strata-method: DELETE
+      x-strata-path: /api/rollouts/{id}
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /api/rollouts/{id}` | maintainer/admin | — | `{deleted,id}`; 409 if active"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/rollouts/{id}/{approve:
+    post:
+      operationId: api_grd_28
+      summary: "`POST /api/rollouts/{id}/{approve"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-28
+      x-strata-method: POST
+      x-strata-path: /api/rollouts/{id}/{approve
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/rollouts/{id}/{approve | abort | pause | resume}` | maintainer/admin | `{actor?, reason?}`
+        | Updated execution; 404 unknown action/403/409"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/sets:
+    get:
+      operationId: api_grd_29
+      summary: "`GET /api/sets`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-29
+      x-strata-method: GET
+      x-strata-path: /api/sets
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/sets` | auth + visibility | — | `{sets:[{...set, partitionCount, childCount}], ungrouped}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_grd_30
+      summary: "`POST /api/sets`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-30
+      x-strata-method: POST
+      x-strata-path: /api/sets
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/sets` | maintainer/admin on ≥1 partition | `{name,description,parentId,labels,pinned?}` |
+        Created set; 409 parent/cycle"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/sets/{id}:
+    get:
+      operationId: api_grd_31
+      summary: "`GET /api/sets/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-31
+      x-strata-method: GET
+      x-strata-path: /api/sets/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/sets/{id}` | auth + visibility | — | Set view; 404 invisible"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    patch:
+      operationId: api_grd_32
+      summary: "`PATCH /api/sets/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-32
+      x-strata-method: PATCH
+      x-strata-path: /api/sets/{id}
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PATCH /api/sets/{id}` | admin (metadata) | Same fields | Updated set"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_grd_33
+      summary: "`DELETE /api/sets/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-33
+      x-strata-method: DELETE
+      x-strata-path: /api/sets/{id}
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`DELETE /api/sets/{id}` | admin | — | `{status:"deleted",id}`; 409 not empty'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/sets/{id}/move:
+    post:
+      operationId: api_grd_34
+      summary: "`POST /api/sets/{id}/move`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-34
+      x-strata-method: POST
+      x-strata-path: /api/sets/{id}/move
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/sets/{id}/move` | admin | `{parentId}` | Moved set; 409 cycle/parent"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/sets/{id}/partitions:
+    post:
+      operationId: api_grd_35
+      summary: "`POST /api/sets/{id}/partitions`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-35
+      x-strata-method: POST
+      x-strata-path: /api/sets/{id}/partitions
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/sets/{id}/partitions` | maintainer/admin on every named partition | `{add:[], remove:[],
+        primary?:bool}` | Updated set; 400 missing partition; 409 rules"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/flags:
+    get:
+      operationId: api_grd_36
+      summary: "`GET /api/flags`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-36
+      x-strata-method: GET
+      x-strata-path: /api/flags
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/flags` | auth + partition visible | `?tenant=&partition=` |
+        `{configured,enabled,tenant,partition,flags[],version,generatedAt,warning?}`; 400 missing partition; 502
+        upstream"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/flags/evaluate:
+    get:
+      operationId: api_grd_37
+      summary: "`GET /api/flags/evaluate`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-37
+      x-strata-method: GET
+      x-strata-path: /api/flags/evaluate
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/flags/evaluate` | auth + partition visible |
+        `?flagKey=&partition=&tenant=&context=<json>&defaultValue=` | Flag evaluation result; disabled/unreachable
+        returns default + warning"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/traffic/loadbalancers:
+    get:
+      operationId: api_grd_38
+      summary: "`GET /api/traffic/loadbalancers`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-38
+      x-strata-method: GET
+      x-strata-path: /api/traffic/loadbalancers
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/traffic/loadbalancers` | auth + visibility | `?provider=&source=&partition=&q=` (repeatable
+        provider/source/partition) | `{records,...}` inventory; unauthenticated lb-edge records hidden unless dev"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/traffic/actions:
+    post:
+      operationId: api_grd_39
+      summary: "`POST /api/traffic/actions`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-39
+      x-strata-method: POST
+      x-strata-path: /api/traffic/actions
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /api/traffic/actions` | maintainer/admin? (mutation guard) | `{provider:"lb-edge",action:"drain
+        | restore",port,backendIP?,backendPort?,reason?,ttl?}` | 200 `{provider,action,port,result}`; 501 cloud
+        providers; 409 lb-edge not configured; 502 upstream'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/probes:
+    get:
+      operationId: api_grd_40
+      summary: "`GET /api/probes`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-40
+      x-strata-method: GET
+      x-strata-path: /api/probes
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/probes` | auth + visibility | `?pusher=&cluster=&partition=&service=&status=` |
+        `{probes:[...]}` with ETag"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/probes/{id}:
+    get:
+      operationId: api_grd_41
+      summary: "`GET /api/probes/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-41
+      x-strata-method: GET
+      x-strata-path: /api/probes/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/probes/{id}` | auth + visibility | — | Single probe result; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/observability/identities:
+    get:
+      operationId: api_grd_42
+      summary: "`GET /api/observability/identities`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-42
+      x-strata-method: GET
+      x-strata-path: /api/observability/identities
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/observability/identities` | auth + visibility | — | `{identities:[...]}` with ETag"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/pushers:
+    get:
+      operationId: api_grd_43
+      summary: "`GET /api/pushers`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-43
+      x-strata-method: GET
+      x-strata-path: /api/pushers
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/pushers` | auth + visibility | `?summary_only=true` or filters
+        `provider,region,account,cluster,status,version,q,updated_since,outliers=1,limit,cursor,summary=1` |
+        `{pushers,total,matched,nextCursor,hasMore,summary?}` or fleet summary"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_grd_44
+      summary: "`POST /api/pushers`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-44
+      x-strata-method: POST
+      x-strata-path: /api/pushers
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/pushers` | admin/maintainer | `Pusher` JSON
+        (`name,provider,account,region,cluster,observedApiUrl,token?,tokenEnv?,capabilities?,...`) | Saved pusher"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/pushers/summary:
+    get:
+      operationId: api_grd_45
+      summary: "`GET /api/pushers/summary`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-45
+      x-strata-method: GET
+      x-strata-path: /api/pushers/summary
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/pushers/summary` | auth | — | Fleet summary"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/pushers/{name}:
+    get:
+      operationId: api_grd_46
+      summary: "`GET /api/pushers/{name}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-46
+      x-strata-method: GET
+      x-strata-path: /api/pushers/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/pushers/{name}` | auth | — | Pusher detail (token redacted unless allowed)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+      x-strata-additional-ids:
+        - API-GRD-47
+  /api/repos:
+    get:
+      operationId: api_grd_48
+      summary: "`GET /api/repos`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-48
+      x-strata-method: GET
+      x-strata-path: /api/repos
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/repos` | auth | — | `{repos:[...]}` (includes synthetic native repo)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_grd_49
+      summary: "`POST /api/repos`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-49
+      x-strata-method: POST
+      x-strata-path: /api/repos
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/repos` | admin/maintainer | `Repo` JSON
+        (`name,pusher,source,sourceType,branch,assemblySubdir,bindings?`) | Saved repo"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/repos/{name}:
+    get:
+      operationId: api_grd_50
+      summary: "`GET /api/repos/{name}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-50
+      x-strata-method: GET
+      x-strata-path: /api/repos/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/repos/{name}` | auth | — | Repo or 404 (native repo supported)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_grd_51
+      summary: "`DELETE /api/repos/{name}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-51
+      x-strata-method: DELETE
+      x-strata-path: /api/repos/{name}
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`DELETE /api/repos/{name}` | admin | — | `{status:"deleted",name}`; 400 native repo'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/repos/{name}/bindings:
+    put:
+      operationId: api_grd_52
+      summary: "`PUT /api/repos/{name}/bindings`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-52
+      x-strata-method: PUT
+      x-strata-path: /api/repos/{name}/bindings
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /api/repos/{name}/bindings` | admin/maintainer | `{bindings:[RepoBinding]?, pusher?}` | Updated
+        repo; bindings contain `partition,path,partitionPath,sourcePath,selector,account,region,display`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/repos/{name}/ingest:
+    post:
+      operationId: api_grd_53
+      summary: "`POST /api/repos/{name}/ingest`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-53
+      x-strata-method: POST
+      x-strata-path: /api/repos/{name}/ingest
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/repos/{name}/ingest` | admin/maintainer | — | `{repo,partitions,intents}`; 400/404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/repos/{name}/notify:
+    post:
+      operationId: api_grd_54
+      summary: "`POST /api/repos/{name}/notify`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-54
+      x-strata-method: POST
+      x-strata-path: /api/repos/{name}/notify
+      x-strata-auth: service-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /api/repos/{name}/notify` | readable access policy/internal token for CI | `{commit?,...}` |
+        Records CI merge notification / regenerates observed intents"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/scans:
+    get:
+      operationId: api_grd_55
+      summary: "`GET /api/scans`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-55
+      x-strata-method: GET
+      x-strata-path: /api/scans
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/scans` | auth | — | List scans (visibility-filtered)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_grd_56
+      summary: "`POST /api/scans`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-56
+      x-strata-method: POST
+      x-strata-path: /api/scans
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/scans` | admin/maintainer | `{pusher, account?, regions?[], includeResourceTypes?[],
+        excludeResourceTypes?[], inventory?, inventoryDetail?}` | 202/200 scan queued `{scanID,pusher,account,status}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/scans/{id}:
+    get:
+      operationId: api_grd_57
+      summary: "`GET /api/scans/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-57
+      x-strata-method: GET
+      x-strata-path: /api/scans/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: '`GET /api/scans/{id}` | auth + visibility | — | Scan result or `{status:"queued | running"}`; 404'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/scans/{id}/bundle:
+    get:
+      operationId: api_grd_58
+      summary: "`GET /api/scans/{id}/bundle`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-58
+      x-strata-method: GET
+      x-strata-path: /api/scans/{id}/bundle
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/scans/{id}/bundle` | auth + target partition visible |
+        `?partition=<p>&grouping=&pusher=&types=a,b` | Generated bundle response; 400 missing partition"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/aws/unmanaged:
+    get:
+      operationId: api_grd_59
+      summary: "`GET /api/aws/unmanaged`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-59
+      x-strata-method: GET
+      x-strata-path: /api/aws/unmanaged
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/aws/unmanaged` | auth | — | Unmanaged/missing-repo stack inventory"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/aws/unmanaged/{stack}/associate:
+    post:
+      operationId: api_grd_60
+      summary: "`POST /api/aws/unmanaged/{stack}/associate`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-60
+      x-strata-method: POST
+      x-strata-path: /api/aws/unmanaged/{stack}/associate
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/aws/unmanaged/{stack}/associate` | admin/maintainer |
+        `{repoName,repoUrl,branch,partition,path,pusher,account,region,template,interval}` | Association result; 400"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/runbooks:
+    get:
+      operationId: api_grd_61
+      summary: "`GET /api/runbooks`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-61
+      x-strata-method: GET
+      x-strata-path: /api/runbooks
+      x-strata-auth: service-token
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/runbooks` | auth (or internal token) | — | `{generatedAt, runbooks:[...], runs:[...]}` (5s
+        cache, filtered)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/runbooks/match:
+    get:
+      operationId: api_grd_62
+      summary: "`GET /api/runbooks/match`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-62
+      x-strata-method: GET
+      x-strata-path: /api/runbooks/match
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/runbooks/match` | auth | `?partition=&alert=<repeat>` | Matching runbooks for partition/alerts"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/runbooks/{id}:
+    get:
+      operationId: api_grd_63
+      summary: "`GET /api/runbooks/{id}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-63
+      x-strata-method: GET
+      x-strata-path: /api/runbooks/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/runbooks/{id}` | auth | — | Runbook; 404/visibility"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/runbooks/{id}/run:
+    post:
+      operationId: api_grd_64
+      summary: "`POST /api/runbooks/{id}/run`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-64
+      x-strata-method: POST
+      x-strata-path: /api/runbooks/{id}/run
+      x-strata-auth: service-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /api/runbooks/{id}/run` | maintainer/admin or internal token | `{tenant?, partition?,
+        parameters?:{k:v}}` (empty body allowed → defaults) | Queued run; 403 scope mismatch"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/runbooks/runs/{runId}:
+    get:
+      operationId: api_grd_65
+      summary: "`GET /api/runbooks/runs/{runId}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-65
+      x-strata-method: GET
+      x-strata-path: /api/runbooks/runs/{runId}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/runbooks/runs/{runId}` | auth | — | Run state"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/runbooks/runs/{runId}/approve:
+    post:
+      operationId: api_grd_66
+      summary: "`POST /api/runbooks/runs/{runId}/approve`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-66
+      x-strata-method: POST
+      x-strata-path: /api/runbooks/runs/{runId}/approve
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/runbooks/runs/{runId}/approve` | maintainer/admin/internal | `{approver?}` | Approval
+        queued; 400 missing approver if unresolved"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/runbooks/runs/{runId}/deny:
+    post:
+      operationId: api_grd_67
+      summary: "`POST /api/runbooks/runs/{runId}/deny` or `/cancel`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-67
+      x-strata-method: POST
+      x-strata-path: /api/runbooks/runs/{runId}/deny
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/runbooks/runs/{runId}/deny` or `/cancel` | maintainer/admin/internal | `{actor?}` | Updated run"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/supplychain/attestations:
+    get:
+      operationId: api_grd_68
+      summary: "`GET /api/supplychain/attestations`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-68
+      x-strata-method: GET
+      x-strata-path: /api/supplychain/attestations
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/supplychain/attestations` | auth | `?tenant=&repo=&digest=` | Raw attestation JSON; 400
+        missing params; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_grd_69
+      summary: "`POST /api/supplychain/attestations`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-69
+      x-strata-method: POST
+      x-strata-path: /api/supplychain/attestations
+      x-strata-auth: service-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /api/supplychain/attestations` | internal token only | `sc.Attestation`
+        (`tenant,repo,digest,...`) | 201 `{path}`; 403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/supplychain/policy:
+    get:
+      operationId: api_grd_70
+      summary: "`GET /api/supplychain/policy`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-70
+      x-strata-method: GET
+      x-strata-path: /api/supplychain/policy
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/supplychain/policy` | auth | — | Current policy (default if absent)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/supplychain/waivers:
+    get:
+      operationId: api_grd_71
+      summary: "`GET /api/supplychain/waivers`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-71
+      x-strata-method: GET
+      x-strata-path: /api/supplychain/waivers
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/supplychain/waivers` | auth | — | Same as policy"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_grd_72
+      summary: "`POST /api/supplychain/waivers`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-72
+      x-strata-method: POST
+      x-strata-path: /api/supplychain/waivers
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /api/supplychain/waivers` | maintainer/admin/internal | `{cve, reason, approvedBy, expires?}` |
+        201 waiver; replaces matching CVE; 400 missing fields"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/m2m/overview:
+    get:
+      operationId: api_grd_73
+      summary: "`GET /api/m2m/overview`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-73
+      x-strata-method: GET
+      x-strata-path: /api/m2m/overview
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/m2m/overview` | M2M token | Same overview for machine callers (no user partition filter)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/m2m/partitions:
+    get:
+      operationId: api_grd_74
+      summary: "`GET /api/m2m/partitions`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-74
+      x-strata-method: GET
+      x-strata-path: /api/m2m/partitions
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/m2m/partitions` | M2M token | Full partition list"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/m2m/partitions/{name}:
+    get:
+      operationId: api_grd_75
+      summary: "`GET /api/m2m/partitions/{name}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-75
+      x-strata-method: GET
+      x-strata-path: /api/m2m/partitions/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/m2m/partitions/{name}` | M2M token | Partition detail"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/m2m/pushers:
+    get:
+      operationId: api_grd_76
+      summary: "`GET /api/m2m/pushers`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-76
+      x-strata-method: GET
+      x-strata-path: /api/m2m/pushers
+      x-strata-auth: service-token
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/m2m/pushers` | M2M token | Paginated pusher list; redacted tokens; `includeTokens=1` reveals
+        only with internal token"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/m2m/pushers/{name}:
+    get:
+      operationId: api_grd_77
+      summary: "`GET /api/m2m/pushers/{name}`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-77
+      x-strata-method: GET
+      x-strata-path: /api/m2m/pushers/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/m2m/pushers/{name}` | M2M token | Single pusher"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/m2m/federation/partitions:
+    get:
+      operationId: api_grd_78
+      summary: "`GET /api/m2m/federation/partitions`"
+      tags:
+        - GRD
+      x-strata-id: API-GRD-78
+      x-strata-method: GET
+      x-strata-path: /api/m2m/federation/partitions
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/m2m/federation/partitions` | M2M token | Federation partition list"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildAuth, buildUrls, tokenStatus } from "../../lib/env.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const FRAMEWORK_DIR = path.resolve(HERE, "..");
@@ -9,17 +10,22 @@ function parseFlags(argv) {
   const flags = {
     headed: false,
     list: false,
+    listJson: false,
     anonymous: false,
     aiReview: false,
     aiStrict: false,
     aiProvider: "",
     only: [],
     grep: "",
+    tag: [],
+    catalog: [],
     artifacts: "",
     json: "",
     html: "",
     markdown: "",
     timeout: 30000,
+    mode: "",
+    failOnUnmapped: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -31,12 +37,18 @@ function parseFlags(argv) {
     switch (arg) {
       case "--headed": flags.headed = true; break;
       case "--list": flags.list = true; break;
+      case "--list-json": flags.listJson = true; break;
       case "--anonymous": flags.anonymous = true; break;
       case "--ai-review": flags.aiReview = true; break;
       case "--ai-strict": flags.aiStrict = true; break;
       case "--ai-provider": flags.aiProvider = next().toLowerCase(); break;
       case "--only": flags.only.push(...next().split(",").map((s) => s.trim()).filter(Boolean)); break;
       case "--grep": flags.grep = next(); break;
+      case "--tag": flags.tag.push(...next().split(",").map((s) => s.trim()).filter(Boolean)); break;
+      case "--catalog": flags.catalog.push(...next().split(",").map((s) => s.trim()).filter(Boolean)); break;
+      case "--mode": flags.mode = next().toLowerCase(); break;
+      case "--include-writes": flags.mode = "mutate"; break;
+      case "--fail-on-unmapped": flags.failOnUnmapped = true; break;
       case "--artifacts-dir": flags.artifacts = next(); break;
       case "--json": flags.json = next(); break;
       case "--html": flags.html = next(); break;
@@ -50,10 +62,16 @@ Usage: node run.mjs [options]
 
 Options:
   --headed                run Chromium visibly
-  --only name[,name]      run only matching suites (platform, guardian, doctor, monofs, kestrel, atlas)
+  --only name[,name]      run only matching suites
   --grep text             run only tests whose name contains text
+  --tag tag[,tag]         run only tests carrying a tag
+  --catalog ID[,ID]       run only tests carrying a catalog ID
+  --mode MODE             readonly (default) | mutate | full
+  --include-writes        alias for --mode mutate
   --list                  list suites/tests without running
+  --list-json             list suites/tests as JSON (metadata included)
   --anonymous             skip the shared SSO session setup
+  --fail-on-unmapped      fail if any executed test has no catalog metadata
   --ai-review             send screenshots/failure context to a vision model (needs STRATA_E2E_AI_URL/KEY/MODEL)
   --ai-strict             fail a test if AI review returns verdict=fail
   --ai-provider name      AI provider preset: deepseek | opencode | openai (or env STRATA_E2E_AI_PROVIDER)
@@ -68,15 +86,17 @@ Environment:
   STRATA_E2E_DOMAIN       default strata.local
   STRATA_E2E_GUARDIAN_URL, STRATA_E2E_DOCTOR_URL, STRATA_E2E_MONOFS_URL,
   STRATA_E2E_KESTREL_URL, STRATA_E2E_ATLAS_URL, STRATA_E2E_ATLAS_GATEWAY_URL,
-  STRATA_E2E_AUTHENTIK_URL
+  STRATA_E2E_AGENT_URL, STRATA_E2E_LB_URL, STRATA_E2E_FORGE_URL (optional),
+  STRATA_E2E_HUB_URL (optional), STRATA_E2E_AUTHENTIK_URL,
+  STRATA_E2E_GRAFANA_URL, STRATA_E2E_PROMETHEUS_URL
   STRATA_E2E_USER         Authentik username (default akadmin)
-  STRATA_E2E_PASSWORD     Authentik password (default password)
-  STRATA_E2E_INCLUDE_WRITES=1  run UI mutation checks (creates/deletes an ephemeral partition)
+  STRATA_E2E_PASSWORD     Authentik password (auto-resolved from cluster secret when available)
+  STRATA_E2E_MODE         readonly | mutate | full
+  STRATA_E2E_INCLUDE_WRITES=1  alias for mutate mode
+  STRATA_E2E_TAGS         comma-separated tag filter
   STRATA_E2E_AI_PROVIDER  AI provider preset: deepseek | opencode | openai
-  STRATA_E2E_AI_ENV_FILE  optional KEY=VALUE file to read provider keys from (e.g. DEEPSEEK_KEY, OPEN_CODE)
-  STRATA_E2E_AI_URL       OpenAI-compatible base URL for vision review, e.g. http://127.0.0.1:11434/v1
-  STRATA_E2E_AI_KEY       API key for AI review (or DEEPSEEK_KEY / OPEN_CODE when using presets)
-  STRATA_E2E_AI_MODEL     vision-capable model name (defaults: deepseek-flash, deepseek-v4.1-flash, gpt-4o-mini)`);
+  STRATA_E2E_AI_ENV_FILE  optional KEY=VALUE file to read provider keys from
+  STRATA_E2E_AI_URL, STRATA_E2E_AI_KEY, STRATA_E2E_AI_MODEL`);
         process.exit(0);
       default:
         if (arg.startsWith("-")) throw new Error(`unknown option ${arg}`);
@@ -85,17 +105,11 @@ Environment:
   return flags;
 }
 
-function normalizeBase(url) {
-  return url.replace(/\/+$/, "");
-}
-
 function parseEnvFile(filePath) {
   const out = {};
   if (!filePath) return out;
   let resolved = filePath;
-  if (resolved.startsWith("~/")) {
-    resolved = path.join(process.env.HOME || "", resolved.slice(2));
-  }
+  if (resolved.startsWith("~/")) resolved = path.join(process.env.HOME || "", resolved.slice(2));
   let text = "";
   try {
     text = fs.readFileSync(resolved, "utf8");
@@ -137,16 +151,11 @@ const AI_PROVIDERS = {
 export function loadConfig(argv = process.argv.slice(2)) {
   const flags = parseFlags(argv);
   const domain = process.env.STRATA_E2E_DOMAIN || "strata.local";
-  const fromEnv = (name, fallback) => normalizeBase(process.env[name] || `http://${name.toLowerCase()}.${domain}` || fallback);
-  const urls = {
-    guardian: normalizeBase(process.env.STRATA_E2E_GUARDIAN_URL || `http://guardian.${domain}`),
-    doctor: normalizeBase(process.env.STRATA_E2E_DOCTOR_URL || `http://doctor.${domain}`),
-    monofs: normalizeBase(process.env.STRATA_E2E_MONOFS_URL || `http://monofs.${domain}`),
-    kestrel: normalizeBase(process.env.STRATA_E2E_KESTREL_URL || `http://kestrel.${domain}`),
-    atlas: normalizeBase(process.env.STRATA_E2E_ATLAS_URL || `http://atlas.${domain}`),
-    atlasGateway: normalizeBase(process.env.STRATA_E2E_ATLAS_GATEWAY_URL || `http://atlas-gateway.${domain}`),
-    authentik: normalizeBase(process.env.STRATA_E2E_AUTHENTIK_URL || `http://authentik.${domain}`),
-  };
+  const { urls } = buildUrls(domain);
+  const auth = buildAuth();
+  const rawMode = (flags.mode || process.env.STRATA_E2E_MODE || (process.env.STRATA_E2E_INCLUDE_WRITES === "1" ? "mutate" : "readonly")).toLowerCase();
+  const mode = ["readonly", "mutate", "full"].includes(rawMode) ? rawMode : "readonly";
+  const includeWrites = mode === "mutate" || mode === "full";
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const artifactsDir = path.resolve(
     flags.artifacts || process.env.STRATA_E2E_ARTIFACTS || path.join("/tmp", "strata-e2e-ui", stamp),
@@ -172,18 +181,19 @@ export function loadConfig(argv = process.argv.slice(2)) {
     envFile,
     reasoningEffort: rawEnv("STRATA_E2E_AI_REASONING_EFFORT") || (providerName === "deepseek" ? "low" : ""),
   };
+  const tags = [...flags.tag, ...(process.env.STRATA_E2E_TAGS || "").split(",").map((s) => s.trim()).filter(Boolean)];
+  const authApps = (process.env.STRATA_E2E_AUTH_APPS || "guardian,doctor,monofs,kestrel").split(",").map((s) => s.trim()).filter(Boolean);
   return {
     flags,
     domain,
     urls,
-    auth: {
-      user: process.env.STRATA_E2E_USER || "akadmin",
-      password: process.env.STRATA_E2E_PASSWORD || "password",
-    },
-    authApps: ["guardian", "doctor", "monofs", "kestrel"],
-    includeWrites: process.env.STRATA_E2E_INCLUDE_WRITES === "1",
+    auth,
+    tokenStatus: tokenStatus(auth),
+    authApps,
+    mode,
+    includeWrites,
+    tags,
     artifactsDir,
     ai,
-    fromEnv,
   };
 }

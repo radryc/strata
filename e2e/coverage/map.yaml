@@ -1,0 +1,218 @@
+version: 1
+# Catalog ID -> test/waiver traceability map.
+# Tests declare catalog IDs in their metadata; anything not covered by a test
+# must have an explicit waiver here (reason, owner, reviewBy).
+defaults:
+  owner: strata-platform
+  reviewBy: "2027-06-30"
+
+priority:
+  # API endpoint priorities are carried by e2e/schemas/*.openapi.yaml
+  # (x-strata-priority). UI journey priorities are assigned by pattern below.
+  journeys:
+    P0:
+      - "^JRN-ALERT-"
+      - "^JRN-TEL-"
+      - "^JRN-NAV-"
+      - "^JRN-DEP-0[12]$"
+    P2:
+      - "^JRN-THEME-"
+      - "^JRN-A11Y-"
+      - "^JRN-EMPTY-"
+      - "^JRN-HUB-"
+      - "^JRN-FRG-"
+      - "^JRN-DEP-0[3-6]$"
+      - "^JRN-ATL-"
+      - "^JRN-LBE-"
+      - "^JRN-MFS-"
+      - "^JRN-AGT-"
+
+externalCoverage:
+  - tool: e2e-otel
+    ids:
+      - API-ING-01
+      - API-ING-03
+      - API-ING-04
+      - API-ING-05
+    note: "OTLP trace ingestion path verified end-to-end through collector -> Doctor ingest -> MinIO/MonoFS trace query."
+
+waivers:
+  - ids:
+      - "JRN-NAV-09"
+      - "JRN-TEL-08"
+    reason: "Doctor Classic Query UI (doctor/internal/query/ui/index.html) is deprecated and removed; the current Doctor SPA covers telemetry routes/workflows."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "API-ING-02"
+    reason: "doctor-ingest is a cluster-internal service (no public ingress); OTLP ingest health and spans are exercised through e2e-otel (API-ING-01/03-05) and the buildinfo route is covered by the doctor-ingest service unit tests."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "JRN-ALERT-14"
+    reason: "Kestrel banner error-state injection requires a controllable failing backend or route interception; banner/dismiss hooks are cataloged and tracked as a deferred UI negative-state test."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "JRN-ALERT-16"
+    reason: "Forge alert suggestion UI requires the opt-in local forge ui binary; Forge API contracts are covered by the opt-in forge suite (SKIPPED unless STRATA_E2E_FORGE_URL is set)."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "API-AGT-12"
+      - "API-AGT-16"
+      - "API-AGT-36"
+      - "API-AGT-37"
+      - "API-AGT-39"
+    reason: "Admin-only Agent mutation routes (settings PUT, harness reset, proposals, direct Nightwatch investigations) need an ordinary-user/admin role matrix fixture; read/identity contracts and WS/session contracts are covered."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "API-ATL-23"
+    reason: "Atlas gRPC AtlasControl stream requires grpcurl/Go client coverage (documented in websocket-sse-contracts.yaml); HTTP control-plane/read/key/gateway contracts are covered."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "API-DOC-03"
+      - "API-DOC-12"
+      - "API-DOC-28"
+      - "API-DOC-32"
+      - "API-DOC-34"
+      - "API-DOC-42"
+      - "API-DOC-44"
+      - "API-DOC-45"
+      - "API-DOC-46"
+      - "API-DOC-47"
+      - "API-DOC-59"
+    reason: "Additional Doctor query endpoints (metrics scrape, audit, trace-by-id/Tempo aliases, federation plan, Guardian proxies, Atlas proxy) depend on seeded trace IDs or external federation/audit configuration; telemetry/SQL/dashboard contracts are covered."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "API-GRD-04"
+      - "API-GRD-06"
+      - "API-GRD-10"
+      - "API-GRD-17"
+      - "API-GRD-21"
+      - "API-GRD-22"
+      - "API-GRD-23"
+      - "API-GRD-27"
+      - "API-GRD-28"
+      - "API-GRD-39"
+      - "API-GRD-44"
+      - "API-GRD-47"
+      - "API-GRD-49"
+      - "API-GRD-51"
+      - "API-GRD-52"
+      - "API-GRD-53"
+      - "API-GRD-54"
+      - "API-GRD-56"
+      - "API-GRD-60"
+      - "API-GRD-64"
+      - "API-GRD-66"
+      - "API-GRD-67"
+      - "API-GRD-69"
+      - "API-GRD-72"
+      - "API-GRD-79"
+      - "API-GRD-80"
+      - "API-GRD-81"
+      - "API-GRD-82"
+      - "API-GRD-83"
+      - "API-GRD-84"
+    reason: "Guardian mutation/authoring/runbook/registry endpoints need ephemeral bundle/repo fixtures and maintainer-role setup; read, sets CRUD, validation, CSRF and ETag contracts are covered; standalone flags API requires a deployed flags service."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "API-ING-06"
+      - "API-ING-07"
+    reason: "Doctor-ingest write endpoints are internal-only (OTLP tested via e2e-otel); Guardian events/quota usage require internal service tokens and are deferred."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "API-MFS-08"
+      - "API-MFS-09"
+      - "API-MFS-11"
+      - "API-MFS-14"
+      - "API-MFS-21"
+      - "API-MFS-23"
+      - "API-MFS-28"
+      - "API-MFS-30"
+      - "API-MFS-31"
+      - "API-MFS-32"
+      - "API-MFS-34"
+      - "API-MFS-36"
+      - "API-MFS-38"
+      - "API-MFS-40"
+      - "API-MFS-42"
+      - "API-MFS-43"
+      - "API-MFS-46"
+      - "API-MFS-49"
+      - "API-MFS-51"
+    reason: "MonoFS operator/upload/search/merge-request/pprof routes require local ingest enabled or write fixtures; read, whitelist CRUD/toggle, search validation and error-envelope contracts are covered."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "API-SEN-15"
+      - "API-SEN-20"
+    reason: "Sentinel source policy/receiver write round-trips mutate cluster routing; read/policy/receiver/delivery contracts and rule/silence/subspace/SLO mutations are covered with cleanup."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    patterns:
+      - "^ALT-"
+    reason: "Alert/toast/banner/modal/badge style permutations represented by representative design-a11y and journey tests; exhaustive per-element style permutations are deferred (P2)."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"
+  -
+    ids:
+      - "AGT-03"
+      - "AGT-06"
+      - "AGT-07"
+      - "AGT-08"
+      - "AGT-09"
+      - "AGT-10"
+      - "AGT-12"
+      - "AGT-13"
+      - "AGT-14"
+      - "DOC-04"
+      - "DOC-06"
+      - "DOC-07"
+      - "DOC-08"
+      - "DOC-09"
+      - "DOC-10"
+      - "DOC-11"
+      - "DOC-13"
+      - "DOC-14"
+      - "FRG-03"
+      - "FRG-04"
+      - "FRG-05"
+      - "FRG-06"
+      - "FRG-07"
+      - "FRG-08"
+      - "FRG-09"
+      - "FRG-10"
+      - "GRD-08"
+      - "GRD-09"
+      - "GRD-10"
+      - "GRD-11"
+      - "GRD-14"
+      - "GRD-15"
+      - "GRD-16"
+      - "KES-04"
+      - "KES-05"
+      - "KES-06"
+      - "KES-07"
+      - "KES-08"
+      - "KES-10"
+    reason: "Per-element UI selector IDs are exercised indirectly by product navigation/journey suites; explicit element-by-element assertions deferred (P1)."
+    owner: "strata-platform"
+    reviewBy: "2027-06-30"

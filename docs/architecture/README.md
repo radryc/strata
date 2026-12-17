@@ -11,7 +11,7 @@ This directory is the platform-level architecture set for the public Strata repo
 
 | Document | Covers | Read when |
 | --- | --- | --- |
-| [platform-overview.md](platform-overview.md) | Five planes, component map, shared contracts, end-to-end flows, topologies, ports, security, failure isolation | You are new to the platform or reviewing a cross-component change. |
+| [platform-overview.md](platform-overview.md) | Six planes, component map, shared contracts, end-to-end flows, topologies, ports, security, failure isolation | You are new to the platform or reviewing a cross-component change. |
 | [monofs.md](monofs.md) | Router, storage nodes, HRW, fetcher/archives, FUSE/overlay, session publish, ingestion, OCI registry, search, logengine, pipelines, Guardian/Doctor namespaces | You work on source, storage, workspaces, images, or telemetry persistence. |
 | [guardian.md](guardian.md) | Partition/intent/asset compile, DIFF→CHECK→APPLY, queue claims, pushers, drivers, rollouts, access, observed path | You work on deployment, drift, providers, or the Guardian API/UI. |
 | [doctor.md](doctor.md) | OTLP ingest, privacy, WAL, MonoFS log-engine, Prometheus/Loki/Tempo APIs, federation, rules, Sentinel | You work on observability, queries, alerting, or telemetry privacy. |

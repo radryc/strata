@@ -22,6 +22,9 @@ export default {
   tests: [
     {
       name: "dashboard renders cluster overview",
+      catalog: ["MFS-01", "MFS-02", "JRN-MFS-01", "JRN-NAV-03"],
+      priority: "P0",
+      tags: ["smoke", "monofs"],
       app: "monofs",
       timeout: 45000,
       async run(ctx) {
@@ -35,6 +38,9 @@ export default {
     },
     {
       name: "primary pages render",
+      catalog: ["MFS-03", "MFS-05", "MFS-06", "MFS-07", "JRN-MFS-01", "JRN-MFS-02", "JRN-MFS-03", "JRN-MFS-04", "JRN-MFS-05", "JRN-MFS-06", "JRN-NAV-03", "JRN-DEP-04"],
+      priority: "P1",
+      tags: ["monofs", "nav"],
       app: "monofs",
       timeout: 150000,
       async run(ctx) {
@@ -53,6 +59,9 @@ export default {
     },
     {
       name: "mobile dashboard remains usable",
+      catalog: ["MFS-01", "JRN-MFS-01"],
+      priority: "P2",
+      tags: ["monofs", "responsive"],
       app: "monofs",
       viewport: { width: 390, height: 844 },
       async run(ctx) {

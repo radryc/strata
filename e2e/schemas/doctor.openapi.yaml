@@ -1,0 +1,2954 @@
+openapi: 3.1.0
+info:
+  title: Doctor API (query, sentinel, incidents, on-call, ruler, ingest, alertmanager)
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: DOC
+    description: DOC endpoints
+  - name: SEN
+    description: SEN endpoints
+  - name: INC
+    description: INC endpoints
+  - name: ONC
+    description: ONC endpoints
+  - name: ING
+    description: ING endpoints
+  - name: RUL
+    description: RUL endpoints
+  - name: AM
+    description: AM endpoints
+paths:
+  /healthz:
+    get:
+      operationId: api_doc_01
+      summary: "`GET /healthz`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-01
+      x-strata-method: GET
+      x-strata-path: /healthz
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /healthz` | public | — | 200"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+      x-strata-additional-ids:
+        - API-ING-01
+  /ready:
+    get:
+      operationId: api_doc_02
+      summary: "`GET /ready`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-02
+      x-strata-method: GET
+      x-strata-path: /ready
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /ready` | public | — | Loki readiness alias; 200/503"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /metrics:
+    get:
+      operationId: api_doc_03
+      summary: "`GET /metrics`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-03
+      x-strata-method: GET
+      x-strata-path: /metrics
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /metrics` | scrape token/admin | — | Prometheus metrics; unauth 401, non-admin 403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/ui/config:
+    get:
+      operationId: api_doc_04
+      summary: "`GET /v1/ui/config`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-04
+      x-strata-method: GET
+      x-strata-path: /v1/ui/config
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/ui/config` | public (identity-aware) | — | `{default_tenant, guardian_url, default_partition,
+        accessible_partitions?}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/ui/user:
+    get:
+      operationId: api_doc_05
+      summary: "`GET /v1/ui/user`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-05
+      x-strata-method: GET
+      x-strata-path: /v1/ui/user
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/ui/user` | public (identity-aware) | — | Identity claim subset"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/status/buildinfo:
+    get:
+      operationId: api_doc_06
+      summary: "`GET /api/v1/status/buildinfo`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-06
+      x-strata-method: GET
+      x-strata-path: /api/v1/status/buildinfo
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/status/buildinfo` | public | — | Prometheus buildinfo envelope"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+      x-strata-additional-ids:
+        - API-ING-02
+  /v1/access/metrics/preview:
+    get:
+      operationId: api_doc_07
+      summary: "`GET /v1/access/metrics/preview`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-07
+      x-strata-method: GET
+      x-strata-path: /v1/access/metrics/preview
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/access/metrics/preview` | public/identity | — |
+        `{subject,enforced,restricted,unrestricted,partitions[]}` metrics ACL state"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/access/metrics/rejected:
+    get:
+      operationId: api_doc_08
+      summary: "`GET /v1/access/metrics/rejected`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-08
+      x-strata-method: GET
+      x-strata-path: /v1/access/metrics/rejected
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/access/metrics/rejected` | operator/telemetry read | `?tenant=&limit=` | Rejected/accepted
+        metric writes proxied from ingest; 503 if ingest URL unset"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/quota:
+    get:
+      operationId: api_doc_09
+      summary: "`GET /v1/quota`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-09
+      x-strata-method: GET
+      x-strata-path: /v1/quota
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/quota` | operator/telemetry | `?partition=&limit=` | Quota dashboard
+        `{enabled,policyReady,mode,defaults,subject[],partitions[],ingest?,truncated?}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/cache/stats:
+    get:
+      operationId: api_doc_10
+      summary: "`GET /v1/cache/stats`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-10
+      x-strata-method: GET
+      x-strata-path: /v1/cache/stats
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/cache/stats` | operator/telemetry | `?tenant=` | Metric cache stats"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/prefetch/candidates:
+    get:
+      operationId: api_doc_11
+      summary: "`GET /v1/prefetch/candidates`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-11
+      x-strata-method: GET
+      x-strata-path: /v1/prefetch/candidates
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/prefetch/candidates` | operator/telemetry | query supported by handler | Prefetch candidates"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/audit/events:
+    get:
+      operationId: api_doc_12
+      summary: "`GET /v1/audit/events`, `GET /v1/audit/status`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-12
+      x-strata-method: GET
+      x-strata-path: /v1/audit/events
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/audit/events`, `GET /v1/audit/status` | audit/admin scope | query | Audit events/status; 403
+        without audit/admin"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/display-profiles:
+    get:
+      operationId: api_doc_13
+      summary: "`GET /v1/display-profiles`, `GET /v1/display-profiles/effective`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-13
+      x-strata-method: GET
+      x-strata-path: /v1/display-profiles
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/display-profiles`, `GET /v1/display-profiles/effective` | auth | — | Display
+        profiles/effective mapping"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/display-profiles{path}:
+    post:
+      operationId: api_doc_14
+      summary: "`POST/PUT/DELETE /v1/display-profiles*`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-14
+      x-strata-method: POST
+      x-strata-path: /v1/display-profiles{path}
+      x-strata-auth: operator
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST/PUT/DELETE /v1/display-profiles*` | operator (`CanOperateAny`) | Profile JSON | Mutations
+        require operator scope (handled by operational auth middleware; display profile store)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/logs/services:
+    get:
+      operationId: api_doc_15
+      summary: "`GET /v1/logs/services`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-15
+      x-strata-method: GET
+      x-strata-path: /v1/logs/services
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/logs/services` | telemetry logs grant | `?tenant=&partition=&include=traces,aws` |
+        `{tenant,services[],partitions[],identities[],log_groups[]}`; 3s discovery cache; header `X-Doctor-Cache`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/logs/search:
+    get:
+      operationId: api_doc_16
+      summary: "`GET /v1/logs/search`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-16
+      x-strata-method: GET
+      x-strata-path: /v1/logs/search
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/logs/search` | telemetry logs grant |
+        `?tenant=&partition=&intent=&asset=&service=&q=&logGroup= | log_group=&from=&to=&limit=` (limit 1–1000, default
+        100/1h) | `{service,query,partition,intent,asset,returned,results[]}`; 422 broad AWS scope; 403 access denied"
+      x-strata-limits:
+        - "1000"
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/logs/count:
+    get:
+      operationId: api_doc_17
+      summary: "`GET /v1/logs/count`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-17
+      x-strata-method: GET
+      x-strata-path: /v1/logs/count
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/logs/count` | telemetry logs grant | same scope params | Log count result"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/sql/query:
+    post:
+      operationId: api_doc_18
+      summary: "`POST /v1/sql/query`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-18
+      x-strata-method: POST
+      x-strata-path: /v1/sql/query
+      x-strata-auth: operator
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /v1/sql/query` | authenticated; read-only query (no operator mutation needed) | `{dataset:"logs
+        | metrics | traces", query, from?, to?, limit?}` (query ≤32KiB, range ≤7d, max rows capped) |
+        `{dataset,nodes:[{node_id,address,result:{columns,rows,row_count,duration_ms,truncated?},error?}],restricted,visible_partitions}`;
+        `Cache-Control: no-store`; 400/403/422'
+      x-strata-limits:
+        - 32KiB
+        - ≤
+        - range
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/metrics/range:
+    get:
+      operationId: api_doc_19
+      summary: "`GET /v1/metrics/range`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-19
+      x-strata-method: GET
+      x-strata-path: /v1/metrics/range
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/metrics/range` | telemetry metrics grant | `?tenant=&metric=<name>&from=&to=` |
+        `{metric,points[]}`; 400 missing metric; 422 too broad"
+      x-strata-limits:
+        - range
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/label/__name__/values:
+    get:
+      operationId: api_doc_20
+      summary: "`GET /api/v1/label/__name__/values`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-20
+      x-strata-method: GET
+      x-strata-path: /api/v1/label/__name__/values
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/label/__name__/values` | telemetry metrics grant |
+        `?tenant=&partition=&source=&q=&limit=` etc. | Metric name catalog with `X-Doctor-Metric-Total`,
+        `X-Doctor-Metric-Truncated`, `X-Doctor-Partial`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/label/{label}/values:
+    get:
+      operationId: api_doc_21
+      summary: "`GET /api/v1/label/{label}/values`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-21
+      x-strata-method: GET
+      x-strata-path: /api/v1/label/{label}/values
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/label/{label}/values` | telemetry metrics grant | `?tenant=&...` | Prometheus label values"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/labels:
+    get:
+      operationId: api_doc_22
+      summary: "`GET /api/v1/labels`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-22
+      x-strata-method: GET
+      x-strata-path: /api/v1/labels
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/labels` | telemetry metrics grant | `?tenant=&...` | `{status,data:[]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/metadata:
+    get:
+      operationId: api_doc_23
+      summary: "`GET /api/v1/metadata`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-23
+      x-strata-method: GET
+      x-strata-path: /api/v1/metadata
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/metadata` | telemetry metrics grant | `?metric=` | Metric metadata map"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/query:
+    get:
+      operationId: api_doc_24
+      summary: "`GET /api/v1/query`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-24
+      x-strata-method: GET
+      x-strata-path: /api/v1/query
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/query` | telemetry metrics grant | Prometheus `query`, `time`, `tenant`, `partition` |
+        Prometheus query envelope; headers `X-Strata-Cache`, `X-Strata-Cache-Tier` on UI calls"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/query_range:
+    get:
+      operationId: api_doc_25
+      summary: "`GET /api/v1/query_range`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-25
+      x-strata-method: GET
+      x-strata-path: /api/v1/query_range
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/query_range` | telemetry metrics grant | `query`, `start`, `end`, `step`, `tenant`,
+        `partition` | Prometheus range envelope"
+      x-strata-limits:
+        - range
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v1/series:
+    get:
+      operationId: api_doc_26
+      summary: "`GET /api/v1/series`, `GET /api/v1/query_exemplars`, `GET /api/v1/rules`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-26
+      x-strata-method: GET
+      x-strata-path: /api/v1/series
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v1/series`, `GET /api/v1/query_exemplars`, `GET /api/v1/rules` | telemetry metrics grant |
+        Prometheus params | Prometheus-compatible series/exemplars/rules"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/traces/recent:
+    get:
+      operationId: api_doc_27
+      summary: "`GET /v1/traces/recent`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-27
+      x-strata-method: GET
+      x-strata-path: /v1/traces/recent
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/traces/recent` | telemetry traces grant | `?tenant=&service=&from=&to=&limit=&cursor=` (limit
+        ≤500, default 100/1h) | `{returned,traces[],has_more,next_cursor,page_size}`; 400 bad cursor"
+      x-strata-limits:
+        - "500"
+        - ≤
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/traces/{traceId}:
+    get:
+      operationId: api_doc_28
+      summary: "`GET /v1/traces/{traceId}`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-28
+      x-strata-method: GET
+      x-strata-path: /v1/traces/{traceId}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/traces/{traceId}` | telemetry traces grant | `?tenant=` | Trace spans/waterfall; 404 not
+        found; resolves recent IDs over 24h"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/traces/count:
+    get:
+      operationId: api_doc_29
+      summary: "`GET /v1/traces/count`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-29
+      x-strata-method: GET
+      x-strata-path: /v1/traces/count
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/traces/count` | telemetry traces grant | scope params | Trace count"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/spans/search:
+    get:
+      operationId: api_doc_30
+      summary: "`GET /v1/spans/search`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-30
+      x-strata-method: GET
+      x-strata-path: /v1/spans/search
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/spans/search` | telemetry traces grant | TraceQL/span search params | Span search result"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/search:
+    get:
+      operationId: api_doc_31
+      summary: "`GET /api/search`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-31
+      x-strata-method: GET
+      x-strata-path: /api/search
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/search` | telemetry traces grant | Tempo search params (`q`, `start`, `end`, `limit`,
+        `tags`, `service`, etc.) | Tempo search response"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/traces/{id}:
+    get:
+      operationId: api_doc_32
+      summary: "`GET /api/traces/{id}`, `GET /api/v2/traces/{id}`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-32
+      x-strata-method: GET
+      x-strata-path: /api/traces/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/traces/{id}`, `GET /api/v2/traces/{id}` | telemetry traces grant | — | Tempo trace by ID"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/search/tags:
+    get:
+      operationId: api_doc_33
+      summary: "`GET /api/search/tags`, `GET /api/search/tag/{tag}/values`, `/api/v2/search/tags`,
+        `/api/v2/search/tag/{tag}/values`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-33
+      x-strata-method: GET
+      x-strata-path: /api/search/tags
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/search/tags`, `GET /api/search/tag/{tag}/values`, `/api/v2/search/tags`,
+        `/api/v2/search/tag/{tag}/values` | telemetry traces grant | Tempo tag params | Tag discovery"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/metrics/query_range:
+    get:
+      operationId: api_doc_34
+      summary: "`GET /api/metrics/query_range`, `GET /api/metrics/query`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-34
+      x-strata-method: GET
+      x-strata-path: /api/metrics/query_range
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/metrics/query_range`, `GET /api/metrics/query` | telemetry metrics grant | Tempo metrics
+        query params | TraceQL metrics query"
+      x-strata-limits:
+        - range
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/echo:
+    get:
+      operationId: api_doc_35
+      summary: "`GET /api/echo`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-35
+      x-strata-method: GET
+      x-strata-path: /api/echo
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/echo` | public | — | Echo test"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/status/buildinfo:
+    get:
+      operationId: api_doc_36
+      summary: "`GET /api/status/buildinfo`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-36
+      x-strata-method: GET
+      x-strata-path: /api/status/buildinfo
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/status/buildinfo` | public | — | Tempo buildinfo"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /loki/api/v1/query_range:
+    get:
+      operationId: api_doc_37
+      summary: "`GET /loki/api/v1/query_range`, `/query`, `/labels`, `/label/{name}/values`, `/series`, `/index/stats`,
+        `/index/volume`, `/index/volume_range`, `/patterns`, `/detected_fields`, `/d"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-37
+      x-strata-method: GET
+      x-strata-path: /loki/api/v1/query_range
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /loki/api/v1/query_range`, `/query`, `/labels`, `/label/{name}/values`, `/series`,
+        `/index/stats`, `/index/volume`, `/index/volume_range`, `/patterns`, `/detected_fields`, `/detected_labels`,
+        `/status/buildinfo` | telemetry logs grant | Standard Loki params (`query`, `start`, `end`, `limit`, `step`,
+        `tenant`, `partition`, etc.) | Loki-compatible responses; unknown subroutes 404 JSON for API c"
+      x-strata-limits:
+        - range
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/services/discover:
+    get:
+      operationId: api_doc_38
+      summary: "`GET /v1/services/discover`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-38
+      x-strata-method: GET
+      x-strata-path: /v1/services/discover
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/services/discover` | telemetry read | `?tenant=&from=&to=&partition=&service=` | Service
+        catalog discovery `{services,...}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/services/suggest:
+    get:
+      operationId: api_doc_39
+      summary: "`GET /v1/services/suggest`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-39
+      x-strata-method: GET
+      x-strata-path: /v1/services/suggest
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/services/suggest` | telemetry read | `?q=` etc. | `{suggestions:[]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/federation/status:
+    get:
+      operationId: api_doc_40
+      summary: "`GET /v1/federation/status`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-40
+      x-strata-method: GET
+      x-strata-path: /v1/federation/status
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/federation/status` | operator/telemetry | — | Federation status"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/federation/targets:
+    get:
+      operationId: api_doc_41
+      summary: "`GET /v1/federation/targets`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-41
+      x-strata-method: GET
+      x-strata-path: /v1/federation/targets
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/federation/targets` | operator/telemetry | `?limit=&account=&region=&partition=&q=&cursor=` |
+        `{targets[],...nextCursor/hasMore}`; UI also calls `/v1/proxy/endpoints?limit=200`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/federation/plan:
+    get:
+      operationId: api_doc_42
+      summary: "`GET /v1/federation/plan`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-42
+      x-strata-method: GET
+      x-strata-path: /v1/federation/plan
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/federation/plan` | operator/telemetry | query/body per federated plan | Federation query plan"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/proxy/endpoints:
+    get:
+      operationId: api_doc_43
+      summary: "`GET /v1/proxy/endpoints`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-43
+      x-strata-method: GET
+      x-strata-path: /v1/proxy/endpoints
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/proxy/endpoints` | operator/telemetry | `?limit=` | Proxy endpoint catalog"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/guardian/overview:
+    get:
+      operationId: api_doc_44
+      summary: "`GET /v1/guardian/overview`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-44
+      x-strata-method: GET
+      x-strata-path: /v1/guardian/overview
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/guardian/overview` | auth | — | Guardian overview (proxied)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/guardian/health:
+    get:
+      operationId: api_doc_45
+      summary: "`GET /v1/guardian/health`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-45
+      x-strata-method: GET
+      x-strata-path: /v1/guardian/health
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/guardian/health` | auth | query | Guardian health"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/guardian/topology:
+    get:
+      operationId: api_doc_46
+      summary: "`GET /v1/guardian/topology`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-46
+      x-strata-method: GET
+      x-strata-path: /v1/guardian/topology
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/guardian/topology` | auth | `?partition=&tenant=` | Doctor topology view built from Guardian data"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/guardian/events:
+    get:
+      operationId: api_doc_47
+      summary: "`GET /v1/guardian/events`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-47
+      x-strata-method: GET
+      x-strata-path: /v1/guardian/events
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/guardian/events` | auth | query | Guardian event history"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_ing_06
+      summary: "`POST /v1/guardian/events`"
+      tags:
+        - ING
+      x-strata-id: API-ING-06
+      x-strata-method: POST
+      x-strata-path: /v1/guardian/events
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/guardian/events` | ingest/internal auth | Guardian event payload | accepted/forwarded"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/guardian/probes:
+    get:
+      operationId: api_doc_48
+      summary: "`GET /v1/guardian/probes`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-48
+      x-strata-method: GET
+      x-strata-path: /v1/guardian/probes
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/guardian/probes` | auth + partition filtering | forwards query to Guardian `/api/probes` |
+        `{probes[],pusherSummary}`; 503 if Guardian URL unset"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/dashboards:
+    get:
+      operationId: api_doc_49
+      summary: "`GET /v1/dashboards`, `GET /v1/dashboards/{tenant}/{id}`, `PUT`, `DELETE`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-49
+      x-strata-method: GET
+      x-strata-path: /v1/dashboards
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/dashboards`, `GET /v1/dashboards/{tenant}/{id}`, `PUT`, `DELETE` | auth; mutations operator |
+        list `?tenant=&...`; doc JSON | Dashboard CRUD; PUT supports `If-Match`; UI download `?format=json |
+        yaml&download=1`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/dashboards/{tenant}/{id}/versions:
+    get:
+      operationId: api_doc_50
+      summary: "`GET /v1/dashboards/{tenant}/{id}/versions`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-50
+      x-strata-method: GET
+      x-strata-path: /v1/dashboards/{tenant}/{id}/versions
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/dashboards/{tenant}/{id}/versions` | auth | — | `{versions:[]}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/dashboards/import:
+    post:
+      operationId: api_doc_51
+      summary: "`POST /v1/dashboards/import`, `GET /v1/dashboards/export`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-51
+      x-strata-method: POST
+      x-strata-path: /v1/dashboards/import
+      x-strata-auth: operator
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/dashboards/import`, `GET /v1/dashboards/export` | operator | JSON/YAML body / export params
+        | `{imported}` / export file; UI imports via multipart/JSON text"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/errors:
+    get:
+      operationId: api_doc_52
+      summary: "`GET /v1/errors`, `GET /v1/errors/{id}`, `POST /v1/errors/{id}/status`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-52
+      x-strata-method: GET
+      x-strata-path: /v1/errors
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: '`GET /v1/errors`, `GET /v1/errors/{id}`, `POST /v1/errors/{id}/status` | auth + partition visible |
+        `?tenant=&partition=&service=&status=`; body `{status:"open | resolved | ignored",assignee?,release?}` | Error
+        issue list/detail/status; 400 invalid status; 403 partition denied'
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/profiles/services:
+    get:
+      operationId: api_doc_53
+      summary: "`GET /v1/profiles/services`, `/v1/profiles/summary`, `/v1/profiles/query`, `/v1/profiles/flamegraph`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-53
+      x-strata-method: GET
+      x-strata-path: /v1/profiles/services
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/profiles/services`, `/v1/profiles/summary`, `/v1/profiles/query`, `/v1/profiles/flamegraph` |
+        auth + partition scope | `?partition=&service=&type=&from=&to=`; flamegraph `?id=&diff=&format=&top=` | Profile
+        services/summary/query/flamegraph; raw pprof via same link without JSON params"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/backup/catalog:
+    get:
+      operationId: api_doc_54
+      summary: "`GET /v1/backup/catalog`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-54
+      x-strata-method: GET
+      x-strata-path: /v1/backup/catalog
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/backup/catalog` | auth | — | `{catalog:[{component,rpo,rto,method,cadence}],restoreOrder[]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/cost:
+    get:
+      operationId: api_doc_55
+      summary: "`GET /v1/cost`, `GET /v1/cost/...`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-55
+      x-strata-method: GET
+      x-strata-path: /v1/cost
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/cost`, `GET /v1/cost/...` | operator/telemetry | query | Cost analytics dashboard/cost router"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/rum/summary:
+    get:
+      operationId: api_doc_56
+      summary: "`GET /v1/rum/summary`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-56
+      x-strata-method: GET
+      x-strata-path: /v1/rum/summary
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/rum/summary` | auth | `?tenant=&from=&to=` | RUM summary with vitals/topPages"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/rum/ingest:
+    post:
+      operationId: api_doc_57
+      summary: "`POST /v1/rum/ingest`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-57
+      x-strata-method: POST
+      x-strata-path: /v1/rum/ingest
+      x-strata-auth: public
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /v1/rum/ingest` | public (collector) | RUM batch `{tenant, events:[...]}` | 202/200; ingest adds
+        partition redaction"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /rum.js:
+    get:
+      operationId: api_doc_58
+      summary: "`GET /rum.js`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-58
+      x-strata-method: GET
+      x-strata-path: /rum.js
+      x-strata-auth: public
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /rum.js` | public | — | RUM browser SDK JS"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/atlas/{path}:
+    get:
+      operationId: api_doc_59
+      summary: "`GET /v1/atlas/*`"
+      tags:
+        - DOC
+      x-strata-id: API-DOC-59
+      x-strata-method: GET
+      x-strata-path: /v1/atlas/{path}
+      x-strata-auth: operator
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/atlas/*` | operator | path suffix proxied to Atlas `/v1/*` (pools, poolsets, workloads,
+        plans, decisions, keys, events, simulate, drain, restore, freeze, unfreeze) | See `API-ATL-*`; 503 if
+        `DOCTOR_ATLAS_URL` unset; `/v1/atlas/events` is local timeline not proxied"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts:
+    get:
+      operationId: api_sen_01
+      summary: "`GET /v1/alerts`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-01
+      x-strata-method: GET
+      x-strata-path: /v1/alerts
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts` | `alerts.read` or `alerts.subspace.read` for `scope=subspace` |
+        `?tenant=&partition=&status=&severity=&source=` (or `scope=subspace`) | `{alerts:[...],returned}`; statuses
+        firing/pending/silenced/resolved/no_data; decorated with silences/acks"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/{fingerprint}:
+    get:
+      operationId: api_sen_02
+      summary: "`GET /v1/alerts/{fingerprint}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-02
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/{fingerprint}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/{fingerprint}` | `alerts.read` | `?tenant=&partition=` | Alert detail; 404 invisible"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/{fingerprint}/ack:
+    post:
+      operationId: api_sen_03
+      summary: "`POST /v1/alerts/{fingerprint}/ack`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-03
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/{fingerprint}/ack
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alerts/{fingerprint}/ack` | `alerts.ack` | `?tenant=&partition=` | Ack alert, returns Alert;
+        DELETE = unack"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_sen_04
+      summary: "`DELETE /v1/alerts/{fingerprint}/ack`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-04
+      x-strata-method: DELETE
+      x-strata-path: /v1/alerts/{fingerprint}/ack
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /v1/alerts/{fingerprint}/ack` | `alerts.ack` | same | Unack alert"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/silences:
+    get:
+      operationId: api_sen_05
+      summary: "`GET /v1/alerts/silences`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-05
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/silences
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/silences` | `alerts.read` | `?tenant=&partition=` | `{silences:[]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_sen_06
+      summary: "`POST /v1/alerts/silences`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-06
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/silences
+      x-strata-auth: operator
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alerts/silences` | `alerts.silence` (+ `alerts.silence.partition` for scope=partition) |
+        `Silence` JSON (`scope:instance | rule | service | partition`, `matchers[{name,operator,value}]`,
+        `endsAt`/duration, `comment`, `createdBy?`, `tenant?`, `partition?`) | 201 created silence; 403 elevated needed
+        for partition scope; 400 validation"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/silences/{tenant}/{partition}/{id}:
+    delete:
+      operationId: api_sen_07
+      summary: "`DELETE /v1/alerts/silences/{tenant}/{partition}/{id}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-07
+      x-strata-method: DELETE
+      x-strata-path: /v1/alerts/silences/{tenant}/{partition}/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`DELETE /v1/alerts/silences/{tenant}/{partition}/{id}` | `alerts.silence` | path params |
+        `{status:"success"}`; 404'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/subspace:
+    post:
+      operationId: api_sen_08
+      summary: "`POST /v1/alerts/subspace`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-08
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/subspace
+      x-strata-auth: service-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: '`POST /v1/alerts/subspace` | `alerts.subspace.write` or service token | `SubspaceRequest`: `tenant?,
+        source?, sourcePartition?, severity?, labels?, annotations?{summary,...}, audience{type,partitions?,groups?},
+        dedupeKey, startsAt?, expiresAt?` | 202 `{status:"accepted",alert}`; 400 validation; 403'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/subspace/preview:
+    post:
+      operationId: api_sen_09
+      summary: "`POST /v1/alerts/subspace/preview`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-09
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/subspace/preview
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alerts/subspace/preview` | auth | SubspaceRequest | Audience preview
+        `{audienceType,partitions,groups,channels,note}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/subspace/{idOrDedupeKey}/resolve:
+    post:
+      operationId: api_sen_10
+      summary: "`POST /v1/alerts/subspace/{idOrDedupeKey}/resolve`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-10
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/subspace/{idOrDedupeKey}/resolve
+      x-strata-auth: service-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /v1/alerts/subspace/{idOrDedupeKey}/resolve` | `alerts.subspace.write` / service token |
+        `?tenant=` | Resolved Alert; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/capabilities:
+    get:
+      operationId: api_sen_11
+      summary: "`GET /v1/alerts/capabilities`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-11
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/capabilities
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/capabilities` | auth | `?tenant=&partition=` | `{capabilities:[...]}` used for UI
+        gating (`alerts.ack`, `alerts.silence`, `alerts.subspace.write`, `alerts.rules.write`, `alerts.sources.write`,
+        `alerts.receivers.write`, etc.)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/summary:
+    get:
+      operationId: api_sen_12
+      summary: "`GET /v1/alerts/summary`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-12
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/summary
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/summary` | auth + visible | `?tenant=` | Tenant alert summary per partition"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/sources:
+    get:
+      operationId: api_sen_13
+      summary: "`GET /v1/alerts/sources`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-13
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/sources
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/sources` | `alerts.sources.read` | `?tenant=&partition=` | `{sources:[{name,mode,status,...}]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/sources/aws/policy:
+    get:
+      operationId: api_sen_14
+      summary: "`GET /v1/alerts/sources/aws/policy`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-14
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/sources/aws/policy
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/sources/aws/policy` | `alerts.sources.read` | `?tenant=&partition=` | `AWSPolicy`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_sen_15
+      summary: "`PUT /v1/alerts/sources/aws/policy`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-15
+      x-strata-method: PUT
+      x-strata-path: /v1/alerts/sources/aws/policy
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/alerts/sources/aws/policy` | `alerts.sources.write` | `AWSPolicy` body | `{status,policy}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/sources/gcp/policy:
+    get:
+      operationId: api_sen_16
+      summary: "`GET/PUT /v1/alerts/sources/gcp/policy`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-16
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/sources/gcp/policy
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/PUT /v1/alerts/sources/gcp/policy` | `alerts.sources.read/write` | `GCPPolicy` body | policy"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/sources/guardian/policy:
+    get:
+      operationId: api_sen_17
+      summary: "`GET/PUT /v1/alerts/sources/guardian/policy`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-17
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/sources/guardian/policy
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/PUT /v1/alerts/sources/guardian/policy` | `alerts.sources.read/write` | `GuardianPolicy`:
+        `attentionFor, errorFor, unavailableFor, alertOnLocked` (validation/config) | policy"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/sources/aws/excluded:
+    get:
+      operationId: api_sen_18
+      summary: "`GET /v1/alerts/sources/aws/excluded`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-18
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/sources/aws/excluded
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/sources/aws/excluded` | `alerts.sources.read` | query | Excluded AWS alarms"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/receivers:
+    get:
+      operationId: api_sen_19
+      summary: "`GET /v1/alerts/receivers`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-19
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/receivers
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/receivers` | `alerts.receivers.read` | `?tenant=&partition=` (no partition = legacy
+        tenant config) | Partition routing `{receivers[],routes[],alertRoutes[],partitionReceiver,defaultReceiver}` or
+        tenant config"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_sen_20
+      summary: "`PUT /v1/alerts/receivers`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-20
+      x-strata-method: PUT
+      x-strata-path: /v1/alerts/receivers
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`PUT /v1/alerts/receivers` | `alerts.receivers.write` (tenant-wide requires admin) |
+        `PartitionRouting` / `ReceiverConfig` JSON:
+        `receivers[{name,type,description,target,url,urlEnv,secretEnv,severities[]}]`,
+        `routes[{name,match[{name,operator,value}],receivers[]}]`, `alertRoutes[{source,alert,receiver}]`,
+        `partitionReceiver`, `defaultReceiver` | `{status:"success"}`; reconciles currently firing al'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/routing/overview:
+    get:
+      operationId: api_sen_22
+      summary: "`GET /v1/alerts/routing/overview`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-22
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/routing/overview
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/routing/overview` | admin/allow-all | `?tenant=` | Tenant receiver/route overview"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/delivery:
+    get:
+      operationId: api_sen_23
+      summary: "`GET /v1/alerts/delivery`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-23
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/delivery
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/delivery` | `alerts.delivery.read` | `?tenant=&partition=` |
+        `{delivery:[{id,fingerprint,channel,status,attempts,lastError,updatedAt}]}` (UI type `DeliveryRecord`)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/inventory:
+    get:
+      operationId: api_sen_24
+      summary: "`GET /v1/alerts/inventory`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-24
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/inventory
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/inventory` | `alerts.rules.read` / read | `?tenant=&partition=` | Inventory of
+        definitions: Sentinel rules, Guardian built-ins, AWS/GCP/other sources, unmanaged alerts, instances counts,
+        firing/pending counts"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/rules:
+    get:
+      operationId: api_sen_25
+      summary: "`GET /v1/alerts/rules`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-25
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/rules
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/rules` | `alerts.rules.read` | `?tenant=&partition=` |
+        `{groups:[{tenant,partition,group,interval,rules,alerts:[{alert,kind,mode,signal,severity,notify,summary}]}]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/rules/{tenant}/{partition}/{group}:
+    get:
+      operationId: api_sen_26
+      summary: "`GET /v1/alerts/rules/{tenant}/{partition}/{group}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-26
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/rules/{tenant}/{partition}/{group}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/rules/{tenant}/{partition}/{group}` | `alerts.rules.read` | — | Rule file JSON if
+        `Accept: application/json`, else YAML; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_sen_27
+      summary: "`PUT /v1/alerts/rules/{tenant}/{partition}/{group}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-27
+      x-strata-method: PUT
+      x-strata-path: /v1/alerts/rules/{tenant}/{partition}/{group}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`PUT /v1/alerts/rules/{tenant}/{partition}/{group}` | `alerts.rules.write` | YAML or JSON rule file
+        (`AlertRuleFile`: groups with rules guided/PromQL/log/trace) | 200 `{status:"success",tenant,partition,group}`;
+        400 parse/validate'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_sen_28
+      summary: "`DELETE /v1/alerts/rules/{tenant}/{partition}/{group}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-28
+      x-strata-method: DELETE
+      x-strata-path: /v1/alerts/rules/{tenant}/{partition}/{group}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`DELETE /v1/alerts/rules/{tenant}/{partition}/{group}` | `alerts.rules.write` | — | `{status:"success"}`'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/rules/preview:
+    post:
+      operationId: api_sen_29
+      summary: "`POST /v1/alerts/rules/preview`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-29
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/rules/preview
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alerts/rules/preview` | `alerts.rules.read` | `?tenant=&partition=`; body `{kind?,
+        spec?:AlertSpec, expr?, log?:LogRuleSpec, trace?:TraceRuleSpec}` | `{kind?, expr, value?, wouldFire, instances?,
+        data?}`; log/trace require count backend (503 if absent); 400 invalid spec/expr; 502 query error"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/rules/compile:
+    post:
+      operationId: api_sen_30
+      summary: "`POST /v1/alerts/rules/compile`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-30
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/rules/compile
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alerts/rules/compile` | `alerts.rules.read` | `?tenant=&partition=`; `{spec:AlertSpec}` |
+        `{expr}` compiled PromQL; 400"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/rules/test:
+    post:
+      operationId: api_sen_31
+      summary: "`POST /v1/alerts/rules/test`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-31
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/rules/test
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alerts/rules/test` | `alerts.rules.read` | `?tenant=&partition=&group=` |
+        `{results:[RuleEvalResult]}` evaluating stored group immediately"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/rules/cost:
+    get:
+      operationId: api_sen_32
+      summary: "`GET /v1/alerts/rules/cost`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-32
+      x-strata-method: GET
+      x-strata-path: /v1/alerts/rules/cost
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alerts/rules/cost` | `alerts.rules.read` | `?tenant=` |
+        `{groups[],estimatedMonthlyUsd,unitUsd}` rule cost estimate"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/intake/guardian:
+    post:
+      operationId: api_sen_33
+      summary: "`POST /v1/alerts/intake/guardian`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-33
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/intake/guardian
+      x-strata-auth: service-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /v1/alerts/intake/guardian` | service/internal token | Guardian alert event JSON | Intake alert
+        (guardian source); 405/403 etc."
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/intake/{source}:
+    post:
+      operationId: api_sen_34
+      summary: "`POST /v1/alerts/intake/{source}` / `POST /v1/alerts/intake/preview/{source}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-34
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/intake/{source}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alerts/intake/{source}` / `POST /v1/alerts/intake/preview/{source}` | source/service auth |
+        source-specific alert event / preview | Generic source intake / validation preview"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alerts/intake/fcb/ack:
+    post:
+      operationId: api_sen_35
+      summary: "`POST /v1/alerts/intake/fcb/ack`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-35
+      x-strata-method: POST
+      x-strata-path: /v1/alerts/intake/fcb/ack
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alerts/intake/fcb/ack` | FCB callback secret | `FCBAckPayload`:
+        `schemaVersion,pageId,alertId,kind?,tenant?,partition?,title?,action,status?,deviceId?,deviceName?,owner?,targe\
+        tId?,note?,respondedAt?` | Ack callback; disabled when secret empty unless AllowAll"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/slos:
+    get:
+      operationId: api_sen_36
+      summary: "`GET /v1/slos`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-36
+      x-strata-method: GET
+      x-strata-path: /v1/slos
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/slos` | `slos.read` | `?tenant=&partition=` | `{slos:[...views],returned}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_sen_37
+      summary: "`POST /v1/slos`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-37
+      x-strata-method: POST
+      x-strata-path: /v1/slos
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/slos` | `slos.write` | `SLO` JSON
+        (`tenant?,partition?,id?,name,service,kind,sli/probe,threshold,objective,window,notify[]`) | 201 created SLO;
+        400; 403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/slos/{id}:
+    get:
+      operationId: api_sen_38
+      summary: "`GET /v1/slos/{id}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-38
+      x-strata-method: GET
+      x-strata-path: /v1/slos/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/slos/{id}` | `slos.read` | `?tenant=&partition=` | SLO view; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_sen_39
+      summary: "`PUT /v1/slos/{id}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-39
+      x-strata-method: PUT
+      x-strata-path: /v1/slos/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/slos/{id}` | `slos.write` | SLO JSON (id forced path) | 200 updated; 400/403"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_sen_40
+      summary: "`DELETE /v1/slos/{id}`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-40
+      x-strata-method: DELETE
+      x-strata-path: /v1/slos/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`DELETE /v1/slos/{id}` | `slos.write` | — | `{status:"deleted",id}`; 404'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/slos/{id}/series:
+    get:
+      operationId: api_sen_41
+      summary: "`GET /v1/slos/{id}/series`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-41
+      x-strata-method: GET
+      x-strata-path: /v1/slos/{id}/series
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/slos/{id}/series` | `slos.read` | `?tenant=&partition=&from=&to=&step=` (`from/to` RFC3339 or
+        unix seconds; range ≤90d; step ≥30s) | Series buckets; 400 invalid time/step/range"
+      x-strata-limits:
+        - 90d
+        - 30s
+        - ≤
+        - range
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/slos/suggestions:
+    get:
+      operationId: api_sen_42
+      summary: "`GET /v1/slos/suggestions`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-42
+      x-strata-method: GET
+      x-strata-path: /v1/slos/suggestions
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/slos/suggestions` | `slos.read` | `?tenant=&partition=` | `{suggestions:[],returned}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/slos/suggestions/dismiss:
+    post:
+      operationId: api_sen_43
+      summary: "`POST /v1/slos/suggestions/dismiss`"
+      tags:
+        - SEN
+      x-strata-id: API-SEN-43
+      x-strata-method: POST
+      x-strata-path: /v1/slos/suggestions/dismiss
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /v1/slos/suggestions/dismiss` | `slos.write` | body `{key, tenant?, partition?}` |
+        `{status:"dismissed",key}`; 400 key missing'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents:
+    get:
+      operationId: api_inc_01
+      summary: "`GET /v1/incidents`"
+      tags:
+        - INC
+      x-strata-id: API-INC-01
+      x-strata-method: GET
+      x-strata-path: /v1/incidents
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/incidents` | `?tenant=&partition=&state=&set=&severity=` | `{incidents:[...],returned}`
+        newest first; visibility-filtered when partition omitted"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}:
+    get:
+      operationId: api_inc_02
+      summary: "`GET /v1/incidents/{id}`"
+      tags:
+        - INC
+      x-strata-id: API-INC-02
+      x-strata-method: GET
+      x-strata-path: /v1/incidents/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/incidents/{id}` | `?tenant=&partition=` | Incident detail; 404/500"
+      x-strata-limits:
+        - "500"
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/ack:
+    post:
+      operationId: api_inc_03
+      summary: "`POST /v1/incidents/{id}/ack`"
+      tags:
+        - INC
+      x-strata-id: API-INC-03
+      x-strata-method: POST
+      x-strata-path: /v1/incidents/{id}/ack
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/incidents/{id}/ack` | `?tenant=&partition=` | Incident; requires ack capability"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/unack:
+    post:
+      operationId: api_inc_04
+      summary: "`POST /v1/incidents/{id}/unack`"
+      tags:
+        - INC
+      x-strata-id: API-INC-04
+      x-strata-method: POST
+      x-strata-path: /v1/incidents/{id}/unack
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/incidents/{id}/unack` | same | Incident"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/mitigate:
+    post:
+      operationId: api_inc_05
+      summary: "`POST /v1/incidents/{id}/mitigate`"
+      tags:
+        - INC
+      x-strata-id: API-INC-05
+      x-strata-method: POST
+      x-strata-path: /v1/incidents/{id}/mitigate
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/incidents/{id}/mitigate` | body `{note?, override?:bool}` | Incident; 409 `ErrAlertsFiring`
+        when alerts still firing without override"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/resolve:
+    post:
+      operationId: api_inc_06
+      summary: "`POST /v1/incidents/{id}/resolve`"
+      tags:
+        - INC
+      x-strata-id: API-INC-06
+      x-strata-method: POST
+      x-strata-path: /v1/incidents/{id}/resolve
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/incidents/{id}/resolve` | body `{resolution}` | Incident; 409 invalid transition / resolve from open"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/reopen:
+    post:
+      operationId: api_inc_07
+      summary: "`POST /v1/incidents/{id}/reopen`"
+      tags:
+        - INC
+      x-strata-id: API-INC-07
+      x-strata-method: POST
+      x-strata-path: /v1/incidents/{id}/reopen
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/incidents/{id}/reopen` | — | Incident; 409 invalid transition"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/notes:
+    post:
+      operationId: api_inc_08
+      summary: "`POST /v1/incidents/{id}/notes`"
+      tags:
+        - INC
+      x-strata-id: API-INC-08
+      x-strata-method: POST
+      x-strata-path: /v1/incidents/{id}/notes
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/incidents/{id}/notes` | body `{message}` | Incident with appended timeline note"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/postmortem:
+    get:
+      operationId: api_inc_09
+      summary: "`GET /v1/incidents/{id}/postmortem`"
+      tags:
+        - INC
+      x-strata-id: API-INC-09
+      x-strata-method: GET
+      x-strata-path: /v1/incidents/{id}/postmortem
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/incidents/{id}/postmortem` | `?tenant=&partition=` | Postmortem doc; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_inc_10
+      summary: "`PUT /v1/incidents/{id}/postmortem`"
+      tags:
+        - INC
+      x-strata-id: API-INC-10
+      x-strata-method: PUT
+      x-strata-path: /v1/incidents/{id}/postmortem
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/incidents/{id}/postmortem` | body `{markdown}` | Updated postmortem"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/postmortem/analyze:
+    post:
+      operationId: api_inc_11
+      summary: "`POST /v1/incidents/{id}/postmortem/analyze`"
+      tags:
+        - INC
+      x-strata-id: API-INC-11
+      x-strata-method: POST
+      x-strata-path: /v1/incidents/{id}/postmortem/analyze
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/incidents/{id}/postmortem/analyze` | — | Analysis result; 503/errors as configured"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incidents/{id}/postmortem/publish:
+    post:
+      operationId: api_inc_12
+      summary: "`POST /v1/incidents/{id}/postmortem/publish`"
+      tags:
+        - INC
+      x-strata-id: API-INC-12
+      x-strata-method: POST
+      x-strata-path: /v1/incidents/{id}/postmortem/publish
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/incidents/{id}/postmortem/publish` | — | Published doc with URL"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alert-sets:
+    get:
+      operationId: api_inc_13
+      summary: "`GET /v1/alert-sets`"
+      tags:
+        - INC
+      x-strata-id: API-INC-13
+      x-strata-method: GET
+      x-strata-path: /v1/alert-sets
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/alert-sets` | `?tenant=&partition=` | `{sets:[...]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_inc_14
+      summary: "`POST /v1/alert-sets`"
+      tags:
+        - INC
+      x-strata-id: API-INC-14
+      x-strata-method: POST
+      x-strata-path: /v1/alert-sets
+      x-strata-auth: operator
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alert-sets` | `AlertSet` JSON
+        (`name,description?,severityFloor,matchers[{name,operator,value}],groupBy[],respectSilences?,respectAcks?,notif\
+        y{receivers[],updateInterval?},postmortem{analysisProvider,engine,autoPublish?}`) | Created set"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alert-sets/{name}:
+    put:
+      operationId: api_inc_15
+      summary: "`PUT /v1/alert-sets/{name}`"
+      tags:
+        - INC
+      x-strata-id: API-INC-15
+      x-strata-method: PUT
+      x-strata-path: /v1/alert-sets/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/alert-sets/{name}` | same | Updated set"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_inc_16
+      summary: "`DELETE /v1/alert-sets/{name}`"
+      tags:
+        - INC
+      x-strata-id: API-INC-16
+      x-strata-method: DELETE
+      x-strata-path: /v1/alert-sets/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /v1/alert-sets/{name}` | — | `{status:...}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/alert-sets/preview:
+    post:
+      operationId: api_inc_17
+      summary: "`POST /v1/alert-sets/preview`"
+      tags:
+        - INC
+      x-strata-id: API-INC-17
+      x-strata-method: POST
+      x-strata-path: /v1/alert-sets/preview
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/alert-sets/preview` | AlertSet body | `{matchedAlerts,groups:[...]}` preview grouping"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/incident-policy:
+    get:
+      operationId: api_inc_18
+      summary: "`GET /v1/incident-policy`"
+      tags:
+        - INC
+      x-strata-id: API-INC-18
+      x-strata-method: GET
+      x-strata-path: /v1/incident-policy
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/incident-policy` | `?tenant=&partition=` | Policy (`mitigateDelay, autoResolveDelay,
+        autoMitigate, autoResolve, resumeWindow, reopenWindow, maxUpdatesPerHour, analysisProvider, postmortemEngine,
+        autoPublish`)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_inc_19
+      summary: "`PUT /v1/incident-policy`"
+      tags:
+        - INC
+      x-strata-id: API-INC-19
+      x-strata-method: PUT
+      x-strata-path: /v1/incident-policy
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/incident-policy` | Policy JSON | Updated policy"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/postmortem-engines:
+    get:
+      operationId: api_inc_20
+      summary: "`GET /v1/postmortem-engines`"
+      tags:
+        - INC
+      x-strata-id: API-INC-20
+      x-strata-method: GET
+      x-strata-path: /v1/postmortem-engines
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/postmortem-engines` | — | `{engines:[{name,...}]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/oncall/resolve:
+    get:
+      operationId: api_onc_01
+      summary: "`GET /v1/oncall/resolve`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-01
+      x-strata-method: GET
+      x-strata-path: /v1/oncall/resolve
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/oncall/resolve` | `?tenant=&partition=` | Current on-call resolution"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/oncall/schedules:
+    get:
+      operationId: api_onc_02
+      summary: "`GET /v1/oncall/schedules`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-02
+      x-strata-method: GET
+      x-strata-path: /v1/oncall/schedules
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/oncall/schedules` | `?tenant=&partition=` | `{schedules:[...]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/oncall/schedules/{id}:
+    put:
+      operationId: api_onc_03
+      summary: "`PUT /v1/oncall/schedules/{id}`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-03
+      x-strata-method: PUT
+      x-strata-path: /v1/oncall/schedules/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/oncall/schedules/{id}` | `OnCallSchedule` JSON (`id,name,timezone,rotations[]`) | Saved schedule"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_onc_04
+      summary: "`DELETE /v1/oncall/schedules/{id}`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-04
+      x-strata-method: DELETE
+      x-strata-path: /v1/oncall/schedules/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /v1/oncall/schedules/{id}` | `?tenant=&partition=` | `{ok,id}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/oncall/import:
+    post:
+      operationId: api_onc_05
+      summary: "`POST /v1/oncall/import`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-05
+      x-strata-method: POST
+      x-strata-path: /v1/oncall/import
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`POST /v1/oncall/import` | `{provider:"pagerduty | goalert | fcb", baseUrl?, token?, dryRun?}` |
+        `{provider,dryRun,imported:[{id,name,created}],skipped?,schedules[]}`; 503 if service unconfigured'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/oncall/overrides:
+    get:
+      operationId: api_onc_06
+      summary: "`GET /v1/oncall/overrides`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-06
+      x-strata-method: GET
+      x-strata-path: /v1/oncall/overrides
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/oncall/overrides` | `?tenant=&partition=` | `{overrides:[...]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_onc_07
+      summary: "`POST /v1/oncall/overrides`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-07
+      x-strata-method: POST
+      x-strata-path: /v1/oncall/overrides
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/oncall/overrides` | `OnCallOverride` JSON (`schedule,user,from,to,reason`) | Created override"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/oncall/overrides/{id}:
+    delete:
+      operationId: api_onc_08
+      summary: "`DELETE /v1/oncall/overrides/{id}`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-08
+      x-strata-method: DELETE
+      x-strata-path: /v1/oncall/overrides/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /v1/oncall/overrides/{id}` | `?tenant=&partition=` | `{ok,id}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/oncall/escalations:
+    get:
+      operationId: api_onc_09
+      summary: "`GET /v1/oncall/escalations`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-09
+      x-strata-method: GET
+      x-strata-path: /v1/oncall/escalations
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/oncall/escalations` | `?tenant=&partition=` | `{escalations:[...]}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/oncall/escalations/{id}:
+    put:
+      operationId: api_onc_10
+      summary: "`PUT /v1/oncall/escalations/{id}`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-10
+      x-strata-method: PUT
+      x-strata-path: /v1/oncall/escalations/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/oncall/escalations/{id}` | `OnCallEscalation` JSON (steps/JSON) | Saved escalation policy"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_onc_11
+      summary: "`DELETE /v1/oncall/escalations/{id}`"
+      tags:
+        - ONC
+      x-strata-id: API-ONC-11
+      x-strata-method: DELETE
+      x-strata-path: /v1/oncall/escalations/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /v1/oncall/escalations/{id}` | `?tenant=&partition=` | `{ok,id}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/traces:
+    post:
+      operationId: api_ing_03
+      summary: "`POST /v1/traces`"
+      tags:
+        - ING
+      x-strata-id: API-ING-03
+      x-strata-method: POST
+      x-strata-path: /v1/traces
+      x-strata-auth: ingest-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /v1/traces` | ingest token/mTLS | OTLP/JSON/protobuf traces body | accepted; generates rejected
+        metrics etc."
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/logs:
+    post:
+      operationId: api_ing_04
+      summary: "`POST /v1/logs`"
+      tags:
+        - ING
+      x-strata-id: API-ING-04
+      x-strata-method: POST
+      x-strata-path: /v1/logs
+      x-strata-auth: ingest-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /v1/logs` | ingest auth | OTLP logs body | accepted"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/metrics:
+    post:
+      operationId: api_ing_05
+      summary: "`POST /v1/metrics`"
+      tags:
+        - ING
+      x-strata-id: API-ING-05
+      x-strata-method: POST
+      x-strata-path: /v1/metrics
+      x-strata-auth: ingest-token
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "`POST /v1/metrics` | ingest auth | OTLP metrics body | accepted; rejected metrics accounted"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/quota/usage:
+    post:
+      operationId: api_ing_07
+      summary: "`POST /v1/quota/usage`"
+      tags:
+        - ING
+      x-strata-id: API-ING-07
+      x-strata-method: POST
+      x-strata-path: /v1/quota/usage
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/quota/usage` | ingest/internal auth | Quota usage payload | accepted"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/ingest/metrics/rejected:
+    get:
+      operationId: api_ing_08
+      summary: "`GET /v1/ingest/metrics/rejected`"
+      tags:
+        - ING
+      x-strata-id: API-ING-08
+      x-strata-method: GET
+      x-strata-path: /v1/ingest/metrics/rejected
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/ingest/metrics/rejected` | ingest/internal auth | `?tenant=&limit=` | Rejected/accepted
+        metric writes (proxied by query API-DOC-08)"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/rules:
+    get:
+      operationId: api_rul_01
+      summary: "`GET /v1/rules`"
+      tags:
+        - RUL
+      x-strata-id: API-RUL-01
+      x-strata-method: GET
+      x-strata-path: /v1/rules
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/rules` | authz read | — | `{groups:[{partition,group,interval,rules}]}` filtered by partition access"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+      x-strata-additional-ids:
+        - API-RUL-03
+  /v1/rules/status:
+    get:
+      operationId: api_rul_02
+      summary: "`GET /v1/rules/status`"
+      tags:
+        - RUL
+      x-strata-id: API-RUL-02
+      x-strata-method: GET
+      x-strata-path: /v1/rules/status
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/rules/status` | auth | — | `{enabled,rulerId,leader,lease?,scheduler?}`"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/rules/backfill:
+    post:
+      operationId: api_rul_04
+      summary: "`POST /v1/rules/backfill`"
+      tags:
+        - RUL
+      x-strata-id: API-RUL-04
+      x-strata-method: POST
+      x-strata-path: /v1/rules/backfill
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/rules/backfill` | modify auth | query/body per handler | Replay rule group over explicit
+        range (deterministic chunk IDs, idempotent)"
+      x-strata-limits:
+        - range
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/rules/{partition}/{group}:
+    get:
+      operationId: api_rul_05
+      summary: "`GET /v1/rules/{partition}/{group}`"
+      tags:
+        - RUL
+      x-strata-id: API-RUL-05
+      x-strata-method: GET
+      x-strata-path: /v1/rules/{partition}/{group}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/rules/{partition}/{group}` | read auth | — | Rule group YAML; 403/404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_rul_06
+      summary: "`PUT /v1/rules/{partition}/{group}`"
+      tags:
+        - RUL
+      x-strata-id: API-RUL-06
+      x-strata-method: PUT
+      x-strata-path: /v1/rules/{partition}/{group}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`PUT /v1/rules/{partition}/{group}` | modify auth | YAML body (`ParseFile`), max 4MiB |
+        `{status:"success",partition,group}`; 422 limits; 400 parse'
+      x-strata-limits:
+        - max 4MiB
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_rul_07
+      summary: "`DELETE /v1/rules/{partition}/{group}`"
+      tags:
+        - RUL
+      x-strata-id: API-RUL-07
+      x-strata-method: DELETE
+      x-strata-path: /v1/rules/{partition}/{group}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: '`DELETE /v1/rules/{partition}/{group}` | modify auth | — | `{status:"success",partition,group}`'
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v2/status:
+    get:
+      operationId: api_am_01
+      summary: "`GET /api/v2/status`"
+      tags:
+        - AM
+      x-strata-id: API-AM-01
+      x-strata-method: GET
+      x-strata-path: /api/v2/status
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v2/status` | Alertmanager status envelope for Grafana data source"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v2/alerts:
+    get:
+      operationId: api_am_02
+      summary: "`GET /api/v2/alerts`"
+      tags:
+        - AM
+      x-strata-id: API-AM-02
+      x-strata-method: GET
+      x-strata-path: /api/v2/alerts
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v2/alerts` | Alerts in Alertmanager shape"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v2/alerts/groups:
+    get:
+      operationId: api_am_03
+      summary: "`GET /api/v2/alerts/groups`"
+      tags:
+        - AM
+      x-strata-id: API-AM-03
+      x-strata-method: GET
+      x-strata-path: /api/v2/alerts/groups
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /api/v2/alerts/groups` | Grouped alerts"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v2/silences:
+    get:
+      operationId: api_am_04
+      summary: "`GET/POST /api/v2/silences`"
+      tags:
+        - AM
+      x-strata-id: API-AM-04
+      x-strata-method: GET
+      x-strata-path: /api/v2/silences
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/POST /api/v2/silences` | List/create silences"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /api/v2/silence/{id}:
+    get:
+      operationId: api_am_05
+      summary: "`GET/DELETE /api/v2/silence/{id}`"
+      tags:
+        - AM
+      x-strata-id: API-AM-05
+      x-strata-method: GET
+      x-strata-path: /api/v2/silence/{id}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/DELETE /api/v2/silence/{id}` | Get/delete silence"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)

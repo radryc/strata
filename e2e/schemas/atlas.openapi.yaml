@@ -1,0 +1,484 @@
+openapi: 3.1.0
+info:
+  title: Atlas API
+  version: 1.0.0
+  description: Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it).
+servers:
+  - url: http://{host}.strata.local
+    variables:
+      host:
+        default: guardian
+tags:
+  - name: ATL
+    description: ATL endpoints
+  - name: ATLGW
+    description: ATLGW endpoints
+paths:
+  /healthz:
+    get:
+      operationId: api_atl_01
+      summary: "`GET /healthz`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-01
+      x-strata-method: GET
+      x-strata-path: /healthz
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: '`GET /healthz` | — | `{status:"ok",service:"atlasd",version}`'
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+      x-strata-additional-ids:
+        - API-ATLGW-01
+  /readyz:
+    get:
+      operationId: api_atl_02
+      summary: "`GET /readyz`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-02
+      x-strata-method: GET
+      x-strata-path: /readyz
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /readyz` | — | 200/503 store check"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/pools:
+    get:
+      operationId: api_atl_03
+      summary: "`GET /v1/pools`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-03
+      x-strata-method: GET
+      x-strata-path: /v1/pools
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/pools` | — | `[CapacityPool]` (visibility filtered)"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/pools/{name}:
+    get:
+      operationId: api_atl_04
+      summary: "`GET /v1/pools/{name}`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-04
+      x-strata-method: GET
+      x-strata-path: /v1/pools/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/pools/{name}` | — | CapacityPool + `X-Atlas-VersionId`; 404"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    put:
+      operationId: api_atl_05
+      summary: "`PUT /v1/pools/{name}`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-05
+      x-strata-method: PUT
+      x-strata-path: /v1/pools/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`PUT /v1/pools/{name}` | YAML/JSON CapacityPool; metadata.name must match path | 200 CapacityPool; 400/409 CAS"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    delete:
+      operationId: api_atl_06
+      summary: "`DELETE /v1/pools/{name}`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-06
+      x-strata-method: DELETE
+      x-strata-path: /v1/pools/{name}
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`DELETE /v1/pools/{name}` | optional version | Deleted; CAS conflict 409"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/pools/{name}/drain:
+    post:
+      operationId: api_atl_07
+      summary: "`POST /v1/pools/{name}/drain`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-07
+      x-strata-method: POST
+      x-strata-path: /v1/pools/{name}/drain
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/pools/{name}/drain` | `{reason, ttl?}` (reason required; ttl Go duration) | 200 DrainRecord;
+        400 invalid/missing"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/pools/{name}/restore:
+    post:
+      operationId: api_atl_08
+      summary: "`POST /v1/pools/{name}/restore`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-08
+      x-strata-method: POST
+      x-strata-path: /v1/pools/{name}/restore
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/pools/{name}/restore` | — | `{pool,drained:false}`"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/poolsets[/{name}]:
+    get:
+      operationId: api_atl_09
+      summary: "`GET/PUT/DELETE /v1/poolsets[/{name}]`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-09
+      x-strata-method: GET
+      x-strata-path: /v1/poolsets[/{name}]
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/PUT/DELETE /v1/poolsets[/{name}]` | CapacityPoolSet YAML/JSON | list/get/put/CAS delete; PUT admin"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/rates[/{pool}]:
+    get:
+      operationId: api_atl_10
+      summary: "`GET/PUT/DELETE /v1/rates[/{pool}]`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-10
+      x-strata-method: GET
+      x-strata-path: /v1/rates[/{pool}]
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/PUT/DELETE /v1/rates[/{pool}]` | PoolRate YAML/JSON (`spec.pool` required unless path) |
+        list/get/put/delete; admin"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/commitments[/{name}]:
+    get:
+      operationId: api_atl_11
+      summary: "`GET/PUT/DELETE /v1/commitments[/{name}]`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-11
+      x-strata-method: GET
+      x-strata-path: /v1/commitments[/{name}]
+      x-strata-auth: admin
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/PUT/DELETE /v1/commitments[/{name}]` | Commitment YAML/JSON | list/get/put/delete; admin"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/workloads:
+    get:
+      operationId: api_atl_12
+      summary: "`GET /v1/workloads`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-12
+      x-strata-method: GET
+      x-strata-path: /v1/workloads
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/workloads` | — | `[WorkloadCapacity]` visible"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/workloads/{tenant}/{partition}/{service}:
+    get:
+      operationId: api_atl_13
+      summary: "`GET/PUT/DELETE /v1/workloads/{tenant}/{partition}/{service}`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-13
+      x-strata-method: GET
+      x-strata-path: /v1/workloads/{tenant}/{partition}/{service}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/PUT/DELETE /v1/workloads/{tenant}/{partition}/{service}` | WorkloadCapacity YAML/JSON; identity
+        must match path | read/operate scoped; CAS delete"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/plans/{tenant}/{partition}/{service}:
+    get:
+      operationId: api_atl_14
+      summary: "`GET /v1/plans/{tenant}/{partition}/{service}`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-14
+      x-strata-method: GET
+      x-strata-path: /v1/plans/{tenant}/{partition}/{service}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/plans/{tenant}/{partition}/{service}` | — | PlacementPlan"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/decisions/{tenant}/{partition}/{service}:
+    get:
+      operationId: api_atl_15
+      summary: "`GET /v1/decisions/{tenant}/{partition}/{service}`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-15
+      x-strata-method: GET
+      x-strata-path: /v1/decisions/{tenant}/{partition}/{service}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/decisions/{tenant}/{partition}/{service}` | `?epoch=<positive int>` | DecisionTrace; 400 invalid epoch"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/simulate:
+    post:
+      operationId: api_atl_16
+      summary: "`POST /v1/simulate`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-16
+      x-strata-method: POST
+      x-strata-path: /v1/simulate
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/simulate` | `{tenant,partition,service,failPools?[],replicas?,freeze?}` | Simulated
+        PlacementPlan; 400 required fields"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/freeze:
+    post:
+      operationId: api_atl_17
+      summary: "`POST /v1/freeze`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-17
+      x-strata-method: POST
+      x-strata-path: /v1/freeze
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/freeze` | `{reason, partition? | partitions?[]}` | FreezeState; reason required; global
+        needs admin; partition needs operate scope"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/unfreeze:
+    post:
+      operationId: api_atl_18
+      summary: "`POST /v1/unfreeze`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-18
+      x-strata-method: POST
+      x-strata-path: /v1/unfreeze
+      x-strata-auth: admin
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/unfreeze` | `{partition?}` | `{frozen:false}` or FreezeState; global needs admin"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/keys:
+    get:
+      operationId: api_atl_19
+      summary: "`GET /v1/keys`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-19
+      x-strata-method: GET
+      x-strata-path: /v1/keys
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET /v1/keys` | — | `[VirtualKey]` visible to principal"
+      x-strata-limits: []
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+    post:
+      operationId: api_atl_20
+      summary: "`POST /v1/keys`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-20
+      x-strata-method: POST
+      x-strata-path: /v1/keys
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST /v1/keys` | VirtualKey JSON + optional `rawKey` (hashed/returned once) | 201 VirtualKey; 400
+        validate; 403 scope"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/keys/{tenant}/{keyId}:
+    get:
+      operationId: api_atl_21
+      summary: "`GET/DELETE /v1/keys/{tenant}/{keyId}` or `/v1/keys/{keyId}`"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-21
+      x-strata-method: GET
+      x-strata-path: /v1/keys/{tenant}/{keyId}
+      x-strata-auth: authenticated
+      x-strata-mutation: false
+      x-strata-csrf: false
+      x-strata-source: "`GET/DELETE /v1/keys/{tenant}/{keyId}` or `/v1/keys/{keyId}` | — | Get key (read scope) or revoke
+        (operate); 404/403; CAS delete"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /v1/atlas/events:
+    post:
+      operationId: api_atl_22
+      summary: "`POST/GET /v1/atlas/events` (Doctor local timeline; Atlas emits POST to Doctor, UI/list GET with
+        `?workloadKey=&trigger=`)"
+      tags:
+        - ATL
+      x-strata-id: API-ATL-22
+      x-strata-method: POST
+      x-strata-path: /v1/atlas/events
+      x-strata-auth: authenticated
+      x-strata-mutation: true
+      x-strata-csrf: true
+      x-strata-source: "`POST/GET /v1/atlas/events` (Doctor local timeline; Atlas emits POST to Doctor, UI/list GET with
+        `?workloadKey=&trigger=`) | event JSON / query filters | Recorded decision timeline; 405/400 on bad method/body"
+      x-strata-limits: []
+      x-strata-smoke: false
+      x-strata-priority: P1
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /grpc/atlas/v1/AtlasControl:
+    post:
+      operationId: api_atl_23
+      summary: gRPC AtlasControl
+      tags:
+        - ATL
+      x-strata-id: API-ATL-23
+      x-strata-method: POST
+      x-strata-path: /grpc/atlas/v1/AtlasControl
+      x-strata-auth: auth
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: gRPC `AtlasControl` (`ReportSupply` bidirectional stream, `ReportGatewayUsage` stream, `AckPlan`) |
+        proto in `atlas/pkg/proto/atlas/v1/control.proto` | Placement plans / APIPoolPlan / acks
+      x-strata-smoke: false
+      x-strata-priority: P1
+      x-strata-protocol: grpc
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)
+  /{path}:
+    post:
+      operationId: api_atlgw_02
+      summary: Catch-all model API proxy
+      tags:
+        - ATLGW
+      x-strata-id: API-ATLGW-02
+      x-strata-method: POST
+      x-strata-path: /{path}
+      x-strata-auth: virtual-key
+      x-strata-mutation: true
+      x-strata-csrf: false
+      x-strata-source: "Any `/<path>` (model API proxy, catch-all) | `Authorization: Bearer <virtual-key>` | Resolves key;
+        reads body (max 32MiB); model extracted from body; enforces model allowlist, poolSets,
+        RPM/TPM/concurrency/budget limits; picks compatible pool; streams SSE responses; records usage;
+        failover/cooldown; error envelope codes `missing_api_key`, `invalid_api_key`, `model_not_allowed`,
+        `rate_limit_exceede"
+      x-strata-smoke: true
+      x-strata-priority: P0
+      responses:
+        default:
+          description: Documented contract response (see x-strata-source / API_CATALOG.md)

@@ -1,0 +1,117 @@
+# Optional in-cluster k6 Job. Run from a dedicated node/pod outside the SUT
+# worker nodes when available; in single-node kind it shares the node, so treat
+# loadgen CPU / dropped_iterations as part of every report.
+#
+# Create the scripts ConfigMap once:
+#   kubectl -n strata create configmap k6-load-scripts \
+#     --from-file=e2e/load/scenarios --from-file=e2e/load/lib --dry-run=client -o yaml | kubectl apply -f -
+# Pinned k6 image avoids silent CLI/version drift in CI.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: strata-k6-smoke
+  namespace: strata
+  labels:
+    app.kubernetes.io/name: strata-k6-load
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: strata-k6-load
+    spec:
+      restartPolicy: Never
+      # Prefer a control-plane/dedicated node when the cluster has one. In kind
+      # the control-plane node hosts the workloads too; that is recorded in the
+      # report and loadgen saturation is checked via dropped_iterations.
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      containers:
+        - name: k6
+          image: grafana/k6:1.4.0
+          imagePullPolicy: IfNotPresent
+          command: ["k6", "run", "--log-format", "raw", "--no-color", "/scripts/scenarios/smoke.js"]
+          env:
+            - name: PROFILE
+              value: smoke
+            - name: SCENARIO
+              value: smoke
+            - name: STRATA_E2E_DOMAIN
+              value: strata.local
+            - name: STRATA_LOAD_GUARDIAN_URL
+              value: http://guardian.strata.svc.cluster.local:8090
+            - name: STRATA_LOAD_DOCTOR_URL
+              value: http://doctor-query.strata.svc.cluster.local:18080
+            - name: STRATA_LOAD_MONOFS_URL
+              value: http://monofs-router.strata.svc.cluster.local:8080
+            - name: STRATA_LOAD_KESTREL_URL
+              value: http://kestrel.strata.svc.cluster.local:8080
+            - name: STRATA_LOAD_ATLAS_URL
+              value: http://atlasd.strata.svc.cluster.local:8088
+            - name: STRATA_LOAD_ATLAS_GATEWAY_URL
+              value: http://atlas-gateway.strata.svc.cluster.local:8080
+            - name: STRATA_LOAD_AGENT_URL
+              value: http://lagent-frontend.strata.svc.cluster.local:3000
+            - name: STRATA_LOAD_LB_URL
+              value: http://lb-edge.strata.svc.cluster.local:18081
+            - name: LOADGEN_POD
+              value: in-cluster-k6
+            - name: TESTID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: strata-secrets
+                  key: MONOFS_TOKEN
+            - name: GUARDIAN_ACCESS_POLICY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: strata-secrets
+                  key: MONOFS_TOKEN
+            - name: DOCTOR_BREAK_GLASS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: strata-secrets
+                  key: DOCTOR_BREAK_GLASS_TOKEN
+            - name: AGENT_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: strata-secrets
+                  key: AGENT_API_TOKEN
+            - name: ATLAS_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: strata-secrets
+                  key: ATLAS_TOKEN
+            - name: LB_EDGE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: strata-secrets
+                  key: MONOFS_TOKEN
+            # Kestrel/Guardian cookie-path scenarios need a browser session
+            # cookie; for in-cluster runs provide one through a Secret/CI
+            # variable, or rely on token/M2M endpoints where supported.
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            - name: results
+              mountPath: /results
+          workingDir: /results
+          resources:
+            requests:
+              cpu: 500m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 1Gi
+      volumes:
+        - name: scripts
+          configMap:
+            name: k6-load-scripts
+        - name: results
+          emptyDir: {}

@@ -105,6 +105,15 @@ data:
           httpHeaderName: X-Doctor-Tenant
         secureJsonData:
           httpHeaderValue: default
+      - name: Load Test Prometheus
+        uid: prometheus-load
+        type: prometheus
+        access: proxy
+        url: http://prometheus.strata.svc.cluster.local:9090
+        editable: false
+        jsonData:
+          timeInterval: 5s
+          timeout: "20s"
 ---
 apiVersion: apps/v1
 kind: Deployment

@@ -1,0 +1,1172 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Agent API",
+    "version": "1.0.0",
+    "description": "Generated from e2e/ui/API_CATALOG.md (source inventory until handwritten OpenAPI manifests replace it)."
+  },
+  "servers": [
+    {
+      "url": "http://{host}.strata.local",
+      "variables": {
+        "host": {
+          "default": "guardian"
+        }
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "AGT",
+      "description": "AGT endpoints"
+    }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "operationId": "api_agt_01",
+        "summary": "`GET /api/health`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-01",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/health",
+        "x-strata-auth": "public",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/health` | public | — | `{status:\"ok\", llm:\"connected | unknown\", version:\"0.1.0\"}` (never blocks on remote LLM)",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/ready": {
+      "get": {
+        "operationId": "api_agt_02",
+        "summary": "`GET /api/ready`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-02",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/ready",
+        "x-strata-auth": "public",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/ready` | public | — | 200 `{status:\"ready\",llm:\"connected\"}` or 503 degraded/unreachable",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/agent": {
+      "get": {
+        "operationId": "api_agt_03",
+        "summary": "`GET /api/agent`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-03",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/agent",
+        "x-strata-auth": "public",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/agent` | public | — | `{name, system_prompt, model, llm_mode}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "operationId": "api_agt_04",
+        "summary": "`GET /metrics`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-04",
+        "x-strata-method": "GET",
+        "x-strata-path": "/metrics",
+        "x-strata-auth": "public",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /metrics` | public | — | Prometheus metrics text",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/auth/status": {
+      "get": {
+        "operationId": "api_agt_05",
+        "summary": "`GET /api/auth/status`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-05",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/auth/status",
+        "x-strata-auth": "public",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/auth/status` | public | — | `AuthStatus`: `configured, authenticated, authenticated_as_user?, source, subject, expires_at, error, device_flow_available, browser_login_available?, token_url, issuer, public_base_url?`",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "get": {
+        "operationId": "api_agt_06",
+        "summary": "`GET /api/auth/login`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-06",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/auth/login",
+        "x-strata-auth": "public",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/auth/login` | public | `?next=<path>` | 302 to IdP authorization URL; 400 OIDC error",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/auth/callback": {
+      "get": {
+        "operationId": "api_agt_07",
+        "summary": "`GET /api/auth/callback`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-07",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/auth/callback",
+        "x-strata-auth": "public",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/auth/callback` | public | `?code=&state=&error=&error_description=` | 302 redirect to `next`/`/`; sets `lagent_sso` cookie; errors redirect `/?sso_error=...`",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/auth/device/start": {
+      "post": {
+        "operationId": "api_agt_08",
+        "summary": "`POST /api/auth/device/start`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-08",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/auth/device/start",
+        "x-strata-auth": "public",
+        "x-strata-mutation": true,
+        "x-strata-csrf": false,
+        "x-strata-source": "`POST /api/auth/device/start` | public | empty | Device flow `{user_code, verification_uri, verification_uri_complete, expires_in, interval}`; 400 error",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/auth/device/poll": {
+      "post": {
+        "operationId": "api_agt_09",
+        "summary": "`POST /api/auth/device/poll`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-09",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/auth/device/poll",
+        "x-strata-auth": "public",
+        "x-strata-mutation": true,
+        "x-strata-csrf": false,
+        "x-strata-source": "`POST /api/auth/device/poll` | public | `{device_code?}` | `{status:\"authorization_pending | slow_down | authorized | expired | denied\", interval?, subject?, expires_at?}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "api_agt_10",
+        "summary": "`POST /api/auth/logout`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-10",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/auth/logout",
+        "x-strata-auth": "public",
+        "x-strata-mutation": true,
+        "x-strata-csrf": false,
+        "x-strata-source": "`POST /api/auth/logout` | public | empty | `{status:\"ok\"}` clears cookie",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/settings": {
+      "get": {
+        "operationId": "api_agt_11",
+        "summary": "`GET /api/settings`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-11",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/settings",
+        "x-strata-auth": "cookie",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/settings` | auth | — | Full `AgentSettings` (LLM, Steve harness, workspace, Gemini, OpenCode, OIDC) with secrets masked / `*_set` booleans",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      },
+      "put": {
+        "operationId": "api_agt_12",
+        "summary": "`PUT /api/settings`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-12",
+        "x-strata-method": "PUT",
+        "x-strata-path": "/api/settings",
+        "x-strata-auth": "admin",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`PUT /api/settings` | admin or API token | Partial `AgentSettings` JSON | Validated settings; 422 on validation error; returns masked settings. Masks secrets when empty",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/agent/status": {
+      "get": {
+        "operationId": "api_agt_13",
+        "summary": "`GET /api/agent/status`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-13",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/agent/status",
+        "x-strata-auth": "public",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/agent/status` | auth | — | Personas, engines, workspace snapshot (`mount/overlay/router/mounted/socket/writable`), flags, public URLs, legacy agents, active",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/agent/models": {
+      "get": {
+        "operationId": "api_agt_14",
+        "summary": "`GET /api/agent/models`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-14",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/agent/models",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/agent/models` | auth | — | Models/profiles/local/opencode/hybrid/known_providers",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/agent/steve/harness": {
+      "get": {
+        "operationId": "api_agt_15",
+        "summary": "`GET /api/agent/steve/harness`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-15",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/agent/steve/harness",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/agent/steve/harness` | auth | — | `{harness, sim, runtime_telemetry}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/agent/steve/harness/reset": {
+      "post": {
+        "operationId": "api_agt_16",
+        "summary": "`POST /api/agent/steve/harness/reset`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-16",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/agent/steve/harness/reset",
+        "x-strata-auth": "admin",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/agent/steve/harness/reset` | admin | empty | `{ok:true, harness, sim}` reset to seed-v1, preserves SIM history",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/guardian/overview": {
+      "get": {
+        "operationId": "api_agt_17",
+        "summary": "`GET /api/guardian/overview`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-17",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/guardian/overview",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/guardian/overview` | auth (proxies Guardian M2M/legacy) | — | Guardian overview passthrough; 502 if unreachable",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/guardian/partitions": {
+      "get": {
+        "operationId": "api_agt_18",
+        "summary": "`GET /api/guardian/partitions`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-18",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/guardian/partitions",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/guardian/partitions` | auth | — | Guardian partitions passthrough",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/guardian/partitions/{name}": {
+      "get": {
+        "operationId": "api_agt_19",
+        "summary": "`GET /api/guardian/partitions/{name}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-19",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/guardian/partitions/{name}",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/guardian/partitions/{name}` | auth | — | Guardian partition detail passthrough",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/media/generated/{filename}": {
+      "get": {
+        "operationId": "api_agt_20",
+        "summary": "`GET /api/media/generated/{filename}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-20",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/media/generated/{filename}",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/media/generated/{filename}` | auth | — | File response from `/data/generated`; 400 invalid path/filename; 404",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/sessions": {
+      "get": {
+        "operationId": "api_agt_21",
+        "summary": "`GET /api/sessions`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-21",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/sessions",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/sessions` | auth | — | `[{id,title,created_at,updated_at,active_persona?}]`",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      },
+      "post": {
+        "operationId": "api_agt_22",
+        "summary": "`POST /api/sessions`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-22",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/sessions",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/sessions` | auth | empty | `{id,title}` new session (default title `New Chat`)",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/sessions/{id}": {
+      "get": {
+        "operationId": "api_agt_23",
+        "summary": "`GET /api/sessions/{id}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-23",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/sessions/{id}",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/sessions/{id}` | auth | — | Session with `messages[]` (`id,role,content,persona?,metadata?,created_at`); 404",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "api_agt_24",
+        "summary": "`DELETE /api/sessions/{id}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-24",
+        "x-strata-method": "DELETE",
+        "x-strata-path": "/api/sessions/{id}",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`DELETE /api/sessions/{id}` | auth | — | `{ok:true}`; clears drafts/approvals; 404",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "api_agt_25",
+        "summary": "`PATCH /api/sessions/{id}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-25",
+        "x-strata-method": "PATCH",
+        "x-strata-path": "/api/sessions/{id}",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`PATCH /api/sessions/{id}` | auth | `{title}` | Updated `{id,title}`; 404; empty title validation by service",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/chat": {
+      "post": {
+        "operationId": "api_agt_26",
+        "summary": "`POST /api/chat`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-26",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/chat",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/chat` | auth | `ChatRequest`: `{message, session_id?, persona?}` (persona: auto/assistant/otto/steve) | `{session_id, persona, engine, message:{role:\"assistant\",content}, verdict?, approval_required?}` synchronous turn",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/ws/chat": {
+      "get": {
+        "operationId": "api_agt_27",
+        "summary": "`WS /ws/chat`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-27",
+        "x-strata-method": "GET",
+        "x-strata-path": "/ws/chat",
+        "x-strata-auth": "bearer",
+        "x-strata-mutation": true,
+        "x-strata-csrf": false,
+        "x-strata-source": "`WS /ws/chat` | API token `?token=`, Authorization Bearer, or `lagent_sso` cookie | JSON frames (see §5.3) | Bidirectional stream",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "x-strata-protocol": "websocket",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/nightwatch/overview": {
+      "get": {
+        "operationId": "api_agt_28",
+        "summary": "`GET /api/nightwatch/overview`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-28",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/nightwatch/overview",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/nightwatch/overview` | `GET /v1/overview` | — | `{available,mode,enabled,assignments,open_incidents,investigating,handed_off,escalated,resolved,last_poll_at,last_error}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/nightwatch/brief": {
+      "get": {
+        "operationId": "api_agt_29",
+        "summary": "`GET /api/nightwatch/brief`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-29",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/nightwatch/brief",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/nightwatch/brief` | `GET /v1/brief` | `?since=<ISO>&user=` | `{available,generated_at,since,counts{incidents,resolved,handed_off,escalated,failed,recommendations},partitions[],incidents[],notable_events[]}`; 400 invalid since",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/nightwatch/assignments": {
+      "get": {
+        "operationId": "api_agt_30",
+        "summary": "`GET /api/nightwatch/assignments`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-30",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/nightwatch/assignments",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/nightwatch/assignments` | `GET /v1/assignments` | — | `{available,assignments[]}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/nightwatch/incidents": {
+      "get": {
+        "operationId": "api_agt_31",
+        "summary": "`GET /api/nightwatch/incidents`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-31",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/nightwatch/incidents",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/nightwatch/incidents` | `GET /v1/incidents` | `?status=&partition=&limit=1..200 (default 50)` | `{available?,incidents[]}` scoped",
+        "x-strata-limits": [
+          "1.."
+        ],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/nightwatch/incidents/{id}": {
+      "get": {
+        "operationId": "api_agt_32",
+        "summary": "`GET /api/nightwatch/incidents/{id}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-32",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/nightwatch/incidents/{id}",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/nightwatch/incidents/{id}` | `GET /v1/incidents/{id}` | — | Incident detail; 404",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/nightwatch/incidents/{id}/reinvestigate": {
+      "post": {
+        "operationId": "api_agt_33",
+        "summary": "`POST /api/nightwatch/incidents/{id}/reinvestigate`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-33",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/nightwatch/incidents/{id}/reinvestigate",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/nightwatch/incidents/{id}/reinvestigate` | `POST /v1/incidents/{id}/reinvestigate` | — | Updated detail; 404; 503 investigator not initialized",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/nightwatch/activity": {
+      "get": {
+        "operationId": "api_agt_34",
+        "summary": "`GET /api/nightwatch/activity`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-34",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/nightwatch/activity",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/nightwatch/activity` | `GET /v1/activity` | `?since=&partition=&limit=1..500` | `{activity[]}`",
+        "x-strata-limits": [
+          "500",
+          "1.."
+        ],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/nightwatch/incidents/{id}/chat": {
+      "post": {
+        "operationId": "api_agt_35",
+        "summary": "`POST /api/nightwatch/incidents/{id}/chat`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-35",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/nightwatch/incidents/{id}/chat",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/nightwatch/incidents/{id}/chat` | (agent-local, uses direct GET incident) | — | `{session_id,title,prompt}` creates Chat session; 404 incident; 503 not configured",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/v1/investigations": {
+      "post": {
+        "operationId": "api_agt_36",
+        "summary": "—",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-36",
+        "x-strata-method": "POST",
+        "x-strata-path": "/v1/investigations",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "— | `POST /v1/investigations` | body `{incident:{partition,...}, alerts:[...], deadlineSeconds?}` + partition header | Investigate on demand; 400/403/503/504",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/v1/incidents/{id}/improvements/{improvementId}/session": {
+      "post": {
+        "operationId": "api_agt_37",
+        "summary": "—",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-37",
+        "x-strata-method": "POST",
+        "x-strata-path": "/v1/incidents/{id}/improvements/{improvementId}/session",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "— | `POST /v1/incidents/{id}/improvements/{improvementId}/session` | `{session_id}` | Marks improvement handoff; 400 missing session_id; 404",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/agent/proposal": {
+      "post": {
+        "operationId": "api_agt_38",
+        "summary": "`POST /api/agent/proposal`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-38",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/agent/proposal",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/agent/proposal` | — | `{incident_id, incident_title?, partition?, severity?, summary?, alertname?, labels?, improvement:{id?,title,category?,rationale?,proposed_change,target?,confidence?}}` | `{session_id,status:\"started\"}`; 400 missing title/proposed_change or >8000 chars; spawns background Steve turn and marks handoff",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/healthz": {
+      "get": {
+        "operationId": "api_agt_39",
+        "summary": "—",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-39",
+        "x-strata-method": "GET",
+        "x-strata-path": "/healthz",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "— | Nightwatch health `GET /healthz`, `/ready`, `/v1/health` | — | `{status,mode,enabled,started_at,last_poll_at,last_error,iterations,store_ready}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/skills": {
+      "get": {
+        "operationId": "api_agt_40",
+        "summary": "`GET /api/skills`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-40",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/skills",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/skills` | auth | — | `{skills:[{name,description,mode,llm_profile,model,temperature,max_rounds,tools,mutating,allow_spawn,source_dir,readonly}]}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/skills/catalog/tools": {
+      "get": {
+        "operationId": "api_agt_41",
+        "summary": "`GET /api/skills/catalog/tools`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-41",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/skills/catalog/tools",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/skills/catalog/tools` | auth | — | `{categories:{<cat>:[{name,description,mutating}]}}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": true,
+        "x-strata-priority": "P0",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/skills/{name}": {
+      "get": {
+        "operationId": "api_agt_42",
+        "summary": "`GET /api/skills/{name}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-42",
+        "x-strata-method": "GET",
+        "x-strata-path": "/api/skills/{name}",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": false,
+        "x-strata-csrf": false,
+        "x-strata-source": "`GET /api/skills/{name}` | auth | — | Full skill incl. `body`, `raw`, `readonly`; 404",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      },
+      "put": {
+        "operationId": "api_agt_45",
+        "summary": "`PUT /api/skills/{name}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-45",
+        "x-strata-method": "PUT",
+        "x-strata-path": "/api/skills/{name}",
+        "x-strata-auth": "admin",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`PUT /api/skills/{name}` | admin | `{content:\"<SKILL.md>\"}` | `{name,raw,readonly,...metadata}`; 403 readonly; 422 invalid",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "api_agt_46",
+        "summary": "`DELETE /api/skills/{name}`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-46",
+        "x-strata-method": "DELETE",
+        "x-strata-path": "/api/skills/{name}",
+        "x-strata-auth": "admin",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`DELETE /api/skills/{name}` | admin | — | `{deleted:true,name}`; 403 readonly; 404",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/skills/validate": {
+      "post": {
+        "operationId": "api_agt_43",
+        "summary": "`POST /api/skills/validate`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-43",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/skills/validate",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/skills/validate` | auth | `{content:\"<SKILL.md>\"}` | `{valid,errors[],warnings[],parsed?}`",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/skills/generate": {
+      "post": {
+        "operationId": "api_agt_44",
+        "summary": "`POST /api/skills/generate`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-44",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/skills/generate",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/skills/generate` | auth | `{goal, mode?, llm_profile?, model?, include_tools?[]}` | `{content, validation:{valid,errors,warnings}}`; 422 goal required",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/skills/{name}/test": {
+      "post": {
+        "operationId": "api_agt_47",
+        "summary": "`POST /api/skills/{name}/test`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-47",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/skills/{name}/test",
+        "x-strata-auth": "authenticated",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/skills/{name}/test` | auth | `{prompt, llm_profile?, model?, max_rounds?}` | `{agent_id,profile?,model?,summary?,allowed_tools?,errors?,error?}`; 404/422",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    },
+    "/api/agent/skills/reload": {
+      "post": {
+        "operationId": "api_agt_48",
+        "summary": "`POST /api/agent/skills/reload`",
+        "tags": [
+          "AGT"
+        ],
+        "x-strata-id": "API-AGT-48",
+        "x-strata-method": "POST",
+        "x-strata-path": "/api/agent/skills/reload",
+        "x-strata-auth": "admin",
+        "x-strata-mutation": true,
+        "x-strata-csrf": true,
+        "x-strata-source": "`POST /api/agent/skills/reload` | admin | empty | Reload skills from disk",
+        "x-strata-limits": [],
+        "x-strata-smoke": false,
+        "x-strata-priority": "P1",
+        "responses": {
+          "default": {
+            "description": "Documented contract response (see x-strata-source / API_CATALOG.md)"
+          }
+        }
+      }
+    }
+  }
+}
