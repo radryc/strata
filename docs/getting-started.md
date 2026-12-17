@@ -49,8 +49,11 @@ Add the local hostnames to `/etc/hosts`:
 
 ```bash
 echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
+  agent.strata.local lb.strata.local fcb.strata.local \
   grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
-  atlas.strata.local atlas-gateway.strata.local" \
+  atlas.strata.local atlas-gateway.strata.local \
+  3000.lb.strata.local 8080.lb.strata.local 8082.lb.strata.local 8083.lb.strata.local \
+  8090.lb.strata.local 9090.lb.strata.local 18080.lb.strata.local 28088.lb.strata.local" \
   | sudo tee -a /etc/hosts
 ```
 
@@ -66,6 +69,10 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 | <http://doctor.strata.local/atlas> | Doctor UI | Authentik SSO |
 | <http://kestrel.strata.local> | Kestrel | Authentik SSO |
 | <http://guardian.strata.local> | Guardian UI | Direct |
+| <http://agent.strata.local> | Agent UI | Authentik OIDC / token |
+| <http://lb.strata.local> | LB Edge dashboard | Direct (local) |
+| <http://fcb.strata.local> | FCB on-call console | Authentik SSO |
+| `<port>.lb.strata.local` | App behind LB Edge port | Varies by app |
 | <http://atlas.strata.local> | Atlas API | `ATLAS_TOKEN` / OIDC |
 | <http://grafana.strata.local> | Grafana | `admin` / password from `strata-secrets` |
 

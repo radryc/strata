@@ -431,8 +431,11 @@ Add the hosts once:
 
 ```bash
 echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
-  agent.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
-  atlas.strata.local atlas-gateway.strata.local" \
+  agent.strata.local lb.strata.local fcb.strata.local \
+  grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
+  atlas.strata.local atlas-gateway.strata.local \
+  3000.lb.strata.local 8080.lb.strata.local 8082.lb.strata.local 8083.lb.strata.local \
+  8090.lb.strata.local 9090.lb.strata.local 18080.lb.strata.local 28088.lb.strata.local" \
   | sudo tee -a /etc/hosts
 ```
 
@@ -444,8 +447,12 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 | <http://atlas.strata.local> | `ATLAS_TOKEN` / OIDC (when `atlas.enabled=true`) |
 | <http://atlas-gateway.strata.local> | `sk-strata-...` virtual key (when enabled) |
 | <http://kestrel.strata.local> | Authentik SSO |
-| <http://grafana.strata.local> | Authentik SSO; local fallback `admin` / `GRAFANA_ADMIN_PASSWORD` |
 | <http://guardian.strata.local> | read-only UI |
+| <http://lb.strata.local> | LB Edge dashboard (registry routes via `lb-edge`) |
+| <http://fcb.strata.local> | FCB on-call console (Authentik SSO) |
+| <http://agent.strata.local> | Agent UI |
+| `<port>.lb.strata.local` | App behind LB Edge external port (e.g. `3000`, `8082`) |
+| <http://grafana.strata.local> | Authentik SSO; local fallback `admin` / `GRAFANA_ADMIN_PASSWORD` |
 | <http://prometheus.strata.local> | none |
 
 Log in at Authentik first, then open MonoFS/Doctor/Kestrel/Grafana; the
@@ -482,8 +489,10 @@ See `deploy/helm/strata/values.yaml`. The important knobs:
 | `monofs.storageClassName`, `storageSize`, `searchStorageSize` | Storage class and sizes (`""` = cluster default) |
 | `monofs.logquery.enabled` | DuckDB sidecar; works on amd64 and arm64 |
 | `features.search`, `features.prefetch*`, `valkey.enabled` | Feature toggles (on by default) |
-| `lb.*` | lb-edge drain store, KVS address, OIDC |
+| `lb.*` | lb-edge drain store, KVS address, OIDC, `host` (default `lb.strata.local`), and `portHosts` for `<port>.lb.strata.local` ingress rules |
 | `lb.registryUrl` | Registry URL for Guardian's Traffic inventory; empty uses the chart `lb-edge` Service |
+| `fcb.enabled`, `fcb.host`, `fcb.externalPort`, `fcb.storageSize` | FCB (`fcm-bridge`) notification receiver / on-call console partition, ingress host (default `fcb.strata.local`), LB external port (default `8082`), and state PVC size |
+| `fcb.serviceAccountJson` | FCM HTTP v1 service-account JSON; pass with `--set-file fcb.serviceAccountJson=path/to/sa.json`. Also settable via `STRATA_FCB_SERVICE_ACCOUNT_JSON` for `strata up` |
 | `guardian.requireUiAuth` | Require Guardian UI/API authentication (default `false` for the local chart; set `true` with OIDC in production) |
 | `agent.llm.baseUrl`, `agent.llm.model` | OpenAI-compatible LLM endpoint |
 | `legacyObservability.enabled` | Push the legacy-observability partition (k8s-top, Prometheus, Grafana); deprecated alias `coreSre.enabled` |

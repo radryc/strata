@@ -98,6 +98,15 @@ done
 
 build "lb-edge" --build-context "kvs=$WORKSPACE/kvs" --build-context "monofs=$WORKSPACE/monofs" \
   -t "$REGISTRY/lb-edge:$TAG" "$WORKSPACE/lb"
+# FCB (fcm-bridge) lives in the internal notfify companion checkout. Build it
+# when present; otherwise the loader skips it with a warning.
+if [ -d "$WORKSPACE/notfify/fcm-bridge" ]; then
+  build "fcm-bridge" -t "$REGISTRY/fcm-bridge:$TAG" "$WORKSPACE/notfify/fcm-bridge"
+elif [ "${STRATA_SKIP_BUILD:-0}" = "1" ] && docker image inspect "$REGISTRY/fcm-bridge:$TAG" >/dev/null 2>&1; then
+  echo "==> using existing $REGISTRY/fcm-bridge:$TAG (skip build)"
+else
+  echo "warning: missing sibling checkout: $WORKSPACE/notfify/fcm-bridge; skipping fcm-bridge image" >&2
+fi
 build "kestrel" -t "$REGISTRY/kestrel:$TAG" "$WORKSPACE/kestrel"
 build "k8s-top" -t "$REGISTRY/k8s-top:$TAG" "$WORKSPACE/k8s-top"
 build "s3-emulator" -f "$ROOT/deploy/s3-emulator/Dockerfile" \
@@ -120,7 +129,7 @@ IMAGES=(
   monofs-server monofs-router monofs-fetcher monofs-search monofs-logquery monofs-client monofs-backup
   guardiand guardian-pusher-k8s guardian-chaos guardian-runbook
   doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost
-  lb-edge kestrel k8s-top s3-emulator lagent-frontend lagent-backend strata-bootstrap
+  lb-edge fcm-bridge kestrel k8s-top s3-emulator lagent-frontend lagent-backend strata-bootstrap
   atlasd atlas-agent atlas-gateway
 )
 

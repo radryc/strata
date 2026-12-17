@@ -132,11 +132,11 @@ spec:
             - name: AGENT_OIDC_TOKEN_URL
               value: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
             - name: AGENT_OIDC_AUTHORIZATION_URL
-              value: http://127.0.0.1:29020/application/o/authorize/
+              value: {{ .Values.auth.oidc.authUrl | quote }}
             - name: AGENT_OIDC_DEVICE_AUTHORIZATION_URL
               value: http://authentik.authentik.svc.cluster.local:9000/application/o/device/
             - name: AGENT_OIDC_REDIRECT_URL
-              value: http://localhost:3000/api/auth/callback
+              value: {{ printf "http://%s/api/auth/callback" (.Values.agent.host | default "agent.strata.local") | quote }}
             - name: AGENT_OIDC_CLIENT_ID
               value: monofs
             - name: AGENT_OIDC_CLIENT_SECRET
@@ -146,7 +146,7 @@ spec:
             - name: AGENT_OIDC_SCOPE
               value: openid email profile offline_access
             - name: AGENT_OIDC_PUBLIC_BASE_URL
-              value: http://127.0.0.1:29020
+              value: {{ printf "http://%s" (.Values.authentik.host | default "authentik.strata.local") | quote }}
             - name: OTEL_ENABLED
               value: "true"
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
