@@ -127,6 +127,25 @@ spec:
             - name: AGENT_SESSION_SECRET
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: AGENT_SESSION_SECRET }
+            - name: AGENT_TERMINAL_ENABLED
+              value: {{ .Values.agent.terminal.enabled | quote }}
+            - name: AGENT_TERMINAL_REQUIRE_SANDBOX
+              value: {{ .Values.agent.terminal.requireSandbox | quote }}
+            - name: AGENT_TERMINAL_SANDBOX_RO_URL
+              value: {{ printf "http://lagent-sandbox.%s.svc.cluster.local:8098" .Release.Namespace | quote }}
+            - name: AGENT_TERMINAL_SANDBOX_RW_URL
+              value: {{ printf "http://lagent-sandbox.%s.svc.cluster.local:8099" .Release.Namespace | quote }}
+            - name: AGENT_TERMINAL_SANDBOX_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: AGENT_TERMINAL_SANDBOX_TOKEN }
+            - name: AGENT_TERMINAL_DEFAULT_NETWORK
+              value: {{ .Values.agent.terminal.defaultNetwork | quote }}
+            - name: AGENT_TERMINAL_EGRESS_PROXY_URL
+              value: {{ .Values.agent.terminal.egressProxyUrl | quote }}
+            - name: AGENT_TERMINAL_DOCTOR_ADMIN_FALLBACK
+              value: {{ .Values.agent.terminal.doctorAdminFallback | quote }}
+            - name: AGENT_TERMINAL_DOCTOR_RESTRICTED_RO
+              value: {{ .Values.agent.terminal.doctorRestrictedRo | quote }}
             - name: AGENT_OIDC_ISSUER
               value: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
             - name: AGENT_OIDC_TOKEN_URL
@@ -345,4 +364,314 @@ spec:
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 500m, memory: 256Mi }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lagent-backend-egress
+  namespace: {{ .Release.Namespace }}
+  labels: { app: lagent-backend }
+spec:
+  podSelector:
+    matchLabels: { app: lagent-backend }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports:
+        - { protocol: TCP, port: 8090 }
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - podSelector:
+            matchLabels: { app: lagent-sandbox }
+      ports:
+        - { protocol: TCP, port: 8098 }
+        - { protocol: TCP, port: 8099 }
+    - to:
+        - namespaceSelector: {}
+          podSelector: {}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+              - 169.254.0.0/16
+      ports:
+        - { protocol: TCP, port: 80 }
+        - { protocol: TCP, port: 443 }
+        - { protocol: TCP, port: 11434 }
+{{- if .Values.agent.terminal.enabled }}
+{{- $mountMode := .Values.agent.terminal.mountMode | default "fuse-sidecar" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lagent-sandbox
+  namespace: {{ .Release.Namespace }}
+  labels: { app: lagent-sandbox }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: lagent-sandbox
+  namespace: {{ .Release.Namespace }}
+  labels: { app: lagent-sandbox }
+spec:
+  selector: { app: lagent-sandbox }
+  ports:
+    - { name: ro, port: 8098, targetPort: http-ro }
+    - { name: rw, port: 8099, targetPort: http-rw }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lagent-sandbox
+  namespace: {{ .Release.Namespace }}
+  labels: { app: lagent-sandbox }
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: lagent-sandbox }
+  template:
+    metadata:
+      labels: { app: lagent-sandbox }
+    spec:
+      serviceAccountName: lagent-sandbox
+      automountServiceAccountToken: false
+      shareProcessNamespace: false
+      securityContext:
+        {{- if ne $mountMode "fuse-sidecar" }}
+        runAsNonRoot: true
+        fsGroup: 10001
+        {{- end }}
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        {{- if eq $mountMode "fuse-sidecar" }}
+        - name: monofs-mounter
+          image: {{ .Values.images.registry }}/lagent-monofs-mounter:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: MONOFS_MOUNTER_MODE
+              value: fuse
+            - name: MONOFS_ROUTER
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: MONOFS_MOUNT
+              value: /workspace
+            - name: MONOFS_OVERLAY
+              value: /data/monofs-overlay
+            - name: MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: MONOFS_PQ_SIGNING_KEY_JSON
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.pqSecretName" . }}, key: client-signing.json, optional: true }
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - { name: workspace, mountPath: /workspace, mountPropagation: Bidirectional }
+            - { name: monofs-overlay, mountPath: /data/monofs-overlay }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+        {{- else if eq $mountMode "restricted-headless" }}
+        - name: monofs-mounter
+          image: {{ .Values.images.registry }}/lagent-monofs-mounter:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: MONOFS_MOUNTER_MODE
+              value: headless
+            - name: MONOFS_ROUTER
+              value: monofs-router.{{ .Release.Namespace }}.svc.cluster.local:9090
+            - name: MONOFS_MOUNT
+              value: /workspace
+            - name: MONOFS_OVERLAY
+              value: /data/monofs-overlay
+            - name: MONOFS_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: MONOFS_TOKEN }
+            - name: MONOFS_PQ_SIGNING_KEY_JSON
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.pqSecretName" . }}, key: client-signing.json, optional: true }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - { name: workspace, mountPath: /workspace }
+            - { name: monofs-overlay, mountPath: /data/monofs-overlay }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 512Mi }
+        {{- end }}
+        - name: sandbox-ro
+          image: {{ .Values.images.registry }}/lagent-sandbox:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["python3", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8098"]
+          ports:
+            - { name: http-ro, containerPort: 8098 }
+          env:
+            - name: SANDBOX_WORKSPACE_DIR
+              value: /workspace
+            - name: SANDBOX_WORKSPACE_MODE
+              value: ro
+            - name: SANDBOX_AUTH_REQUIRED
+              value: "true"
+            - name: SANDBOX_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: AGENT_TERMINAL_SANDBOX_TOKEN }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+              readOnly: true
+              {{- if eq $mountMode "fuse-sidecar" }}
+              mountPropagation: HostToContainer
+              {{- end }}
+            - { name: tmp-ro, mountPath: /tmp }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http-ro }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http-ro }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 1Gi }
+        - name: sandbox-rw
+          image: {{ .Values.images.registry }}/lagent-sandbox:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command: ["python3", "-m", "uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8099"]
+          ports:
+            - { name: http-rw, containerPort: 8099 }
+          env:
+            - name: SANDBOX_WORKSPACE_DIR
+              value: /workspace
+            - name: SANDBOX_WORKSPACE_MODE
+              value: rw
+            - name: SANDBOX_AUTH_REQUIRED
+              value: "true"
+            - name: SANDBOX_AUTH_TOKEN
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: AGENT_TERMINAL_SANDBOX_TOKEN }
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: workspace
+              mountPath: /workspace
+              readOnly: false
+              {{- if eq $mountMode "fuse-sidecar" }}
+              mountPropagation: HostToContainer
+              {{- end }}
+            - { name: tmp-rw, mountPath: /tmp }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http-rw }
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http-rw }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 1Gi }
+      volumes:
+        - name: workspace
+          {{- if eq $mountMode "restricted-csi" }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.agent.terminal.pvcName | default "monofs-workspace" }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp-ro
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+        - name: tmp-rw
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi
+        {{- if ne $mountMode "restricted-csi" }}
+        - name: monofs-overlay
+          emptyDir: {}
+        {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lagent-sandbox-isolation
+  namespace: {{ .Release.Namespace }}
+  labels: { app: lagent-sandbox }
+spec:
+  podSelector:
+    matchLabels: { app: lagent-sandbox }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: lagent-backend }
+      ports:
+        - { protocol: TCP, port: 8098 }
+        - { protocol: TCP, port: 8099 }
+  egress:
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: { app: monofs-router }
+    - to:
+        - podSelector:
+            matchLabels: { app: lagent-egress-proxy }
+      ports:
+        - { protocol: TCP, port: 3128 }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+      ports:
+        - { protocol: TCP, port: 80 }
+        - { protocol: TCP, port: 443 }
+{{- end }}
 {{- end }}

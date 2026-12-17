@@ -373,6 +373,16 @@ agent:
     # Any OpenAI-compatible endpoint. The agent starts even if it is down.
     baseUrl: http://host.docker.internal:11434
     model: llama3.1
+  terminal:
+    enabled: true
+    requireSandbox: true
+    # fuse-sidecar (kind / standard K8s), restricted-csi, or restricted-headless
+    mountMode: fuse-sidecar
+    pvcName: monofs-workspace
+    defaultNetwork: egress
+    egressProxyUrl: ""
+    doctorAdminFallback: true
+    doctorRestrictedRo: true
 
 fcb:
   # FCB (fcm-bridge) mobile notification receiver / on-call console.
@@ -514,6 +524,7 @@ secrets:
   lbOidcClientSecret: ""
   agentApiToken: ""
   agentSessionSecret: ""
+  agentTerminalSandboxToken: ""
   nightwatchProxyToken: ""
   doctorSentinelFcbWebhookSecret: ""
   grafanaAdminPassword: ""

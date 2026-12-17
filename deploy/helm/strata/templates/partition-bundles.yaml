@@ -68,17 +68,22 @@ Guardian, secrets, ingress).
 {{- end }}
 
 {{- if .Values.agent.enabled }}
+{{- $agentProbes := list
+  (dict "name" "lagent-backend" "type" "http" "url" (printf "http://lagent-backend.%s.svc.cluster.local:8090/api/health" $ns))
+  (dict "name" "lagent-nightwatch" "type" "tcp" "address" (printf "lagent-nightwatch.%s.svc.cluster.local" $ns) "port" 8091)
+  (dict "name" "lagent-frontend" "type" "http" "url" (printf "http://lagent-frontend.%s.svc.cluster.local:3000/" $ns))
+-}}
+{{- if .Values.agent.terminal.enabled }}
+{{- $agentProbes = append $agentProbes (dict "name" "lagent-sandbox-ro" "type" "http" "url" (printf "http://lagent-sandbox.%s.svc.cluster.local:8098/healthz" $ns)) -}}
+{{- $agentProbes = append $agentProbes (dict "name" "lagent-sandbox-rw" "type" "http" "url" (printf "http://lagent-sandbox.%s.svc.cluster.local:8099/healthz" $ns)) -}}
+{{- end }}
 {{ include "strata.partitionBundle" (dict
   "name" "agent"
   "role" "assistance"
   "root" .
   "namespace" $ns
   "payloadNamespace" $ns
-  "probes" (list
-    (dict "name" "lagent-backend" "type" "http" "url" (printf "http://lagent-backend.%s.svc.cluster.local:8090/api/health" $ns))
-    (dict "name" "lagent-nightwatch" "type" "tcp" "address" (printf "lagent-nightwatch.%s.svc.cluster.local" $ns) "port" 8091)
-    (dict "name" "lagent-frontend" "type" "http" "url" (printf "http://lagent-frontend.%s.svc.cluster.local:3000/" $ns))
-  )
+  "probes" $agentProbes
 ) }}
 {{- end }}
 

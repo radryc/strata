@@ -116,6 +116,11 @@ build "lagent-frontend" -t "$REGISTRY/lagent-frontend:$TAG" "$WORKSPACE/agent/fr
 build "lagent-backend" --build-context "prefetcher=$WORKSPACE/prefetcher" \
   --build-arg "MONOFS_CLIENT_IMAGE=$REGISTRY/monofs-client:$TAG" \
   -t "$REGISTRY/lagent-backend:$TAG" "$WORKSPACE/agent/backend"
+build "lagent-sandbox" -t "$REGISTRY/lagent-sandbox:$TAG" "$WORKSPACE/agent/sandbox"
+build "lagent-monofs-mounter" \
+  --build-arg "MONOFS_CLIENT_IMAGE=$REGISTRY/monofs-client:$TAG" \
+  -f "$WORKSPACE/agent/sandbox/Dockerfile.mounter" \
+  -t "$REGISTRY/lagent-monofs-mounter:$TAG" "$WORKSPACE/agent/sandbox"
 
 # The bootstrap image ships guardianctl + the legacy-observability and platform partition bundles. The repo
 # Dockerfile expects the public checkout at the build-context root; adapt the
@@ -129,7 +134,7 @@ IMAGES=(
   monofs-server monofs-router monofs-fetcher monofs-search monofs-logquery monofs-client monofs-backup
   guardiand guardian-pusher-k8s guardian-chaos guardian-runbook
   doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost
-  lb-edge fcm-bridge kestrel k8s-top s3-emulator lagent-frontend lagent-backend strata-bootstrap
+  lb-edge fcm-bridge kestrel k8s-top s3-emulator lagent-frontend lagent-backend lagent-sandbox lagent-monofs-mounter strata-bootstrap
   atlasd atlas-agent atlas-gateway
 )
 
