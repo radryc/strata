@@ -51,7 +51,7 @@ spec:
               value: {{ .Values.fcb.defaultTopic | default "doctor-alerts" | quote }}
             - name: FCM_SERVICE_ACCOUNT_JSON
               valueFrom:
-                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: FCM_SERVICE_ACCOUNT_JSON }
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: FCM_SERVICE_ACCOUNT_JSON, optional: true }
             - name: DOCTOR_WEBHOOK_SECRET
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET }

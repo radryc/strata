@@ -105,6 +105,10 @@ data:
             - matching_mode: strict
               url: "http://127.0.0.1:3000/api/auth/callback"
             - matching_mode: strict
+              url: "http://agent.strata.local/api/auth/callback"
+            - matching_mode: strict
+              url: "http://3000.lb.strata.local/api/auth/callback"
+            - matching_mode: strict
               url: "http://localhost:8083/auth/callback"
             - matching_mode: strict
               url: "http://127.0.0.1:8083/auth/callback"

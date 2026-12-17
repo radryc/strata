@@ -53,6 +53,29 @@ func main() {
 	}
 }
 
+// resolveFCBServiceAccount returns the GCP service-account JSON used by the
+// FCB (fcm-bridge) partition. Explicit paths win; otherwise common workspace
+// and home locations are checked. An empty result leaves FCM delivery on the
+// metadata-server fallback while the console still starts.
+func resolveFCBServiceAccount() string {
+	if p := strings.TrimSpace(os.Getenv("STRATA_FCB_SERVICE_ACCOUNT_JSON")); p != "" {
+		return p
+	}
+	candidates := []string{
+		filepath.Join("..", "stratatools", "partitions", "shared", "secrets", "doctor-fcm-bridge-sa"),
+		filepath.Join("..", "notfify", "fcm-bridge", "service-account.json"),
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		candidates = append(candidates, filepath.Join(home, ".strata", "fcm-bridge-sa.json"))
+	}
+	for _, p := range candidates {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p
+		}
+	}
+	return ""
+}
+
 // resolveOIDCClientSecret returns the existing OIDC client secret from the
 // Helm release if present, otherwise a fresh high-entropy random value.
 func resolveOIDCClientSecret(namespace string, t target) (string, error) {
@@ -314,6 +337,11 @@ func cmdUp(args []string) error {
 			"--set-string", "authentik.oidcClientSecret="+secret,
 		)
 	}
+	if fcbSA := resolveFCBServiceAccount(); fcbSA != "" {
+		helmArgs = append(helmArgs, "--set-file", "fcb.serviceAccountJson="+fcbSA)
+	} else {
+		fmt.Println("note: no FCB service-account JSON found; set STRATA_FCB_SERVICE_ACCOUNT_JSON to enable FCM delivery (console still starts)")
+	}
 	if *pqRequireCommitSig {
 		helmArgs = append(helmArgs, "--set", "monofs.pqRequireCommitSig=true")
 	}
@@ -402,7 +430,7 @@ func cmdUp(args []string) error {
 
 	fmt.Println("\nStrata installed.")
 	if t.cluster == "kind" {
-		hosts := "guardian.strata.local monofs.strata.local doctor.strata.local agent.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local"
+		hosts := "guardian.strata.local monofs.strata.local doctor.strata.local agent.strata.local lb.strata.local fcb.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local 3000.lb.strata.local 8080.lb.strata.local 8082.lb.strata.local 8083.lb.strata.local 8090.lb.strata.local 9090.lb.strata.local 18080.lb.strata.local 28088.lb.strata.local"
 		if *atlasEnabled {
 			hosts += " atlas.strata.local"
 			if *atlasGateway {

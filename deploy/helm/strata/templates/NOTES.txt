@@ -22,6 +22,16 @@ Ingress:
 {{- if .Values.kestrel.enabled }}
   http://{{ .Values.kestrel.host }} -> Kestrel (OIDC via Authentik)
 {{- end }}
+{{- if .Values.lb.enabled }}
+{{- $lbHost := .Values.lb.host | default "lb.strata.local" }}
+  http://{{ $lbHost }} -> lb-edge:18081 (LB Edge dashboard)
+{{- range $port := .Values.lb.portHosts }}
+  http://{{ $port }}.{{ $lbHost }} -> lb-edge:{{ $port }}
+{{- end }}
+{{- end }}
+{{- if .Values.fcb.enabled }}
+  http://{{ .Values.fcb.host | default "fcb.strata.local" }} -> fcm-bridge:8080 (FCB on-call console)
+{{- end }}
 {{- if .Values.atlas.enabled }}
   http://{{ .Values.atlas.host }} -> atlasd (Atlas capacity API; Doctor UI at /atlas)
   {{- if .Values.atlas.gatewayEnabled }}
@@ -34,7 +44,7 @@ Check status:
 
 The Helm release owns only the substrate: MonoFS, Guardian, the shared Secret,
 and ingress. Guardian owns the rest through partitions pushed by the
-post-install Job: Valkey, Authentik, Doctor, LB, Agent, Kestrel, and legacy-observability.
+post-install Job: Valkey, Authentik, Doctor, LB, Agent, FCB, Kestrel, and legacy-observability.
 Observe-only partitions for the substrate (`guardian`, `monofs`,
 `monofs-search`, `atlas`/`atlas-gateway`, and `opentelemetry`) are pushed when
 `partitions.platform.enabled=true`.
