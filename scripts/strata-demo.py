@@ -1,37 +1,25 @@
 #!/usr/bin/env python3
-"""strata-demo — guided, interactive tour of a running Strata installation.
+"""strata-demo — Strata Gateway & guided interactive tour of a running Strata stack.
 
-The tour walks one feature at a time and narrates the loop explicitly:
+The Gateway unifies Strata's six planes into one launchpad (service URLs, live
+cluster & /etc/hosts diagnostics, on-demand local tunnels, masked credentials)
+plus a guided interactive tour that walks one feature at a time:
 
     RUN this  ->  CHECK this  ->  PUSH this  ->  SEE this
 
-It covers Guardian, Doctor, MonoFS, Kestrel, FCB, Agent/Nightwatch, and the
-P0 SRE workflows: on-call, status page, log/trace alerting, metrics ACL,
-supply-chain attestations, runbooks, chaos, FinOps/capacity, Atlas multi-cloud
-capacity (pools, placement plans, simulation, virtual keys), and backup/DR.
-Each step prints a concrete UI checklist (URL + what to verify) in addition to
-the CLI/API output.
-
-It uses the real CLIs (guardianctl, monofs-admin, lbctl, doctor-slo, kubectl)
-and the real HTTP APIs (MonoFS router, Doctor query/ingest, Sentinel, on-call,
-status, Kestrel, Agent, Nightwatch, FCB callback). Port-forwards are managed
-automatically and cleaned up on exit.
+It covers Guardian, Doctor, MonoFS, LB-Edge, Atlas, Agent/Nightwatch, Kestrel,
+FCB (fcm-bridge), OTel Collector/Valkey/Grafana/Prometheus, Post-Quantum
+cryptography (ML-KEM/ML-DSA), and all P0 SRE workflows.
 
 Examples:
-    ./scripts/strata-demo.py                 # web dashboard (default)
-    ./scripts/strata-demo.py --cli           # terminal menu
+    ./scripts/strata-demo.py                 # browser Gateway dashboard (default)
+    ./scripts/strata-demo.py --gateway       # print all plane URLs, pods & /etc/hosts
+    ./scripts/strata-demo.py --check         # readiness check (cluster + /etc/hosts)
+    ./scripts/strata-demo.py --cli           # interactive terminal menu
+    ./scripts/strata-demo.py --preset quick  # run a curated journey
     ./scripts/strata-demo.py --all --yes     # full automatic CLI tour
-    ./scripts/strata-demo.py --step control  # one feature
-    ./scripts/strata-demo.py --list
-    ./scripts/strata-demo.py --web --port 19099 --no-open
-    ./scripts/strata-demo.py --all --keep    # keep the demo partition
-
-The tour writes only the ephemeral `strata-demo` partition, small demo MonoFS
-repos, demo SLO/rule/alert groups, a backup/drill/game-day Job, on-call
-schedules/overrides/escalations, a status page, FCB receiver config and test
-alert, a cost batch, and sample profile/RUM/error records. The `cleanup` step
-removes what the APIs allow; the status page, cost batch, and demo MonoFS
-repos are additive records without delete endpoints in this release.
+    ./scripts/strata-demo.py --step pqc      # one feature (repeatable)
+    ./scripts/strata-demo.py --list          # list steps & presets
 """
 
 from __future__ import annotations
@@ -41,7 +29,6 @@ import base64
 import contextlib
 import hashlib
 import hmac
-import html
 import http.server
 import io
 import json
@@ -58,10 +45,13 @@ import threading
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, ClassVar
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKSPACE = REPO_ROOT.parent
@@ -81,7 +71,6 @@ PORTS = {
     "doctor-query": 18080,
     "doctor-ingest": 14318,
     "doctor-sentinel": 18082,
-    "doctor-rules": 18084,
     "lb-http": 28081,
     "lb-demo": DEMO_EXTERNAL_PORT,
     "agent": 18091,
@@ -91,9 +80,360 @@ PORTS = {
     "doctor-oncall": 18095,
     "doctor-status": 18096,
     "agent-ui": 19097,
-    "lb-http": 28081,
     "atlas": 18088,
     "atlas-gateway": 18089,
+    "demo-service": 18099,
+    "fcb": 18098,
+    "otel-health": 13133,
+    "otel-http": 14319,
+    "grafana": 13000,
+    "prometheus": 19091,
+}
+
+STRATA_INGRESS_HOSTS = [
+    "guardian.strata.local",
+    "monofs.strata.local",
+    "doctor.strata.local",
+    "agent.strata.local",
+    "lb.strata.local",
+    "fcb.strata.local",
+    "grafana.strata.local",
+    "prometheus.strata.local",
+    "authentik.strata.local",
+    "kestrel.strata.local",
+    "atlas.strata.local",
+    "atlas-gateway.strata.local",
+    "3000.lb.strata.local",
+    "8080.lb.strata.local",
+    "8082.lb.strata.local",
+    "8083.lb.strata.local",
+    "8090.lb.strata.local",
+    "9090.lb.strata.local",
+    "18080.lb.strata.local",
+    "28088.lb.strata.local",
+]
+
+
+class StepCancelled(Exception):
+    """Raised when the user cancels a running step or tour."""
+
+
+@dataclass(frozen=True)
+class StepSpec:
+    key: str
+    title: str
+    summary: str
+    plane: str
+    method: str
+    mutates: bool
+    est_seconds: int
+    tags: tuple[str, ...] = ()
+    requires: tuple[str, ...] = ()
+
+
+PLANES = [
+    "Platform",
+    "Deploy & Traffic",
+    "Source & Storage",
+    "Observability",
+    "Incident & SRE",
+    "Capacity & FinOps",
+    "Security & DR",
+    "Workspace & AI",
+    "Housekeeping",
+]
+
+STEP_SPECS: list[StepSpec] = [
+    StepSpec(
+        key="overview",
+        title="Platform overview: cluster, partitions, MonoFS, UIs",
+        summary="Inspect cluster context, Helm release, pods, Guardian partitions, MonoFS nodes, and all six-plane URLs.",
+        plane="Platform",
+        method="step_overview",
+        mutates=False,
+        est_seconds=15,
+        tags=("Cluster", "6 Planes", "Read-only"),
+    ),
+    StepSpec(
+        key="state",
+        title="Guardian desired state: partition -> intent -> MonoFS",
+        summary="Read compiled partition manifests, intent outputs, dry-run plans, and the /partitions MonoFS tree.",
+        plane="Deploy & Traffic",
+        method="step_desired_state",
+        mutates=False,
+        est_seconds=10,
+        tags=("Guardian", "HCL", "Read-only"),
+    ),
+    StepSpec(
+        key="control",
+        title="Guardian control loop: deploy, fail, heal demo app & LB",
+        summary="Push an ephemeral partition, verify LB-Edge registration, test drain/restore, drift healing, and outage recovery.",
+        plane="Deploy & Traffic",
+        method="step_control_loop",
+        mutates=True,
+        est_seconds=120,
+        tags=("Guardian", "LB-Edge", "Probes"),
+    ),
+    StepSpec(
+        key="monofs",
+        title="MonoFS: distributed nodes, upload/edit/re-ingest, search",
+        summary="Inspect 3-node Raft/KVS health, fetchers, S3 backing, code search, and upload/edit/re-ingest a live repo.",
+        plane="Source & Storage",
+        method="step_monofs",
+        mutates=True,
+        est_seconds=45,
+        tags=("MonoFS", "KVS", "Search"),
+    ),
+    StepSpec(
+        key="doctor",
+        title="Doctor: OTLP, traces, privacy redaction, rules & SLOs",
+        summary="Ingest OTLP logs/traces with PII tokenization, query services, create recording rules, and manage SLOs.",
+        plane="Observability",
+        method="step_doctor",
+        mutates=True,
+        est_seconds=35,
+        tags=("OTLP", "Privacy", "SLOs"),
+    ),
+    StepSpec(
+        key="otel",
+        title="OTel Collector, Valkey prefetch & legacy observability",
+        summary="Verify the central OTel collector pipeline, Valkey L2 prefetch cache, k8s-top, Prometheus, and Grafana.",
+        plane="Observability",
+        method="step_otel",
+        mutates=False,
+        est_seconds=20,
+        tags=("OTel", "Valkey", "Prometheus", "Grafana"),
+    ),
+    StepSpec(
+        key="appobs",
+        title="Doctor app depth: RUM, profiling, error tracking",
+        summary="Exercise browser RUM ingestion, pprof profile ingest/query, and fingerprinted error issue workflows.",
+        plane="Observability",
+        method="step_appobs",
+        mutates=True,
+        est_seconds=20,
+        tags=("P0-07", "RUM", "Profiling"),
+        requires=("doctor.rum.enabled=true",),
+    ),
+    StepSpec(
+        key="alerts",
+        title="Sentinel log & trace alerting with live previews",
+        summary="Create log-count and TraceQL alert rules, run non-mutating previews, and test group evaluation.",
+        plane="Incident & SRE",
+        method="step_alerts",
+        mutates=True,
+        est_seconds=20,
+        tags=("P0-03", "Sentinel", "TraceQL"),
+    ),
+    StepSpec(
+        key="acl",
+        title="Metrics access control preview & enforcement check",
+        summary="Inspect Doctor's metrics ACL decision preview, observe/enforce status, and rejected metric series.",
+        plane="Security & DR",
+        method="step_acl",
+        mutates=False,
+        est_seconds=10,
+        tags=("P0-04", "RBAC", "Read-only"),
+    ),
+    StepSpec(
+        key="oncall",
+        title="Doctor on-call: schedules, overrides & escalation",
+        summary="Create a weekly rotation schedule, apply a temporary handoff override, resolve active responder, and clean up.",
+        plane="Incident & SRE",
+        method="step_oncall",
+        mutates=True,
+        est_seconds=15,
+        tags=("P0-01", "On-Call"),
+    ),
+    StepSpec(
+        key="status",
+        title="Doctor status page: components, observations, updates",
+        summary="Create/reuse the strata-demo status page, submit probe observations, and publish an incident update.",
+        plane="Incident & SRE",
+        method="step_status",
+        mutates=True,
+        est_seconds=15,
+        tags=("P0-02", "Status Page"),
+    ),
+    StepSpec(
+        key="fcb",
+        title="FCB (fcm-bridge) routing & signed device ack/nack",
+        summary="Verify fcm-bridge health, configure FCB + Kestrel severity routing, page an alert, and send HMAC-signed ack/nack.",
+        plane="Incident & SRE",
+        method="step_fcb",
+        mutates=True,
+        est_seconds=20,
+        tags=("FCB", "Mobile Paging", "HMAC"),
+    ),
+    StepSpec(
+        key="runbook",
+        title="Runbooks: validation, dry-run & approval gates",
+        summary="Validate a guarded YAML runbook, dry-run wait -> approval -> notify steps, and inspect worker status.",
+        plane="Incident & SRE",
+        method="step_runbook",
+        mutates=False,
+        est_seconds=15,
+        tags=("P0-06", "Automation"),
+    ),
+    StepSpec(
+        key="chaos",
+        title="Chaos engineering: plan, guards, fault & recovery",
+        summary="Validate and plan a pod-kill experiment, execute via Chaos Mesh or kubectl fallback, and verify probe recovery.",
+        plane="Incident & SRE",
+        method="step_chaos",
+        mutates=True,
+        est_seconds=60,
+        tags=("P0-08", "Chaos Mesh"),
+    ),
+    StepSpec(
+        key="finops",
+        title="FinOps & capacity: rightsize, EWMA forecast, anomaly",
+        summary="Run rightsizing, EWMA cost forecasting, z-score anomaly detection via doctor-cost, and publish to Doctor.",
+        plane="Capacity & FinOps",
+        method="step_finops",
+        mutates=True,
+        est_seconds=20,
+        tags=("P0-09", "FinOps", "FOCUS"),
+    ),
+    StepSpec(
+        key="atlas",
+        title="Atlas multi-cloud capacity: pools, plans, simulation & keys",
+        summary="Seed aws-eu/gcp-eu/demo-llm pools, verify PlacementPlans, simulate spillover, and test virtual key ACLs/budgets live.",
+        plane="Capacity & FinOps",
+        method="step_atlas",
+        mutates=True,
+        est_seconds=75,
+        tags=("P0-32", "Multi-Cloud", "LLM Gateway"),
+        requires=("atlas.enabled=true",),
+    ),
+    StepSpec(
+        key="pqc",
+        title="Post-quantum security: ML-KEM, ML-DSA & PQ backup seal",
+        summary="Audit cluster STRATA_TLS_PQC & strata-pq secrets, verify ML-KEM-768 DEK wrapping, ML-DSA-65 signing, and pq-seal.",
+        plane="Security & DR",
+        method="step_pqc",
+        mutates=False,
+        est_seconds=20,
+        tags=("FIPS 203/204", "ML-KEM", "ML-DSA", "Read-only"),
+    ),
+    StepSpec(
+        key="supplychain",
+        title="Supply-chain security: policy, attestation & verify",
+        summary="Inspect supply-chain policy/waivers, publish a signed SBOM attestation, and test pass/fail verification.",
+        plane="Security & DR",
+        method="step_supplychain",
+        mutates=True,
+        est_seconds=15,
+        tags=("P0-05", "SBOM", "Attestation"),
+    ),
+    StepSpec(
+        key="backup",
+        title="Backup, restore drill & game-day pipeline",
+        summary="Check recovery catalog (RPO/RTO) and run one-off backup, signed drill verification, and game-day restore Jobs.",
+        plane="Security & DR",
+        method="step_backup",
+        mutates=True,
+        est_seconds=60,
+        tags=("P0-10", "DR", "RPO/RTO"),
+        requires=("backup.enabled=true",),
+    ),
+    StepSpec(
+        key="kestrel",
+        title="Kestrel: projects, issues, reviews, checks & inbox",
+        summary="Create a demo issue with comments/trace links, submit a deploy review with CI check, approve it, and read inbox.",
+        plane="Workspace & AI",
+        method="step_kestrel",
+        mutates=True,
+        est_seconds=20,
+        tags=("Kestrel", "OIDC", "Reviews"),
+    ),
+    StepSpec(
+        key="agent",
+        title="Assistants: Agent personas, tools & Nightwatch SRE",
+        summary="Inspect Agent personas, models, registered tool catalog, frontend UI, Nightwatch overview, and optional chat.",
+        plane="Workspace & AI",
+        method="step_agent",
+        mutates=False,
+        est_seconds=15,
+        tags=("Agent", "Nightwatch", "Read-only"),
+    ),
+    StepSpec(
+        key="more",
+        title="More surfaces: inventory, LB drains & audit trail",
+        summary="Inspect Guardian asset catalog, rollouts, unified LB inventory, KVS drains, OIDC config, and audit status.",
+        plane="Platform",
+        method="step_more",
+        mutates=False,
+        est_seconds=15,
+        tags=("Inventory", "Audit", "Read-only"),
+    ),
+    StepSpec(
+        key="roadmap",
+        title="Design-only SRE capabilities & honest boundaries",
+        summary="Review documented future design contracts (feature flags, browser synthetics, Prom remote-write, HA).",
+        plane="Platform",
+        method="step_roadmap",
+        mutates=False,
+        est_seconds=5,
+        tags=("Roadmap", "Boundaries", "Read-only"),
+    ),
+    StepSpec(
+        key="cleanup",
+        title="Cleanup ephemeral demo resources",
+        summary="Delete the strata-demo partition, rules, alert groups, SLOs, Atlas demo objects, and mock LLM provider.",
+        plane="Housekeeping",
+        method="step_cleanup",
+        mutates=True,
+        est_seconds=25,
+        tags=("Cleanup",),
+    ),
+]
+
+STEP_SPEC_BY_KEY: dict[str, StepSpec] = {s.key: s for s in STEP_SPECS}
+
+PRESETS: dict[str, dict[str, Any]] = {
+    "quick": {
+        "id": "quick",
+        "name": "Quick Tour",
+        "description": "Core loop across cluster, deploy/heal, MonoFS, Doctor, and Atlas.",
+        "est": "~4 min",
+        "steps": ["overview", "control", "monofs", "doctor", "atlas"],
+    },
+    "sre": {
+        "id": "sre",
+        "name": "SRE & Incident Loop",
+        "description": "Telemetry, OTel, alerts, on-call, status page, FCB paging, Kestrel, runbooks, chaos.",
+        "est": "~4 min",
+        "steps": ["doctor", "otel", "alerts", "oncall", "status", "fcb", "kestrel", "runbook", "chaos"],
+    },
+    "security": {
+        "id": "security",
+        "name": "Security & Post-Quantum",
+        "description": "ML-KEM/ML-DSA post-quantum audit, metrics ACL, supply-chain verify, backup/DR, audit.",
+        "est": "~2 min",
+        "steps": ["pqc", "acl", "supplychain", "backup", "more"],
+    },
+    "capacity": {
+        "id": "capacity",
+        "name": "Capacity & FinOps",
+        "description": "FOCUS cost rightsizing/forecast/anomaly plus Atlas multi-cloud & LLM gateway.",
+        "est": "~2 min",
+        "steps": ["finops", "atlas"],
+    },
+    "readonly": {
+        "id": "readonly",
+        "name": "Read-Only Inspection",
+        "description": "Zero-mutation cluster check across overview, desired state, OTel, ACL, PQC, Agent.",
+        "est": "~2 min",
+        "steps": ["overview", "state", "otel", "acl", "pqc", "agent", "more", "roadmap"],
+    },
+    "all": {
+        "id": "all",
+        "name": "Full Platform Tour",
+        "description": "Every Strata plane, workflow, and cleanup from start to finish.",
+        "est": "~10 min",
+        "steps": [s.key for s in STEP_SPECS],
+    },
 }
 
 
@@ -151,6 +491,8 @@ def which_or_build(name: str, module: Path, rel: str, package: str, out_dir: Pat
 
 
 class StrataDemo:
+    STEPS: ClassVar[list[tuple[str, str, str]]] = [(s.key, s.title, s.method) for s in STEP_SPECS]
+
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         self.ns = args.namespace
@@ -164,15 +506,16 @@ class StrataDemo:
         self.demo_created = False
         self.can_push = True
         self.atlas_demo_created: list[str] = []
+        self.ports: dict[str, int] = dict(PORTS)
         used: set[int] = set()
-        for key in list(PORTS):
+        for key in list(self.ports):
             if key == "monofs-server":
-                used.add(PORTS[key])
+                used.add(self.ports[key])
                 continue
-            candidate = PORTS[key]
+            candidate = self.ports[key]
             while candidate in used or not port_free(candidate):
                 candidate += 1
-            PORTS[key] = candidate
+            self.ports[key] = candidate
             used.add(candidate)
         candidate = 28100 + (os.getpid() + int(time.time())) % 700
         while candidate in used or not port_free(candidate):
@@ -180,44 +523,43 @@ class StrataDemo:
         self.demo_external_port = candidate
         self.demo_service_name = f"strata-demo-web-{candidate}"
         used.add(candidate)
-        build_dir = self.tmp / "bin"
-        self.bin_guardianctl = which_or_build(
-            "guardianctl",
-            WORKSPACE / "guardian",
-            "bin/guardianctl",
-            "./cmd/guardianctl",
-            build_dir,
-        )
-        self.bin_monofs_admin = which_or_build(
-            "monofs-admin",
-            WORKSPACE / "monofs",
-            "bin/monofs-admin",
-            "./cmd/monofs-admin",
-            build_dir,
-        )
-        self.bin_lbctl = which_or_build(
-            "lbctl",
-            WORKSPACE / "lb",
-            "bin/lbctl",
-            "./cmd/lbctl",
-            build_dir,
-        )
-        self.bin_doctor_slo = which_or_build(
-            "doctor-slo",
-            WORKSPACE / "doctor",
-            "bin/doctor-slo",
-            "./cmd/doctor-slo",
-            build_dir,
-        )
         self._lazy_bins: dict[str, str] = {}
         self.log_lines: list[str] = []
+        self.step_logs: dict[str, list[str]] = {s.key: [] for s in STEP_SPECS}
         self.last_headers: Any = None
         self._log_lock = threading.Lock()
         self.ui_checks: list[dict[str, Any]] = []
-        self.step_states: dict[str, str] = {key: "pending" for key, _, _ in self.STEPS}
+        self.step_states: dict[str, str] = {s.key: "pending" for s in STEP_SPECS}
+        self.step_durations: dict[str, float] = {}
+        self.step_counts: dict[str, dict[str, int]] = {
+            s.key: {"ok": 0, "warn": 0, "error": 0} for s in STEP_SPECS
+        }
+        self.step_errors: dict[str, str] = {}
         self.current_step: str | None = None
         self.web_mode = bool(getattr(args, "web", False))
         self._preflight_done = False
+        self.cancel_event = threading.Event()
+        self._active_proc: subprocess.Popen[str] | None = None
+        self._active_proc_lock = threading.Lock()
+        self._gateway_cache: dict[str, Any] | None = None
+        self._gateway_cache_at: float = 0.0
+        self._gateway_lock = threading.Lock()
+
+    @property
+    def bin_guardianctl(self) -> str:
+        return self.lazily("guardianctl", "guardian", "bin/guardianctl", "./cmd/guardianctl")
+
+    @property
+    def bin_monofs_admin(self) -> str:
+        return self.lazily("monofs-admin", "monofs", "bin/monofs-admin", "./cmd/monofs-admin")
+
+    @property
+    def bin_lbctl(self) -> str:
+        return self.lazily("lbctl", "lb", "bin/lbctl", "./cmd/lbctl")
+
+    @property
+    def bin_doctor_slo(self) -> str:
+        return self.lazily("doctor-slo", "doctor", "bin/doctor-slo", "./cmd/doctor-slo")
 
     def lazily(self, name: str, module: str, rel: str, package: str) -> str:
         """Build a CLI only when a step needs it, and cache the path."""
@@ -231,11 +573,30 @@ class StrataDemo:
             )
         return self._lazy_bins[name]
 
+    def request_cancel(self) -> None:
+        """Signal any running step or subprocess to abort cleanly."""
+        self.cancel_event.set()
+        with self._active_proc_lock:
+            proc = self._active_proc
+        if proc and proc.poll() is None:
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+
     # ── output ───────────────────────────────────────────────────────────
     def banner(self, title: str) -> None:
+        display_title = title
+        if self.current_step and self.current_step in STEP_SPEC_BY_KEY:
+            idx = next(
+                (i for i, s in enumerate(STEP_SPECS, 1) if s.key == self.current_step),
+                None,
+            )
+            if idx is not None:
+                display_title = f"{idx}/{len(STEP_SPECS)} · {title}"
         line = "═" * 78
         print(f"\n{Color.CYAN}{line}{Color.RESET}")
-        print(f"{Color.BOLD}{Color.CYAN}  {title}{Color.RESET}")
+        print(f"{Color.BOLD}{Color.CYAN}  {display_title}{Color.RESET}")
         print(f"{Color.CYAN}{line}{Color.RESET}")
 
     def section(self, title: str, note: str = "") -> None:
@@ -247,12 +608,18 @@ class StrataDemo:
         print(f"{Color.DIM}  {text}{Color.RESET}")
 
     def ok(self, text: str) -> None:
+        if self.current_step and self.current_step in self.step_counts:
+            self.step_counts[self.current_step]["ok"] += 1
         print(f"{Color.GREEN}  ✓ {text}{Color.RESET}")
 
     def warn(self, text: str) -> None:
+        if self.current_step and self.current_step in self.step_counts:
+            self.step_counts[self.current_step]["warn"] += 1
         print(f"{Color.YELLOW}  ! {text}{Color.RESET}")
 
     def error(self, text: str) -> None:
+        if self.current_step and self.current_step in self.step_counts:
+            self.step_counts[self.current_step]["error"] += 1
         print(f"{Color.RED}  ✗ {text}{Color.RESET}")
 
     def ui_check(self, title: str, url: str, checks: list[str]) -> None:
@@ -265,8 +632,8 @@ class StrataDemo:
 
     def ui_checks_for(self, key: str) -> list[dict[str, Any]]:
         app_url = f"http://127.0.0.1:{self.demo_external_port}/"
-        lb_url = f"http://127.0.0.1:{PORTS['lb-http']}"
-        status_url = f"http://127.0.0.1:{PORTS['doctor-status']}/status/strata-demo"
+        lb_url = f"http://127.0.0.1:{self.ports['lb-http']}"
+        status_url = f"http://127.0.0.1:{self.ports['doctor-status']}/status/strata-demo"
         guides: dict[str, list[dict[str, Any]]] = {
             "overview": [
                 {
@@ -274,18 +641,19 @@ class StrataDemo:
                     "url": "http://guardian.strata.local",
                     "checks": [
                         "Overview shows every partition and its health (expect Healthy/Stable).",
-                        "Partitions should include monofs, doctor, lb, agent, kestrel, legacy-observability, valkey, authentik.",
+                        "Partitions include monofs, doctor, lb, agent, kestrel, fcb, legacy-observability, valkey, authentik, and (when enabled) atlas/opentelemetry.",
                         "Open monofs partition: expect node-a, node-b, node-c, router-a, router-b, fetcher-a, fetcher-b and monofs-s3.",
                     ],
                 },
                 {
-                    "title": "MonoFS + Doctor + Grafana UIs",
+                    "title": "MonoFS + Doctor + Agent + FCB + Grafana UIs",
                     "url": "http://monofs.strata.local",
                     "checks": [
                         "MonoFS UI -> Cluster shows 3 storage nodes, 2 routers, 2 fetchers; Overview/status is green.",
-                        "Doctor UI -> Overview shows services and recent telemetry.",
-                        "Grafana UI -> dashboards load with Prometheus/Doctor datasources.",
-                        "Authentik UI (akadmin / password) lists the monofs OAuth2 provider and users.",
+                        "Doctor UI (http://doctor.strata.local) -> Overview shows services, telemetry, and /atlas capacity.",
+                        "Agent UI (http://agent.strata.local), Kestrel (http://kestrel.strata.local), and FCB (http://fcb.strata.local) load via Authentik SSO.",
+                        "Grafana UI (http://grafana.strata.local) -> dashboards load with Prometheus/Doctor datasources.",
+                        "Authentik UI (http://authentik.strata.local, akadmin / AUTHENTIK_BOOTSTRAP_PASSWORD) lists the monofs OAuth2 provider.",
                     ],
                 },
             ],
@@ -310,10 +678,10 @@ class StrataDemo:
                     ],
                 },
                 {
-                    "title": "Traffic plane (LB Edge) + doctor view",
-                    "url": lb_url,
+                    "title": "Traffic plane (LB Edge) + Doctor view",
+                    "url": "http://lb.strata.local",
                     "checks": [
-                        f"Route for external port {self.demo_external_port} is registered and marked healthy.",
+                        f"LB Edge dashboard (also local forward {lb_url}) shows external port {self.demo_external_port} registered and healthy.",
                         "Drain removes the route from rotation; restore brings it back.",
                         f"App URL via LB: {app_url}",
                         "Doctor UI -> Probes/Synthetics shows web-health history before, during, and after the failure.",
@@ -343,6 +711,28 @@ class StrataDemo:
                         "Recording Rules has the strata-demo-rules group and evaluation history.",
                         "SLOs shows StrataDemoAvailability plus auto-created availability SLOs for explicit Guardian probes (discovery.source=auto).",
                         "Alerts/Incidents shows probe-derived state and SLO burn-rate alerts when budget burns.",
+                    ],
+                }
+            ],
+            "otel": [
+                {
+                    "title": "Grafana + Prometheus + Doctor Telemetry",
+                    "url": "http://grafana.strata.local",
+                    "checks": [
+                        "Grafana loads with Doctor and Prometheus datasources healthy.",
+                        "Prometheus (http://prometheus.strata.local) targets page shows active scrape targets up.",
+                        "Doctor UI (http://doctor.strata.local) receives spans/logs/metrics forwarded from otel-collector.",
+                    ],
+                }
+            ],
+            "pqc": [
+                {
+                    "title": "Post-Quantum Security Posture (Guardian + MonoFS)",
+                    "url": "http://monofs.strata.local",
+                    "checks": [
+                        "Cluster workloads enforce STRATA_TLS_PQC (preferred or required) for ML-KEM TLS 1.3 key exchange.",
+                        "strata-pq Secret holds X25519+ML-KEM-768 DEK wrapping and Ed25519+ML-DSA-65 signing/verifier bundles.",
+                        "monofs-pqkey and monofs-backup pq-seal/pq-open verify quantum-resistant DEK wrapping and sealed backups.",
                     ],
                 }
             ],
@@ -430,9 +820,10 @@ class StrataDemo:
             "agent": [
                 {
                     "title": "Agent UI + Nightwatch",
-                    "url": f"http://127.0.0.1:{PORTS['agent-ui']}",
+                    "url": "http://agent.strata.local",
                     "checks": [
-                        "Agent UI loads and shows personas/model profiles if the frontend port-forward is running.",
+                        f"Agent UI loads via Authentik OIDC at http://agent.strata.local (local forward: http://127.0.0.1:{self.ports['agent-ui']}).",
+                        "Personas, model profiles, and registered tool catalog are visible.",
                         "Nightwatch overview/incidents/assignments are visible through its API or UI.",
                     ],
                 }
@@ -493,6 +884,14 @@ class StrataDemo:
             ],
             "fcb": [
                 {
+                    "title": "FCB On-Call Console (fcm-bridge)",
+                    "url": "http://fcb.strata.local",
+                    "checks": [
+                        "fcm-bridge console loads via Authentik SSO (also exposed on LB port 8082).",
+                        "On-call state and mobile alert relay targets are visible.",
+                    ],
+                },
+                {
                     "title": "Doctor UI — FCB route + device ack",
                     "url": "http://doctor.strata.local/alerts",
                     "checks": [
@@ -500,7 +899,7 @@ class StrataDemo:
                         "Routing tab shows partition strata-demo receivers mobile-fcb (target strata-demo-mobile) and kestrel-noncritical.",
                         "Delivery log shows outbox entries when delivery is enabled; FCB callback endpoint accepted ack/nack.",
                     ],
-                }
+                },
             ],
             "more": [
                 {
@@ -540,6 +939,8 @@ class StrataDemo:
             self.ui_check(item["title"], item["url"], item["checks"])
 
     def pause(self, label: str = "press Enter to continue") -> None:
+        if self.cancel_event.is_set():
+            raise StepCancelled("step cancelled")
         if self.auto:
             return
         try:
@@ -562,6 +963,8 @@ class StrataDemo:
         show_output: bool = True,
         show_command: bool = True,
     ) -> subprocess.CompletedProcess[str]:
+        if self.cancel_event.is_set():
+            raise StepCancelled("step cancelled")
         argv = [str(a) for a in args]
         shown = display or " ".join(shlex.quote(a) for a in argv)
         if show_command:
@@ -569,21 +972,100 @@ class StrataDemo:
         merged = os.environ.copy()
         if env:
             merged.update(env)
+        if not capture:
+            try:
+                proc = subprocess.run(
+                    argv,
+                    cwd=str(cwd) if cwd else None,
+                    env=merged,
+                    text=True,
+                    capture_output=False,
+                    timeout=timeout,
+                    check=False,
+                )
+            except FileNotFoundError:
+                raise RuntimeError(f"command not found: {argv[0]}")
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(f"command timed out after {timeout}s: {shown}")
+            if check and proc.returncode != 0:
+                raise RuntimeError(f"command failed ({proc.returncode}): {shown}")
+            return proc
+
         try:
-            proc = subprocess.run(
+            popen = subprocess.Popen(
                 argv,
                 cwd=str(cwd) if cwd else None,
                 env=merged,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
-                capture_output=capture,
-                timeout=timeout,
             )
         except FileNotFoundError:
             raise RuntimeError(f"command not found: {argv[0]}")
-        except subprocess.TimeoutExpired as exc:
-            out = (exc.stdout or "") if isinstance(exc.stdout, str) else ""
-            raise RuntimeError(f"command timed out after {timeout}s: {shown}\n{out}")
-        out = ((proc.stdout or "") + (proc.stderr or "")).strip()
+
+        with self._active_proc_lock:
+            self._active_proc = popen
+
+        stdout_chunks: list[str] = []
+        stderr_chunks: list[str] = []
+
+        def _drain(pipe: Any, sink: list[str]) -> None:
+            if pipe is None:
+                return
+            try:
+                sink.append(pipe.read())
+            except Exception:
+                pass
+
+        t_out = threading.Thread(target=_drain, args=(popen.stdout, stdout_chunks), daemon=True)
+        t_err = threading.Thread(target=_drain, args=(popen.stderr, stderr_chunks), daemon=True)
+        t_out.start()
+        t_err.start()
+
+        deadline = (time.monotonic() + timeout) if timeout is not None else None
+        cancelled = False
+        timed_out = False
+        try:
+            while popen.poll() is None:
+                if self.cancel_event.is_set():
+                    cancelled = True
+                    popen.terminate()
+                    try:
+                        popen.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        popen.kill()
+                    break
+                if deadline is not None and time.monotonic() > deadline:
+                    timed_out = True
+                    popen.terminate()
+                    try:
+                        popen.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        popen.kill()
+                    break
+                time.sleep(0.15)
+        finally:
+            t_out.join(timeout=2)
+            t_err.join(timeout=2)
+            for pipe in (popen.stdout, popen.stderr):
+                if pipe is not None:
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
+            with self._active_proc_lock:
+                if self._active_proc is popen:
+                    self._active_proc = None
+
+        stdout_text = "".join(stdout_chunks)
+        stderr_text = "".join(stderr_chunks)
+        if cancelled or self.cancel_event.is_set():
+            raise StepCancelled(f"cancelled: {shown}")
+        if timed_out:
+            raise RuntimeError(f"command timed out after {timeout}s: {shown}\n{stdout_text}")
+
+        proc = subprocess.CompletedProcess(argv, popen.returncode, stdout_text, stderr_text)
+        out = (stdout_text + stderr_text).strip()
         if out and show_output:
             print(truncate(out, None if self.verbose else max_lines))
         if check and proc.returncode != 0:
@@ -602,7 +1084,7 @@ class StrataDemo:
 
     def guardian(self, args: list[Any], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         env = {
-            "GUARDIAN_MONOFS_ROUTER": f"127.0.0.1:{PORTS['monofs-grpc']}",
+            "GUARDIAN_MONOFS_ROUTER": f"127.0.0.1:{self.ports['monofs-grpc']}",
             "GUARDIAN_MONOFS_TOKEN": self.secret("MONOFS_TOKEN"),
             "GUARDIAN_MONOFS_ALLOW_PLAINTEXT": "true",
             "GUARDIAN_ALLOW_UNKEYED_ARCHIVE": "true",
@@ -642,7 +1124,7 @@ class StrataDemo:
             [
                 "repos",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--format",
                 "json",
             ],
@@ -677,9 +1159,9 @@ class StrataDemo:
             [
                 "status",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-grpc']}",
+                f"127.0.0.1:{self.ports['monofs-grpc']}",
                 "--http-router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--format",
                 "json",
             ],
@@ -714,7 +1196,7 @@ class StrataDemo:
             [
                 "fetchers",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--format",
                 "json",
             ],
@@ -750,7 +1232,7 @@ class StrataDemo:
             [
                 "cat",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--storage-id",
                 storage_id,
                 "--path",
@@ -774,19 +1256,19 @@ class StrataDemo:
 
     def lbctl(self, args: list[Any], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         return self.run(
-            [self.bin_lbctl, "-registry-url", f"http://127.0.0.1:{PORTS['lb-http']}", *args],
+            [self.bin_lbctl, "-registry-url", f"http://127.0.0.1:{self.ports['lb-http']}", *args],
             display=f"lbctl {' '.join(shlex.quote(str(a)) for a in args)}",
             **kwargs,
         )
 
     def doctor_slo_cli(self, args: list[Any], **kwargs: Any) -> subprocess.CompletedProcess[str]:
-        self.forward("doctor-sentinel", "svc/doctor-sentinel", PORTS["doctor-sentinel"], 18082)
+        self.forward("doctor-sentinel", "svc/doctor-sentinel", self.ports["doctor-sentinel"], 18082)
         return self.run(
             [
                 self.bin_doctor_slo,
                 *args,
                 "--sentinel-url",
-                f"http://127.0.0.1:{PORTS['doctor-sentinel']}",
+                f"http://127.0.0.1:{self.ports['doctor-sentinel']}",
                 "--token",
                 self.secret("DOCTOR_BREAK_GLASS_TOKEN"),
             ],
@@ -797,7 +1279,7 @@ class StrataDemo:
     def atlasctl_cli(self, args: list[Any], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         binary = self.lazily("atlasctl", "atlas", "bin/atlasctl", "./cmd/atlasctl")
         env = {
-            "ATLAS_MONOFS_ROUTER": f"127.0.0.1:{PORTS['monofs-grpc']}",
+            "ATLAS_MONOFS_ROUTER": f"127.0.0.1:{self.ports['monofs-grpc']}",
             "ATLAS_MONOFS_TOKEN": self.secret("MONOFS_TOKEN"),
             "ATLAS_MONOFS_ALLOW_PLAINTEXT": "true",
         }
@@ -860,6 +1342,9 @@ class StrataDemo:
         )
         deadline = time.time() + 15
         while time.time() < deadline:
+            if self.cancel_event.is_set():
+                proc.terminate()
+                raise StepCancelled(f"cancelled while starting port-forward for {key}")
             if proc.poll() is not None:
                 out = (proc.stdout.read() if proc.stdout else "") or ""
                 raise RuntimeError(f"port-forward failed: {' '.join(cmd)}\n{out.strip()}")
@@ -882,60 +1367,70 @@ class StrataDemo:
 
     def forward_for(self, base: str) -> None:
         if base == "monofs":
-            self.forward("monofs-http", "svc/monofs-router", PORTS["monofs-http"], 8080)
+            self.forward("monofs-http", "svc/monofs-router", self.ports["monofs-http"], 8080)
         elif base == "agent-ui":
-            self.forward("agent-ui", "svc/lagent-frontend", PORTS["agent-ui"], 3000)
+            self.forward("agent-ui", "svc/lagent-frontend", self.ports["agent-ui"], 3000)
         elif base == "doctor":
-            self.forward("doctor-query", "svc/doctor-query", PORTS["doctor-query"], 18080)
+            self.forward("doctor-query", "svc/doctor-query", self.ports["doctor-query"], 18080)
         elif base == "doctor-ingest":
-            self.forward("doctor-ingest", "svc/doctor-ingest", PORTS["doctor-ingest"], 4318)
+            self.forward("doctor-ingest", "svc/doctor-ingest", self.ports["doctor-ingest"], 4318)
         elif base == "agent":
-            self.forward("agent", "svc/lagent-backend", PORTS["agent"], 8090)
+            self.forward("agent", "svc/lagent-backend", self.ports["agent"], 8090)
         elif base == "nightwatch":
-            self.forward("nightwatch", "svc/lagent-nightwatch", PORTS["nightwatch"], 8091)
+            self.forward("nightwatch", "svc/lagent-nightwatch", self.ports["nightwatch"], 8091)
         elif base == "lb":
-            self.forward("lb-http", "svc/lb-edge", PORTS["lb-http"], 18081)
+            self.forward("lb-http", "svc/lb-edge", self.ports["lb-http"], 18081)
         elif base == "guardian":
-            self.forward("guardian", "svc/guardiand", PORTS["guardian"], 8090)
+            self.forward("guardian", "svc/guardiand", self.ports["guardian"], 8090)
         elif base == "kestrel":
-            self.forward("kestrel", "svc/kestrel", PORTS["kestrel"], 8080)
+            self.forward("kestrel", "svc/kestrel", self.ports["kestrel"], 8080)
         elif base == "oncall":
-            self.forward("doctor-oncall", "svc/doctor-oncall", PORTS["doctor-oncall"], 18083)
+            self.forward("doctor-oncall", "svc/doctor-oncall", self.ports["doctor-oncall"], 18083)
         elif base == "status":
-            self.forward("doctor-status", "svc/doctor-status", PORTS["doctor-status"], 18084)
+            self.forward("doctor-status", "svc/doctor-status", self.ports["doctor-status"], 18084)
         elif base == "sentinel":
-            self.forward("doctor-sentinel", "svc/doctor-sentinel", PORTS["doctor-sentinel"], 18082)
+            self.forward("doctor-sentinel", "svc/doctor-sentinel", self.ports["doctor-sentinel"], 18082)
         elif base == "authentik":
             self.forward(
                 "authentik",
                 "svc/authentik",
-                PORTS["authentik"],
+                self.ports["authentik"],
                 9000,
                 namespace="authentik",
             )
         elif base == "atlas":
-            self.forward("atlas", "svc/atlasd", PORTS["atlas"], 8088)
+            self.forward("atlas", "svc/atlasd", self.ports["atlas"], 8088)
         elif base == "atlas-gateway":
-            self.forward("atlas-gateway", "svc/atlas-gateway", PORTS["atlas-gateway"], 8080)
+            self.forward("atlas-gateway", "svc/atlas-gateway", self.ports["atlas-gateway"], 8080)
+        elif base == "fcb":
+            self.forward("fcb", "svc/fcm-bridge", self.ports["fcb"], 8080)
+        elif base == "otel-health":
+            self.forward("otel-health", "svc/otel-collector", self.ports["otel-health"], 13133)
+        elif base == "otel-http":
+            self.forward("otel-http", "svc/otel-collector", self.ports["otel-http"], 4318)
+        elif base == "grafana":
+            self.forward("grafana", "svc/grafana", self.ports["grafana"], 3000)
+        elif base == "prometheus":
+            self.forward("prometheus", "svc/prometheus", self.ports["prometheus"], 9090)
         else:
             raise RuntimeError(f"unknown forward base {base}")
 
     def forward_base_services(self) -> None:
-        self.forward("monofs-grpc", "svc/monofs-router", PORTS["monofs-grpc"], 9090)
-        if port_free(PORTS["monofs-server"]):
+        self.forward("monofs-grpc", "svc/monofs-router", self.ports["monofs-grpc"], 9090)
+        if port_free(self.ports["monofs-server"]):
             self.forward(
                 "monofs-server",
                 "svc/monofs-server",
-                PORTS["monofs-server"],
+                self.ports["monofs-server"],
                 9000,
             )
         else:
             self.can_push = False
             self.warn(
-                f"local port {PORTS['monofs-server']} is busy; Guardian push steps "
+                f"local port {self.ports['monofs-server']} is busy; Guardian push steps "
                 "will be skipped (guardianctl needs the node at :9000)"
             )
-        self.forward("monofs-http", "svc/monofs-router", PORTS["monofs-http"], 8080)
+        self.forward("monofs-http", "svc/monofs-router", self.ports["monofs-http"], 8080)
 
     # ── HTTP helpers ─────────────────────────────────────────────────────
     def http(
@@ -961,20 +1456,24 @@ class StrataDemo:
         if token is None and base == "atlas":
             token = self.secret("ATLAS_TOKEN")
         base_ports = {
-            "monofs": PORTS["monofs-http"],
-            "doctor": PORTS["doctor-query"],
-            "doctor-ingest": PORTS["doctor-ingest"],
-            "agent": PORTS["agent"],
-            "nightwatch": PORTS["nightwatch"],
-            "lb": PORTS["lb-http"],
-            "guardian": PORTS["guardian"],
-            "kestrel": PORTS["kestrel"],
-            "oncall": PORTS["doctor-oncall"],
-            "status": PORTS["doctor-status"],
-            "sentinel": PORTS["doctor-sentinel"],
-            "kestrel": PORTS["kestrel"],
-            "atlas": PORTS["atlas"],
-            "atlas-gateway": PORTS["atlas-gateway"],
+            "monofs": self.ports["monofs-http"],
+            "doctor": self.ports["doctor-query"],
+            "doctor-ingest": self.ports["doctor-ingest"],
+            "agent": self.ports["agent"],
+            "nightwatch": self.ports["nightwatch"],
+            "lb": self.ports["lb-http"],
+            "guardian": self.ports["guardian"],
+            "kestrel": self.ports["kestrel"],
+            "oncall": self.ports["doctor-oncall"],
+            "status": self.ports["doctor-status"],
+            "sentinel": self.ports["doctor-sentinel"],
+            "atlas": self.ports["atlas"],
+            "atlas-gateway": self.ports["atlas-gateway"],
+            "fcb": self.ports["fcb"],
+            "otel-health": self.ports["otel-health"],
+            "otel-http": self.ports["otel-http"],
+            "grafana": self.ports["grafana"],
+            "prometheus": self.ports["prometheus"],
         }
         if base not in base_ports:
             raise RuntimeError(f"unknown HTTP base {base}")
@@ -1048,13 +1547,21 @@ class StrataDemo:
         print(f"{Color.DIM}  waiting for {label} (up to {timeout}s) …{Color.RESET}")
         deadline = time.time() + timeout
         while time.time() < deadline:
+            if self.cancel_event.is_set():
+                raise StepCancelled(f"cancelled while waiting for {label}")
             try:
                 if predicate():
                     self.ok(label)
                     return True
+            except StepCancelled:
+                raise
             except Exception:
                 pass
-            time.sleep(interval)
+            sleep_until = min(time.time() + interval, deadline)
+            while time.time() < sleep_until:
+                if self.cancel_event.is_set():
+                    raise StepCancelled(f"cancelled while waiting for {label}")
+                time.sleep(min(0.2, max(0.0, sleep_until - time.time())))
         self.warn(f"timed out waiting for {label}")
         return False
 
@@ -1256,7 +1763,7 @@ volumeMounts:
 
     # ── steps ────────────────────────────────────────────────────────────
     def step_overview(self) -> None:
-        self.banner("1 · The big picture")
+        self.banner("The big picture")
         self.section(
             "Where am I?",
             "Check the cluster, the Helm release, the pods, and the Guardian partition inventory.",
@@ -1300,9 +1807,9 @@ volumeMounts:
             [
                 "status",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-grpc']}",
+                f"127.0.0.1:{self.ports['monofs-grpc']}",
                 "--http-router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
             ],
             max_lines=35,
         )
@@ -1324,7 +1831,7 @@ volumeMounts:
                     f"storage={str(item.get('storage_id', ''))[:12]}"
                 )
         self.monofs_admin(
-            ["fetchers", "--router", f"127.0.0.1:{PORTS['monofs-http']}"],
+            ["fetchers", "--router", f"127.0.0.1:{self.ports['monofs-http']}"],
             max_lines=30,
             check=False,
         )
@@ -1332,7 +1839,7 @@ volumeMounts:
             [
                 "guardian",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--action",
                 "clients",
             ],
@@ -1341,19 +1848,22 @@ volumeMounts:
         )
         self.pause()
 
-        self.section("The five planes at a glance", "Open these in a browser when the tour ends.")
+        self.section("The six planes at a glance", "Open these in a browser or use the Gateway Launchpad.")
         self.kubectl(["get", "svc"], max_lines=30)
         self.note("Guardian UI   http://guardian.strata.local")
         self.note("MonoFS UI     http://monofs.strata.local")
         self.note("Doctor UI     http://doctor.strata.local  (Atlas Capacity: /atlas)")
-        self.note("Atlas API     http://atlas.strata.local  (gateway: http://atlas-gateway.strata.local)")
+        self.note("LB Edge UI    http://lb.strata.local      (app ports: <port>.lb.strata.local)")
+        self.note("Atlas API     http://atlas.strata.local   (gateway: http://atlas-gateway.strata.local)")
+        self.note("Agent UI      http://agent.strata.local")
         self.note("Kestrel       http://kestrel.strata.local")
-        self.note("Grafana       http://grafana.strata.local")
-        self.note("Prometheus    http://prometheus.strata.local")
-        self.note("Authentik     http://authentik.strata.local  (akadmin / password)")
+        self.note("FCB Console   http://fcb.strata.local")
+        self.note("Grafana       http://grafana.strata.local (admin / GRAFANA_ADMIN_PASSWORD)")
+        self.note("Prometheus    http://prometheus.strata.local (basic auth: strata-prometheus-auth)")
+        self.note("Authentik     http://authentik.strata.local (akadmin; ./scripts/authentik-password.sh)")
 
     def step_desired_state(self) -> None:
-        self.banner("2 · Guardian desired state")
+        self.banner("Guardian desired state")
         self.section(
             "Read the desired state",
             "This is what Guardian has in MonoFS for one partition. No live cluster calls yet.",
@@ -1387,7 +1897,7 @@ volumeMounts:
         self.guardian(["asset", "catalog"], max_lines=40)
 
     def step_control_loop(self) -> None:
-        self.banner("3 · Guardian control loop (push → diff → apply → heal)")
+        self.banner("Guardian control loop (push → diff → apply → heal)")
         if not self.can_push:
             self.warn("Skipping: Guardian push requires a local :9000 MonoFS node forward.")
             return
@@ -1438,7 +1948,8 @@ volumeMounts:
         self.pause()
 
         self.section("CHECK", "Reach the workload through its generated Service.")
-        self.forward("demo-service", f"deploy/{deploy}", 18089, 80)
+        demo_svc_port = self.ports["demo-service"]
+        self.forward("demo-service", f"deploy/{deploy}", demo_svc_port, 80)
         self.run(
             [
                 "curl",
@@ -1447,11 +1958,11 @@ volumeMounts:
                 "/dev/null",
                 "-w",
                 "http_status=%{http_code}\\n",
-                "http://127.0.0.1:18089/",
+                f"http://127.0.0.1:{demo_svc_port}/",
             ],
             max_lines=3,
         )
-        self.run(["curl", "-s", "http://127.0.0.1:18089/"], max_lines=5)
+        self.run(["curl", "-s", f"http://127.0.0.1:{demo_svc_port}/"], max_lines=5)
         self.stop_forward("demo-service")
         self.pause()
 
@@ -1553,7 +2064,7 @@ volumeMounts:
             max_lines=20,
             timeout=120,
         )
-        self.wait_for("Guardian to restore replicas=1 after failure", lambda: replicas_one(), timeout=90, interval=3)
+        self.wait_for("Guardian to restore replicas=1 after failure", replicas_one, timeout=90, interval=3)
         self.wait_for("probe web-health = up after heal", probe_up, timeout=95, interval=5)
         self.kubectl(["get", "deploy,pods", "-l", f"guardian.partition={DEMO_PARTITION}", "-o", "wide"], max_lines=20)
         self.pause()
@@ -1564,7 +2075,7 @@ volumeMounts:
             "TRAFFIC",
             "LB Edge watched the annotated Service and registered an external route.",
         )
-        self.forward("lb-http", "svc/lb-edge", PORTS["lb-http"], 18081)
+        self.forward("lb-http", "svc/lb-edge", self.ports["lb-http"], 18081)
         self.lbctl(["status"], max_lines=10)
         self.lbctl(["routes", "list"], max_lines=15)
         route_ready = self.wait_for(
@@ -1635,7 +2146,7 @@ volumeMounts:
             "inspecting it in the Guardian UI."
         )
     def step_monofs(self) -> None:
-        self.banner("4 · MonoFS — source + storage plane")
+        self.banner("MonoFS — source + storage plane")
         self.section(
             "Storage health",
             "monofs-admin status reports router cluster health, nodes, fetchers, "
@@ -1645,9 +2156,9 @@ volumeMounts:
             [
                 "status",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-grpc']}",
+                f"127.0.0.1:{self.ports['monofs-grpc']}",
                 "--http-router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
             ],
             max_lines=45,
         )
@@ -1669,7 +2180,7 @@ volumeMounts:
             [
                 "repos",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--format",
                 "table",
             ],
@@ -1687,7 +2198,7 @@ volumeMounts:
             [
                 "guardian",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--action",
                 "partitions",
             ],
@@ -1695,7 +2206,7 @@ volumeMounts:
             check=False,
         )
         self.monofs_admin(
-            ["fetchers", "--router", f"127.0.0.1:{PORTS['monofs-http']}"],
+            ["fetchers", "--router", f"127.0.0.1:{self.ports['monofs-http']}"],
             max_lines=50,
             check=False,
         )
@@ -1709,7 +2220,7 @@ volumeMounts:
             [
                 "ls",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--path",
                 "/",
             ],
@@ -1726,7 +2237,7 @@ volumeMounts:
             [
                 "search",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--stats",
             ],
             max_lines=20,
@@ -1735,7 +2246,7 @@ volumeMounts:
             [
                 "search",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--query",
                 "strata",
                 "--max-results",
@@ -1778,7 +2289,7 @@ volumeMounts:
             [
                 "fetchers",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--format",
                 "json",
             ],
@@ -1818,7 +2329,7 @@ volumeMounts:
                 [
                     "cat",
                     "--router",
-                    f"127.0.0.1:{PORTS['monofs-http']}",
+                    f"127.0.0.1:{self.ports['monofs-http']}",
                     "--storage-id",
                     storage_id,
                     "--path",
@@ -1881,7 +2392,7 @@ volumeMounts:
             [
                 "ingest",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-grpc']}",
+                f"127.0.0.1:{self.ports['monofs-grpc']}",
                 "--source",
                 "/etc/busybox-paths.d",
                 "--source-id",
@@ -1911,7 +2422,7 @@ volumeMounts:
             [
                 "upload",
                 "--router",
-                f"127.0.0.1:{PORTS['monofs-http']}",
+                f"127.0.0.1:{self.ports['monofs-http']}",
                 "--source",
                 str(directory),
                 "--source-id",
@@ -1921,7 +2432,7 @@ volumeMounts:
         )
 
     def step_doctor(self) -> None:
-        self.banner("5 · Doctor — privacy-first observability")
+        self.banner("Doctor — privacy-first observability")
         self.section(
             "Ingest a signal",
             "Send one OTLP log and one OTLP trace with curl. Doctor accepts OTLP/HTTP "
@@ -2136,7 +2647,7 @@ volumeMounts:
         )
 
     def step_alerts(self) -> None:
-        self.banner("9 · Sentinel log/trace alerting (P0-03)")
+        self.banner("Sentinel log/trace alerting (P0-03)")
         self.section(
             "Create log and trace alert rules",
             "Sentinel evaluates PromQL, log and trace rules in one scheduler. The demo "
@@ -2263,7 +2774,7 @@ volumeMounts:
         )
 
     def step_acl(self) -> None:
-        self.banner("10 · Metrics access control (P0-04)")
+        self.banner("Metrics access control (P0-04)")
         self.section(
             "Preview the metrics ACL",
             "Doctor computes the metrics ACL decision from the published access policy "
@@ -2305,7 +2816,7 @@ volumeMounts:
         )
 
     def step_supplychain(self) -> None:
-        self.banner("11 · Supply-chain security (P0-05)")
+        self.banner("Supply-chain security (P0-05)")
         self.section(
             "Show policy and waivers",
             "Guardian stores the supply-chain policy and CVE waivers under "
@@ -2400,7 +2911,7 @@ volumeMounts:
         )
 
     def step_kestrel(self) -> None:
-        self.banner("16 · Kestrel — issues, reviews, links, inbox, ledger")
+        self.banner("Kestrel — issues, reviews, links, inbox, ledger")
         self.section(
             "Health, meta, projects",
             "Kestrel runs in OIDC mode for humans and accepts an API token for the tour. "
@@ -2562,7 +3073,24 @@ volumeMounts:
         )
 
     def step_fcb(self) -> None:
-        self.banner("15 · FCB (fcm-bridge) receiver + device acknowledgement")
+        self.banner("FCB (fcm-bridge) receiver + device acknowledgement")
+        self.section(
+            "FCB console & bridge deployment",
+            "fcm-bridge is Strata's first-class mobile receiver and on-call console, "
+            "exposed at http://fcb.strata.local and on LB Edge port 8082.",
+        )
+        fcb_deploy = self.kubectl(
+            ["get", "deploy,svc", "fcm-bridge"],
+            max_lines=10,
+            check=False,
+            capture=True,
+        )
+        if fcb_deploy.returncode == 0:
+            self.http("GET", "/healthz", base="fcb", max_lines=10, expect_ok=False)
+            self.ok("fcm-bridge service is deployed and reachable")
+        else:
+            self.warn("fcm-bridge is not deployed in this release (enable fcb.enabled=true)")
+        self.pause()
         self.section(
             "Configure partition routing for FCB + Kestrel",
             "FCB is the first-class mobile receiver (fcm-bridge). Non-critical alerts can "
@@ -2713,10 +3241,16 @@ volumeMounts:
         )
 
     def step_agent(self) -> None:
-        self.banner("17 · Assistants — Agent + Nightwatch")
+        self.banner("Assistants — Agent + Nightwatch")
         self.section(
-            "Agent backend",
-            "The assistant exposes health, personas, model profiles, and the tool catalog.",
+            "Agent frontend & backend",
+            "The assistant exposes an Authentik-backed UI at http://agent.strata.local "
+            "alongside health, personas, model profiles, and the tool catalog.",
+        )
+        self.kubectl(
+            ["get", "deploy,svc", "-l", "app in (lagent-backend,lagent-frontend,lagent-nightwatch)"],
+            max_lines=15,
+            check=False,
         )
         agent_token = self.secret("AGENT_API_TOKEN")
         self.http("GET", "/api/health", base="agent", max_lines=10)
@@ -2789,7 +3323,7 @@ volumeMounts:
                         str(WORKSPACE / "agent" / "cli" / "lagent.py"),
                         "In one sentence, what is Strata?",
                         "--url",
-                        f"http://127.0.0.1:{PORTS['agent']}",
+                        f"http://127.0.0.1:{self.ports['agent']}",
                         "--token",
                         agent_token,
                         "--persona",
@@ -2805,7 +3339,7 @@ volumeMounts:
             self.note("Run with --chat to send a one-shot prompt through lagent.py.")
 
     def step_backup(self) -> None:
-        self.banner("18 · Backup + restore drill pipeline (P0-10)")
+        self.banner("Backup + restore drill pipeline (P0-10)")
         self.section(
             "What is scheduled",
             "Guardian owns the backup partition; the CronJobs are real Kubernetes objects "
@@ -2883,7 +3417,7 @@ volumeMounts:
         )
 
     def step_more(self) -> None:
-        self.banner("19 · More surfaces — inventory, security, Kestrel")
+        self.banner("More surfaces — inventory, security, Kestrel")
         self.section(
             "Inventory and planning",
             "These commands are the same primitives the UI and CI use.",
@@ -2897,13 +3431,13 @@ volumeMounts:
             "Unified load balancer inventory",
             "Guardian can see lb-edge routes next to cloud LBs.",
         )
-        env = {"LB_EDGE_REGISTRY_URL": f"http://127.0.0.1:{PORTS['lb-http']}"}
-        self.forward("lb-http", "svc/lb-edge", PORTS["lb-http"], 18081)
+        env = {"LB_EDGE_REGISTRY_URL": f"http://127.0.0.1:{self.ports['lb-http']}"}
+        self.forward("lb-http", "svc/lb-edge", self.ports["lb-http"], 18081)
         self.run(
             [
                 self.bin_guardianctl,
                 "--monofs-router",
-                f"127.0.0.1:{PORTS['monofs-grpc']}",
+                f"127.0.0.1:{self.ports['monofs-grpc']}",
                 "--monofs-token",
                 self.secret("MONOFS_TOKEN"),
                 "lb",
@@ -2962,7 +3496,7 @@ volumeMounts:
         self.note("See the kestrel step for issues, reviews, comments, links, inbox and events.")
 
     def step_appobs(self) -> None:
-        self.banner("6 · Application depth — RUM, profiling, error tracking")
+        self.banner("Application depth — RUM, profiling, error tracking")
         bg = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
         now_rfc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -2986,10 +3520,10 @@ volumeMounts:
                 "Enable it on the doctor-query Deployment, then re-run this step:"
             )
             self.note(
-                "  kubectl -n {ns} set env deploy/doctor-query DOCTOR_RUM_ENABLED=true "
-                "DOCTOR_RUM_ALLOWED_ORIGINS=http://localhost:3000".format(ns=self.ns)
+                f"  kubectl -n {self.ns} set env deploy/doctor-query DOCTOR_RUM_ENABLED=true "
+                "DOCTOR_RUM_ALLOWED_ORIGINS=http://localhost:3000"
             )
-            self.note("  kubectl -n {ns} rollout status deploy/doctor-query".format(ns=self.ns))
+            self.note(f"  kubectl -n {self.ns} rollout status deploy/doctor-query")
             self.note(
                 "In a Helm-based install, add the same env to the doctor-query "
                 "container in deploy/helm/strata/files/partitions/doctor.yaml."
@@ -3150,7 +3684,7 @@ volumeMounts:
         )
 
     def step_oncall(self) -> None:
-        self.banner("7 · On-call — schedules, overrides, escalation")
+        self.banner("On-call — schedules, overrides, escalation")
         self.section(
             "Who is on call?",
             "doctor-oncall stores versioned schedules in MonoFS and answers "
@@ -3275,7 +3809,7 @@ volumeMounts:
             )
 
     def step_status(self) -> None:
-        self.banner("8 · Status page — components, observations, updates")
+        self.banner("Status page — components, observations, updates")
         self.section(
             "Create or reuse a page",
             "doctor-status maps probes, SLOs, and partition state to a public or "
@@ -3367,7 +3901,7 @@ volumeMounts:
         )
 
     def step_runbook(self) -> None:
-        self.banner("12 · Runbooks — validation, dry-run, approvals")
+        self.banner("Runbooks — validation, dry-run, approvals")
         self.section(
             "What the executor can do",
             "A runbook is a YAML workflow: wait, approval, notify, guardian "
@@ -3452,7 +3986,7 @@ steps:
         )
 
     def step_chaos(self) -> None:
-        self.banner("13 · Chaos engineering — plan, guard, execute and verify (P0-08)")
+        self.banner("Chaos engineering — plan, guard, execute and verify (P0-08)")
         self.section(
             "Guardrails first",
             "A ChaosExperiment names a target, a fault, a duration, a steady-state "
@@ -3578,7 +4112,7 @@ approval: auto
         )
 
     def step_finops(self) -> None:
-        self.banner("14 · FinOps + capacity — rightsize, forecast, anomaly")
+        self.banner("FinOps + capacity — rightsize, forecast, anomaly")
         self.section(
             "Normalized billing and rightsizing",
             "doctor-cost is a standalone CLI over FOCUS-aligned rows; the demo "
@@ -3682,7 +4216,7 @@ approval: auto
                 "--period",
                 today,
                 "--url",
-                f"http://127.0.0.1:{PORTS['doctor-query']}",
+                f"http://127.0.0.1:{self.ports['doctor-query']}",
                 "--tenant",
                 "default",
                 "--token",
@@ -3877,7 +4411,7 @@ spec:
             self.atlas_demo_created.remove(path)
 
     def step_atlas(self) -> None:
-        self.banner("P0-32 · Atlas capacity management — pools, plans, keys")
+        self.banner("Atlas capacity management — pools, plans, keys (P0-32)")
 
         def check(condition: bool, label: str) -> None:
             if condition:
@@ -3973,22 +4507,23 @@ spec:
                 "enabled": True,
             },
         }
-        rate = lambda pool, vcpu, mem, inp, outp: {
-            "apiVersion": "atlas/v1alpha1",
-            "kind": "PoolRate",
-            "metadata": {"name": f"rate-{pool}"},
-            "spec": {
-                "pool": pool,
-                "currency": "USD",
-                "vcpuHourlyUsd": vcpu,
-                "memoryGiBHourlyUsd": mem,
-                "inputPer1MTokensUsd": inp,
-                "outputPer1MTokensUsd": outp,
-                "egressUsdPerGbTo": {"europe-west1": 0.02, "eu-west-1": 0.0},
-                "source": "bootstrap",
-                "updatedAt": now,
-            },
-        }
+        def rate(pool: str, vcpu: float, mem: float, inp: float, outp: float) -> dict[str, Any]:
+            return {
+                "apiVersion": "atlas/v1alpha1",
+                "kind": "PoolRate",
+                "metadata": {"name": f"rate-{pool}"},
+                "spec": {
+                    "pool": pool,
+                    "currency": "USD",
+                    "vcpuHourlyUsd": vcpu,
+                    "memoryGiBHourlyUsd": mem,
+                    "inputPer1MTokensUsd": inp,
+                    "outputPer1MTokensUsd": outp,
+                    "egressUsdPerGbTo": {"europe-west1": 0.02, "eu-west-1": 0.0},
+                    "source": "bootstrap",
+                    "updatedAt": now,
+                },
+            }
         poolset = {
             "apiVersion": "atlas/v1alpha1",
             "kind": "CapacityPoolSet",
@@ -4552,8 +5087,326 @@ spec:
             "key create/revoke, freeze/drain controls and the decision timeline."
         )
 
+    def step_otel(self) -> None:
+        self.banner("OTel Collector, Valkey prefetch & legacy observability")
+        self.section(
+            "Central OTel Collector pipeline",
+            "otel-collector receives OTLP gRPC (:4317) and HTTP (:4318) and exports "
+            "telemetry to Doctor ingest.",
+        )
+        otel_ns = self.ns
+        otel_check = self.kubectl(
+            ["get", "deploy,svc", "-l", "app.kubernetes.io/name=strata-otel-collector"],
+            max_lines=12,
+            check=False,
+            capture=True,
+        )
+        if "otel-collector" not in otel_check.stdout:
+            alt = self.kubectl(
+                ["get", "deploy,svc", "-n", "otel"],
+                namespace="otel",
+                max_lines=12,
+                check=False,
+                capture=True,
+            )
+            if "otel-collector" in alt.stdout:
+                otel_ns = "otel"
+        try:
+            self.forward("otel-health", "svc/otel-collector", self.ports["otel-health"], 13133, namespace=otel_ns)
+            status, _, _ = self.http("GET", "/", base="otel-health", max_lines=10, expect_ok=False)
+            if 200 <= status < 300:
+                self.ok("otel-collector health endpoint responded 200")
+            self.forward("otel-http", "svc/otel-collector", self.ports["otel-http"], 4318, namespace=otel_ns)
+            now_ns = str(int(time.time() * 1_000_000_000))
+            st, _, _ = self.http(
+                "POST",
+                "/v1/logs",
+                base="otel-http",
+                body={
+                    "resourceLogs": [
+                        {
+                            "resource": {
+                                "attributes": [
+                                    {"key": "service.name", "value": {"stringValue": "strata-demo-otel"}},
+                                ]
+                            },
+                            "scopeLogs": [
+                                {
+                                    "logRecords": [
+                                        {
+                                            "timeUnixNano": now_ns,
+                                            "severityText": "INFO",
+                                            "body": {"stringValue": "strata-demo otel-collector probe"},
+                                        }
+                                    ]
+                                }
+                            ],
+                        }
+                    ]
+                },
+                max_lines=5,
+                expect_ok=False,
+            )
+            if 200 <= st < 300:
+                self.ok("otel-collector OTLP/HTTP /v1/logs accepted test log")
+            else:
+                self.warn(f"otel-collector OTLP/HTTP returned HTTP {st}")
+        except Exception as exc:
+            self.warn(f"otel-collector check skipped: {exc}")
+        self.pause()
+
+        self.section(
+            "Valkey L2 cache & predictive metric prefetch",
+            "Valkey backs predictive metric prefetching and shared session/cache state.",
+        )
+        vk = self.kubectl(["get", "deploy,svc,pods", "-l", "app=valkey"], max_lines=15, check=False, capture=True)
+        if vk.returncode == 0 and vk.stdout.strip():
+            self.ok("valkey resources found")
+        else:
+            self.kubectl(["get", "pods", "-l", "guardian.partition=valkey"], max_lines=10, check=False)
+        self.kubectl(
+            [
+                "get",
+                "deploy",
+                "doctor-query",
+                "-o",
+                "jsonpath={range .spec.template.spec.containers[0].env[*]}{.name}={.value}{'\\n'}{end}",
+            ],
+            max_lines=20,
+            check=False,
+        )
+        self.pause()
+
+        self.section(
+            "Legacy observability (k8s-top, Prometheus, Grafana)",
+            "Guardian's legacy-observability partition runs k8s-top, Prometheus, and Grafana.",
+        )
+        self.kubectl(
+            ["get", "deploy,svc,pods", "-l", "guardian.partition=legacy-observability"],
+            max_lines=20,
+            check=False,
+        )
+        try:
+            st, _, _ = self.http("GET", "/-/healthy", base="prometheus", max_lines=5, expect_ok=False)
+            if 200 <= st < 300:
+                self.ok("Prometheus /-/healthy responded 200")
+            _, _, targets = self.http(
+                "GET", "/api/v1/targets?state=active", base="prometheus", max_lines=25, expect_ok=False
+            )
+            if isinstance(targets, dict):
+                active = ((targets.get("data") or {}).get("activeTargets") or [])
+                up_count = sum(1 for t in active if isinstance(t, dict) and t.get("health") == "up")
+                self.ok(f"Prometheus active targets: {up_count}/{len(active)} up")
+        except Exception as exc:
+            self.warn(f"Prometheus check skipped: {exc}")
+        try:
+            st, _, ghealth = self.http("GET", "/api/health", base="grafana", max_lines=10, expect_ok=False)
+            if 200 <= st < 300:
+                ver = ghealth.get("version") if isinstance(ghealth, dict) else "?"
+                self.ok(f"Grafana /api/health OK (version={ver})")
+        except Exception as exc:
+            self.warn(f"Grafana check skipped: {exc}")
+
+    def step_pqc(self) -> None:
+        self.banner("Post-quantum cryptography (ML-KEM-768/1024, ML-DSA-65)")
+        self.section(
+            "Live cluster PQC transport & key posture",
+            "Strata pairs FIPS 203 ML-KEM hybrid TLS 1.3 (STRATA_TLS_PQC) with FIPS 204 "
+            "ML-DSA-65 commit/manifest signatures and ML-KEM-768 DEK wrapping (strata-pq).",
+        )
+        for deploy in (
+            "monofs-router",
+            "guardiand",
+            "doctor-query",
+            "lb-edge",
+            "atlasd",
+            "lagent-backend",
+            "fcm-bridge",
+        ):
+            proc = self.kubectl(
+                [
+                    "get",
+                    "deploy",
+                    deploy,
+                    "-o",
+                    "jsonpath={.spec.template.spec.containers[0].env[?(@.name=='STRATA_TLS_PQC')].value}",
+                ],
+                capture=True,
+                check=False,
+                show_output=False,
+                show_command=False,
+            )
+            if proc.returncode == 0:
+                val = proc.stdout.strip() or "(unset)"
+                self.ok(f"{deploy:16} STRATA_TLS_PQC={val}")
+            else:
+                self.note(f"{deploy:16} (not deployed)")
+
+        commit_sig = self.kubectl(
+            [
+                "get",
+                "deploy",
+                "monofs-router",
+                "-o",
+                "jsonpath={.spec.template.spec.containers[0].env[?(@.name=='MONOFS_PQ_REQUIRE_COMMIT_SIG')].value}",
+            ],
+            capture=True,
+            check=False,
+            show_output=False,
+            show_command=False,
+        )
+        if commit_sig.returncode == 0:
+            self.note(f"MONOFS_PQ_REQUIRE_COMMIT_SIG={commit_sig.stdout.strip() or 'false'}")
+
+        pq_sec = self.kubectl(
+            ["get", "secret", "strata-pq", "-o", "jsonpath={.data}"],
+            capture=True,
+            check=False,
+            show_output=False,
+        )
+        if pq_sec.returncode == 0 and pq_sec.stdout.strip():
+            try:
+                data_keys = sorted(json.loads(pq_sec.stdout).keys())
+                self.ok(f"strata-pq Secret present with keys: {', '.join(data_keys)}")
+            except Exception:
+                self.ok("strata-pq Secret is present")
+        else:
+            self.warn("strata-pq Secret not found (enable pq.enabled=true or pass pq.existingSecret)")
+        self.pause()
+
+        self.section(
+            "Hybrid ML-KEM-768 DEK wrapping & ML-DSA-65 signing (monofs-pqkey)",
+            "Generate ephemeral hybrid keys in a temp directory, wrap & unwrap a 32-byte "
+            "DEK, and build a router verifier bundle.",
+        )
+        pqc_dir = self.tmp / "pqc"
+        pqc_dir.mkdir(exist_ok=True)
+        kem_priv = pqc_dir / "demo.kem.json"
+        kem_pub = pqc_dir / "demo.kem.pub.json"
+        wrapped = pqc_dir / "demo.dek.wrapped"
+        sig_priv = pqc_dir / "client-signing.json"
+        sig_pub = pqc_dir / "client.pub.json"
+        verifier = pqc_dir / "verifier.json"
+        test_dek_hex = "0123456789abcdef" * 4
+        pqkey_ok = False
+        try:
+            pqkey_bin = self.lazily("monofs-pqkey", "monofs", "bin/monofs-pqkey", "./cmd/monofs-pqkey")
+            self.run(
+                [pqkey_bin, "gen-kem", "-id", "strata-demo-kem", "-out", str(kem_priv), "-pub-out", str(kem_pub)],
+                max_lines=10,
+                check=True,
+            )
+            self.run(
+                [pqkey_bin, "wrap-dek", "-pub", str(kem_pub), "-dek-hex", test_dek_hex, "-out", str(wrapped)],
+                max_lines=10,
+                check=True,
+            )
+            unwrap_proc = self.run(
+                [pqkey_bin, "unwrap-dek", "-key", str(kem_priv), "-in", str(wrapped)],
+                max_lines=10,
+                check=True,
+            )
+            if test_dek_hex in unwrap_proc.stdout.lower():
+                self.ok("X25519 + ML-KEM-768 DEK wrap/unwrap round-trip matched 32-byte DEK")
+            else:
+                self.warn("DEK unwrap output did not echo expected hex")
+            self.run(
+                [pqkey_bin, "gen-signing", "-id", "strata-demo-client", "-out", str(sig_priv), "-pub-out", str(sig_pub)],
+                max_lines=10,
+                check=True,
+            )
+            self.run(
+                [pqkey_bin, "verifier", "-out", str(verifier), str(sig_pub)],
+                max_lines=10,
+                check=True,
+            )
+            if verifier.exists():
+                self.ok("Ed25519 + ML-DSA-65 signing key & router verifier bundle generated")
+            pqkey_ok = True
+        except Exception as exc:
+            self.warn(f"monofs-pqkey exercise skipped: {exc}")
+        self.pause()
+
+        if pqkey_ok and kem_pub.exists() and kem_priv.exists():
+            self.section(
+                "Post-quantum backup sealing (monofs-backup pq-seal / pq-open)",
+                "Seal a sample payload with X25519+ML-KEM-768 + AAD, verify round-trip "
+                "decryption, and confirm tampered AAD is rejected.",
+            )
+            try:
+                backup_bin = self.lazily(
+                    "monofs-backup", "monofs", "bin/monofs-backup", "./cmd/monofs-backup"
+                )
+                plain = pqc_dir / "sample.txt"
+                sealed = pqc_dir / "sample.txt.pq"
+                opened = pqc_dir / "sample.opened.txt"
+                payload = "strata-demo post-quantum backup payload\n"
+                plain.write_text(payload)
+                self.run(
+                    [
+                        backup_bin,
+                        "pq-seal",
+                        "--pub",
+                        str(kem_pub),
+                        "--in",
+                        str(plain),
+                        "--out",
+                        str(sealed),
+                        "--aad",
+                        "strata-demo",
+                    ],
+                    max_lines=10,
+                    check=True,
+                )
+                self.run(
+                    [
+                        backup_bin,
+                        "pq-open",
+                        "--key",
+                        str(kem_priv),
+                        "--in",
+                        str(sealed),
+                        "--out",
+                        str(opened),
+                        "--aad",
+                        "strata-demo",
+                    ],
+                    max_lines=10,
+                    check=True,
+                )
+                if opened.exists() and opened.read_text() == payload:
+                    self.ok("monofs-backup pq-seal -> pq-open round-trip verified")
+                bad_open = self.run(
+                    [
+                        backup_bin,
+                        "pq-open",
+                        "--key",
+                        str(kem_priv),
+                        "--in",
+                        str(sealed),
+                        "--out",
+                        str(pqc_dir / "bad.txt"),
+                        "--aad",
+                        "wrong-aad",
+                    ],
+                    max_lines=10,
+                    check=False,
+                )
+                if bad_open.returncode != 0:
+                    self.ok("tampered AAD rejected by ML-KEM-768 + AES-256-GCM AEAD")
+            except Exception as exc:
+                self.warn(f"monofs-backup pq-seal exercise skipped: {exc}")
+
+        self.section(
+            "Cryptographic boundaries",
+            "Honest separation between what ships today vs upstream ecosystem limits.",
+        )
+        self.note("1. Hybrid TLS 1.3 (X25519MLKEM768 / ML-KEM-1024) protects transport today; X.509 cert chains remain ECDSA/Ed25519.")
+        self.note("2. Python Agent configures ML-KEM groups on OpenSSL 3.5+ and fails closed when STRATA_TLS_PQC=required.")
+        self.note("3. Application-layer Ed25519+ML-DSA-65 signatures authenticate MonoFS commits and backup manifests.")
+
     def step_roadmap(self) -> None:
-        self.banner("20 · Design-only SRE capabilities")
+        self.banner("Design-only SRE capabilities")
         self.section(
             "Honest boundary",
             "These are accepted design plans or external integrations, not "
@@ -4600,14 +5453,14 @@ spec:
         self.pause()
 
     def step_cleanup(self) -> None:
-        self.banner("21 · Cleanup")
+        self.banner("Cleanup")
         self.section("Remove the demo partition", "Partition deletion destroys the assets it owns.")
         if self.args.keep:
             self.warn("--keep was set; leaving the demo partition in place.")
         else:
             self.delete_demo_partition()
             self.ok("demo partition removed")
-        self.section("Remove the demo SLO and rule groups", "Use the same APIs the tour used.")
+        self.section("Remove the demo SLO, rules, and on-call objects", "Use the same APIs the tour used.")
         bg = self.secret("DOCTOR_BREAK_GLASS_TOKEN")
         try:
             _, _, data = self.http(
@@ -4633,18 +5486,49 @@ spec:
                 )
         except Exception as exc:
             self.warn(f"rule cleanup skipped: {exc}")
-        alert_group = getattr(self, "demo_alert_group", "")
         try:
+            alert_groups: list[str] = []
+            alert_group = getattr(self, "demo_alert_group", "")
             if alert_group:
+                alert_groups.append(alert_group)
+            _, _, listed_alerts = self.http(
+                "GET",
+                f"/v1/alerts/rules?tenant=default&partition={DEMO_PARTITION}",
+                base="sentinel",
+                max_lines=20,
+                expect_ok=False,
+            )
+            if isinstance(listed_alerts, dict):
+                for grp in listed_alerts.get("groups") or []:
+                    gname = str((grp.get("name") if isinstance(grp, dict) else "") or "")
+                    if gname.startswith("strata-demo-alerts") and gname not in alert_groups:
+                        alert_groups.append(gname)
+            for grp_name in alert_groups:
                 self.http(
                     "DELETE",
-                    f"/v1/alerts/rules/default/{DEMO_PARTITION}/{alert_group}",
+                    f"/v1/alerts/rules/default/{DEMO_PARTITION}/{grp_name}",
                     base="sentinel",
                     max_lines=10,
                     expect_ok=False,
                 )
         except Exception as exc:
             self.warn(f"alert rule cleanup skipped: {exc}")
+        try:
+            for path in (
+                "/v1/oncall/overrides/strata-demo-override",
+                "/v1/oncall/escalations/strata-demo-policy",
+                "/v1/oncall/schedules/strata-demo-primary",
+            ):
+                self.http(
+                    "DELETE",
+                    path + f"?tenant=default&partition={DEMO_PARTITION}",
+                    base="oncall",
+                    max_lines=5,
+                    expect_ok=False,
+                    quiet=True,
+                )
+        except Exception:
+            pass
         try:
             self.doctor_slo_cli(
                 ["delete", "stratademoavailability", "--partition", DEMO_PARTITION],
@@ -4690,30 +5574,599 @@ spec:
         self.guardian(["probe", "list"], max_lines=20)
 
     # ── driver ───────────────────────────────────────────────────────────
-    STEPS = [
-        ("overview", "Big picture: cluster, partitions, MonoFS, UIs", "step_overview"),
-        ("state", "Guardian desired state: partition → intent → MonoFS", "step_desired_state"),
-        ("control", "Guardian control loop: deploy, fail, heal demo app, LB", "step_control_loop"),
-        ("monofs", "MonoFS: distributed nodes, repo upload/edit/re-ingest, search", "step_monofs"),
-        ("doctor", "Doctor: OTLP, traces, privacy, probes, rules, SLOs", "step_doctor"),
-        ("appobs", "Doctor app depth: RUM, profiling, error tracking (P0-07)", "step_appobs"),
-        ("oncall", "Doctor on-call: schedules, overrides, escalation (P0-01)", "step_oncall"),
-        ("status", "Doctor status page: observations, updates (P0-02)", "step_status"),
-        ("alerts", "Sentinel log/trace alerting + previews (P0-03)", "step_alerts"),
-        ("acl", "Doctor metrics access control preview (P0-04)", "step_acl"),
-        ("supplychain", "Guardian supply-chain policy, attestation, verify (P0-05)", "step_supplychain"),
-        ("runbook", "Runbooks: validate, dry-run, approvals, worker (P0-06)", "step_runbook"),
-        ("chaos", "Chaos: plan, guards, execute fault, verify recovery (P0-08)", "step_chaos"),
-        ("finops", "FinOps + capacity: rightsize, forecast, anomaly (P0-09)", "step_finops"),
-        ("atlas", "Atlas: pools, placement plans, simulation, keys, freeze/drain (P0-32)", "step_atlas"),
-        ("fcb", "FCB/fcm-bridge routing + device ack/nack callback", "step_fcb"),
-        ("kestrel", "Kestrel: projects, issues, reviews, checks, inbox, links", "step_kestrel"),
-        ("agent", "Agent + Nightwatch", "step_agent"),
-        ("backup", "Backup + restore drill + game-day pipeline (P0-10)", "step_backup"),
-        ("more", "More surfaces: inventory, LB, audit, security", "step_more"),
-        ("roadmap", "Design-only SRE capabilities and their boundaries", "step_roadmap"),
-        ("cleanup", "Cleanup demo resources", "step_cleanup"),
-    ]
+
+    def options_dict(self) -> dict[str, bool]:
+        return {
+            "keep": bool(self.keep),
+            "verbose": bool(self.verbose),
+            "stopOnError": bool(getattr(self.args, "stop_on_error", False)),
+            "chat": bool(getattr(self.args, "chat", False)),
+        }
+
+    def update_options(self, payload: dict[str, Any]) -> dict[str, bool]:
+        if "keep" in payload:
+            val = bool(payload["keep"])
+            self.keep = val
+            self.args.keep = val
+        if "verbose" in payload:
+            val = bool(payload["verbose"])
+            self.verbose = val
+            self.args.verbose = val
+        if "stopOnError" in payload:
+            self.args.stop_on_error = bool(payload["stopOnError"])
+        if "chat" in payload:
+            self.args.chat = bool(payload["chat"])
+        return self.options_dict()
+
+    def gateway_catalog(self) -> list[dict[str, Any]]:
+        """Return every Strata UI and API surface grouped across all planes."""
+        return [
+            {
+                "id": "guardian",
+                "name": "Guardian UI",
+                "plane": "Deploy & Traffic",
+                "description": "Declarative partitions, intents, DIFF/CHECK/APPLY, drift, probes, runbooks, supply chain.",
+                "url": "http://guardian.strata.local",
+                "tunnel": "guardian",
+                "service": f"svc/guardiand.{self.ns}:8090",
+                "auth": "Authentik SSO",
+                "moduleKey": "guardian",
+            },
+            {
+                "id": "monofs",
+                "name": "MonoFS UI",
+                "plane": "Source & Storage",
+                "description": "Virtual monorepo, storage nodes, Raft/KVS quorum, fetchers, S3 backing, code search.",
+                "url": "http://monofs.strata.local",
+                "tunnel": "monofs",
+                "service": f"svc/monofs-router.{self.ns}:8080",
+                "auth": "Authentik SSO",
+                "moduleKey": "monofs",
+            },
+            {
+                "id": "doctor",
+                "name": "Doctor UI",
+                "plane": "Observability",
+                "description": "Privacy-first OTLP logs, traces, metrics ACL, SLOs, Sentinel alerts, RUM, profiles, backups.",
+                "url": "http://doctor.strata.local",
+                "tunnel": "doctor",
+                "service": f"svc/doctor-query.{self.ns}:18080",
+                "auth": "Authentik SSO",
+                "moduleKey": "doctor",
+            },
+            {
+                "id": "atlas-ui",
+                "name": "Atlas Capacity UI",
+                "plane": "Capacity & FinOps",
+                "description": "Pools, pool sets, PlacementPlans, DecisionTraces, spillover simulation, virtual keys.",
+                "url": "http://doctor.strata.local/atlas",
+                "tunnel": "doctor",
+                "tunnelPath": "/atlas",
+                "service": f"svc/doctor-query.{self.ns}:18080/atlas",
+                "auth": "Authentik SSO",
+                "moduleKey": "atlas",
+            },
+            {
+                "id": "atlas",
+                "name": "Atlas Control API",
+                "plane": "Capacity & FinOps",
+                "description": "Authenticated REST/gRPC API backed by MonoFS /atlas/v1.",
+                "url": "http://atlas.strata.local/readyz",
+                "tunnel": "atlas",
+                "tunnelPath": "/readyz",
+                "service": f"svc/atlasd.{self.ns}:8088",
+                "auth": "Bearer ATLAS_TOKEN / OIDC",
+                "moduleKey": "atlas",
+            },
+            {
+                "id": "atlas-gateway",
+                "name": "Atlas LLM Gateway",
+                "plane": "Capacity & FinOps",
+                "description": "OpenAI-compatible proxy enforcing virtual keys, pool-set ACLs, RPM/TPM & USD budgets.",
+                "url": "http://atlas-gateway.strata.local/healthz",
+                "tunnel": "atlas-gateway",
+                "tunnelPath": "/healthz",
+                "service": f"svc/atlas-gateway.{self.ns}:8080",
+                "auth": "Virtual Key (sk-strata-...)",
+                "moduleKey": "atlas_gateway",
+            },
+            {
+                "id": "lb",
+                "name": "LB Edge Dashboard",
+                "plane": "Deploy & Traffic",
+                "description": "L4 service registry, TCP proxy routes (<port>.lb.strata.local), and KVS-backed drains.",
+                "url": "http://lb.strata.local",
+                "tunnel": "lb",
+                "service": f"svc/lb-edge.{self.ns}:18081",
+                "auth": "Direct (local)",
+                "moduleKey": "lb",
+            },
+            {
+                "id": "agent-ui",
+                "name": "Agent & Nightwatch UI",
+                "plane": "Workspace & AI",
+                "description": "Approval-gated platform assistant, personas, tool catalog, and Nightwatch shadow SRE.",
+                "url": "http://agent.strata.local",
+                "tunnel": "agent-ui",
+                "service": f"svc/lagent-frontend.{self.ns}:3000",
+                "auth": "Authentik OIDC / token",
+                "moduleKey": "agent",
+            },
+            {
+                "id": "kestrel",
+                "name": "Kestrel Workspace",
+                "plane": "Workspace & AI",
+                "description": "Unified issues, deploy reviews, CI checks, evidence links, inbox, and event ledger.",
+                "url": "http://kestrel.strata.local",
+                "tunnel": "kestrel",
+                "service": f"svc/kestrel.{self.ns}:8080",
+                "auth": "Authentik SSO",
+                "moduleKey": "kestrel",
+            },
+            {
+                "id": "fcb",
+                "name": "FCB On-Call Console",
+                "plane": "Incident & SRE",
+                "description": "fcm-bridge mobile paging receiver, on-call state, and signed ack/nack callbacks (:8082).",
+                "url": "http://fcb.strata.local",
+                "tunnel": "fcb",
+                "service": f"svc/fcm-bridge.{self.ns}:8080",
+                "auth": "Authentik SSO",
+                "moduleKey": "fcb",
+            },
+            {
+                "id": "status",
+                "name": "Doctor Status Page",
+                "plane": "Incident & SRE",
+                "description": "Internal service status page backed by probes, SLOs, and incident updates.",
+                "url": f"http://127.0.0.1:{self.ports['doctor-status']}/status/strata-demo",
+                "tunnel": "status",
+                "tunnelPath": "/status/strata-demo",
+                "service": f"svc/doctor-status.{self.ns}:18084",
+                "auth": "Internal",
+                "moduleKey": "doctor",
+            },
+            {
+                "id": "grafana",
+                "name": "Grafana",
+                "plane": "Observability",
+                "description": "Dashboards wired to Doctor and Prometheus datasources.",
+                "url": "http://grafana.strata.local",
+                "tunnel": "grafana",
+                "service": f"svc/grafana.{self.ns}:3000",
+                "auth": "admin / GRAFANA_ADMIN_PASSWORD",
+                "moduleKey": "legacy_observability",
+            },
+            {
+                "id": "prometheus",
+                "name": "Prometheus",
+                "plane": "Observability",
+                "description": "Scrapes cluster, k8s-top, and component metrics behind nginx basic auth.",
+                "url": "http://prometheus.strata.local",
+                "tunnel": "prometheus",
+                "service": f"svc/prometheus.{self.ns}:9090",
+                "auth": "admin / strata-prometheus-auth",
+                "moduleKey": "legacy_observability",
+            },
+            {
+                "id": "authentik",
+                "name": "Authentik IdP",
+                "plane": "Platform",
+                "description": "OIDC identity provider issuing SSO sessions for MonoFS, Doctor, Guardian, Kestrel, Agent, FCB.",
+                "url": "http://authentik.strata.local",
+                "tunnel": "authentik",
+                "service": "svc/authentik.authentik:9000",
+                "auth": "akadmin / AUTHENTIK_BOOTSTRAP_PASSWORD",
+                "moduleKey": "authentik",
+            },
+        ]
+
+    def _tunnel_spec(self) -> dict[str, tuple[str, int, str]]:
+        return {
+            "guardian": ("guardian", self.ports["guardian"], ""),
+            "monofs": ("monofs-http", self.ports["monofs-http"], ""),
+            "doctor": ("doctor-query", self.ports["doctor-query"], ""),
+            "atlas": ("atlas", self.ports["atlas"], "/readyz"),
+            "atlas-gateway": ("atlas-gateway", self.ports["atlas-gateway"], "/healthz"),
+            "lb": ("lb-http", self.ports["lb-http"], ""),
+            "agent-ui": ("agent-ui", self.ports["agent-ui"], ""),
+            "kestrel": ("kestrel", self.ports["kestrel"], ""),
+            "fcb": ("fcb", self.ports["fcb"], ""),
+            "status": ("doctor-status", self.ports["doctor-status"], "/status/strata-demo"),
+            "grafana": ("grafana", self.ports["grafana"], ""),
+            "prometheus": ("prometheus", self.ports["prometheus"], ""),
+            "authentik": ("authentik", self.ports["authentik"], ""),
+        }
+
+    def active_tunnels(self) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for svc, (proc_key, port, path) in self._tunnel_spec().items():
+            proc = self.procs.get(proc_key)
+            if proc is not None and proc.poll() is None:
+                out[svc] = {
+                    "service": svc,
+                    "port": port,
+                    "url": f"http://127.0.0.1:{port}{path}",
+                    "active": True,
+                }
+        return out
+
+    def start_tunnel(self, service: str) -> dict[str, Any]:
+        spec = self._tunnel_spec()
+        if service not in spec:
+            raise RuntimeError(f"unknown tunnel service: {service}")
+        self.forward_for(service)
+        _, port, path = spec[service]
+        return {
+            "service": service,
+            "port": port,
+            "url": f"http://127.0.0.1:{port}{path}",
+            "active": True,
+        }
+
+    def stop_tunnel(self, service: str) -> dict[str, Any]:
+        spec = self._tunnel_spec()
+        if service not in spec:
+            raise RuntimeError(f"unknown tunnel service: {service}")
+        proc_key, port, path = spec[service]
+        self.stop_forward(proc_key)
+        return {
+            "service": service,
+            "port": port,
+            "url": f"http://127.0.0.1:{port}{path}",
+            "active": False,
+        }
+
+    def credentials_meta(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "id": "authentik",
+                "label": "Authentik Admin (SSO)",
+                "username": "akadmin",
+                "secretRef": "authentik/authentik:AUTHENTIK_BOOTSTRAP_PASSWORD",
+                "command": "./scripts/authentik-password.sh",
+            },
+            {
+                "id": "grafana",
+                "label": "Grafana Admin",
+                "username": "admin",
+                "secretRef": f"{self.ns}/{self.secret_name}:GRAFANA_ADMIN_PASSWORD",
+                "command": f"kubectl -n {self.ns} get secret {self.secret_name} -o jsonpath='{{.data.GRAFANA_ADMIN_PASSWORD}}' | base64 -d",
+            },
+            {
+                "id": "prometheus",
+                "label": "Prometheus Basic Auth",
+                "username": "admin",
+                "secretRef": f"{self.ns}/strata-prometheus-auth:password",
+                "command": f"kubectl -n {self.ns} get secret strata-prometheus-auth -o jsonpath='{{.data.password}}' | base64 -d",
+            },
+            {
+                "id": "monofs_token",
+                "label": "MonoFS / Guardian / Kestrel Token",
+                "username": "Bearer",
+                "secretRef": f"{self.ns}/{self.secret_name}:MONOFS_TOKEN",
+                "command": f"kubectl -n {self.ns} get secret {self.secret_name} -o jsonpath='{{.data.MONOFS_TOKEN}}' | base64 -d",
+            },
+            {
+                "id": "doctor_break_glass",
+                "label": "Doctor Break-Glass Token",
+                "username": "Bearer",
+                "secretRef": f"{self.ns}/{self.secret_name}:DOCTOR_BREAK_GLASS_TOKEN",
+                "command": f"kubectl -n {self.ns} get secret {self.secret_name} -o jsonpath='{{.data.DOCTOR_BREAK_GLASS_TOKEN}}' | base64 -d",
+            },
+            {
+                "id": "atlas_token",
+                "label": "Atlas Control Token",
+                "username": "Bearer",
+                "secretRef": f"{self.ns}/{self.secret_name}:ATLAS_TOKEN",
+                "command": f"kubectl -n {self.ns} get secret {self.secret_name} -o jsonpath='{{.data.ATLAS_TOKEN}}' | base64 -d",
+            },
+            {
+                "id": "agent_token",
+                "label": "Agent API Token",
+                "username": "Bearer",
+                "secretRef": f"{self.ns}/{self.secret_name}:AGENT_API_TOKEN",
+                "command": f"kubectl -n {self.ns} get secret {self.secret_name} -o jsonpath='{{.data.AGENT_API_TOKEN}}' | base64 -d",
+            },
+        ]
+
+    def reveal_credential(self, cred_id: str) -> dict[str, Any]:
+        meta = {item["id"]: item for item in self.credentials_meta()}
+        if cred_id not in meta:
+            raise ValueError(f"unknown credential id: {cred_id}")
+        item = meta[cred_id]
+        if cred_id == "authentik":
+            proc = self._quick_cmd(
+                [
+                    "kubectl",
+                    "-n",
+                    "authentik",
+                    "get",
+                    "secret",
+                    "authentik",
+                    "-o",
+                    "jsonpath={.data.AUTHENTIK_BOOTSTRAP_PASSWORD}",
+                ]
+            )
+            if proc.returncode != 0 or not proc.stdout.strip():
+                raise RuntimeError("could not read authentik/authentik secret")
+            val = base64.b64decode(proc.stdout.strip()).decode()
+        elif cred_id == "prometheus":
+            proc = self._quick_cmd(
+                [
+                    "kubectl",
+                    "-n",
+                    self.ns,
+                    "get",
+                    "secret",
+                    "strata-prometheus-auth",
+                    "-o",
+                    "jsonpath={.data.password}",
+                ]
+            )
+            if proc.returncode != 0 or not proc.stdout.strip():
+                raise RuntimeError(f"could not read {self.ns}/strata-prometheus-auth secret")
+            val = base64.b64decode(proc.stdout.strip()).decode()
+        else:
+            key_map = {
+                "grafana": "GRAFANA_ADMIN_PASSWORD",
+                "monofs_token": "MONOFS_TOKEN",
+                "doctor_break_glass": "DOCTOR_BREAK_GLASS_TOKEN",
+                "atlas_token": "ATLAS_TOKEN",
+                "agent_token": "AGENT_API_TOKEN",
+            }
+            val = self.secret(key_map[cred_id])
+        return {
+            "id": cred_id,
+            "label": item["label"],
+            "username": item["username"],
+            "value": val,
+            "command": item["command"],
+        }
+
+    def cli_cheatsheet(self) -> dict[str, Any]:
+        return {
+            "lifecycle": [
+                {"label": "Build installer", "cmd": "make strata"},
+                {"label": "Start local cluster (kind)", "cmd": "./bin/strata up"},
+                {"label": "Start local dev build", "cmd": "./bin/strata up --local"},
+                {"label": "Cluster & ingress status", "cmd": "./bin/strata status"},
+                {"label": "Uninstall & delete cluster", "cmd": "./bin/strata down --delete-cluster"},
+                {"label": "Gateway CLI summary", "cmd": "./scripts/strata-demo.py --gateway"},
+                {"label": "Readiness check", "cmd": "./scripts/strata-demo.py --check"},
+            ],
+            "planes": [
+                {"label": "Guardian partitions", "cmd": "guardianctl partition list"},
+                {"label": "MonoFS cluster status", "cmd": f"monofs-admin status --router 127.0.0.1:{self.ports['monofs-grpc']} --http-router 127.0.0.1:{self.ports['monofs-http']}"},
+                {"label": "MonoFS PQC keygen", "cmd": "monofs-pqkey gen-kem -id prod-at-rest -out at-rest.kem.json -pub-out at-rest.kem.pub.json"},
+                {"label": "MonoFS PQ seal backup", "cmd": "monofs-backup pq-seal --pub at-rest.kem.pub.json --in backup.tar.zst --out backup.tar.zst.pq"},
+                {"label": "Atlas placement explain", "cmd": "atlasctl explain strata-demo/web --tenant default"},
+                {"label": "LB-Edge routes & drains", "cmd": f"lbctl -registry-url http://127.0.0.1:{self.ports['lb-http']} routes list"},
+                {"label": "Doctor SLOs", "cmd": f"doctor-slo list --sentinel-url http://127.0.0.1:{self.ports['doctor-sentinel']}"},
+                {"label": "Doctor FinOps rightsize", "cmd": "doctor-cost rightsize --usage usage.json --format json"},
+                {"label": "Guardian runbook dry-run", "cmd": "guardian-runbook run --file runbook.yaml --dry-run --approve operator"},
+                {"label": "Guardian chaos plan", "cmd": "guardian-chaos plan --file experiment.yaml"},
+            ],
+            "testing": [
+                {"label": "UI smoke (read-only)", "cmd": "make e2e-ui"},
+                {"label": "UI full journeys", "cmd": "make e2e-ui-full"},
+                {"label": "API smoke tests", "cmd": "make e2e-api-smoke"},
+                {"label": "Full API matrix", "cmd": "make e2e-api"},
+                {"label": "OTel trace canary", "cmd": "make e2e-otel"},
+                {"label": "E2E coverage report", "cmd": "make e2e-coverage"},
+                {"label": "k6 load smoke", "cmd": "make load-smoke"},
+                {"label": "k6 baseline (doctor-query)", "cmd": "make load-baseline SCENARIO=doctor-query"},
+            ],
+        }
+
+    def _quick_cmd(self, argv: list[str], *, timeout: int = 5) -> subprocess.CompletedProcess[str]:
+        try:
+            return subprocess.run(
+                argv,
+                text=True,
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+            )
+        except FileNotFoundError:
+            return subprocess.CompletedProcess(argv, 127, "", f"command not found: {argv[0]}")
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(argv, 124, "", f"timed out after {timeout}s")
+
+    @staticmethod
+    def _pod_ready(pod: dict[str, Any]) -> bool:
+        status = pod.get("status") or {}
+        if status.get("phase") == "Succeeded":
+            return True
+        if status.get("phase") != "Running":
+            return False
+        statuses = status.get("containerStatuses") or []
+        return bool(statuses) and all(bool(cs.get("ready")) for cs in statuses)
+
+    def probe_gateway(self, *, force: bool = False) -> dict[str, Any]:
+        """Collect fast cluster, module, service, and /etc/hosts readiness."""
+        with self._gateway_lock:
+            now = time.monotonic()
+            if not force and self._gateway_cache is not None and (now - self._gateway_cache_at) < 12.0:
+                cached = dict(self._gateway_cache)
+                cached["tunnels"] = self.active_tunnels()
+                cached["options"] = self.options_dict()
+                return cached
+
+        ctx_proc = self._quick_cmd(["kubectl", "config", "current-context"], timeout=4)
+        context = ctx_proc.stdout.strip() if ctx_proc.returncode == 0 else ""
+
+        pods_proc = self._quick_cmd(
+            ["kubectl", "-n", self.ns, "get", "pods", "-o", "json"], timeout=5
+        )
+        cluster_reachable = pods_proc.returncode == 0
+        pods_items: list[dict[str, Any]] = []
+        if cluster_reachable:
+            try:
+                pods_items = (json.loads(pods_proc.stdout) or {}).get("items") or []
+            except Exception:
+                pods_items = []
+
+        auth_pods_proc = (
+            self._quick_cmd(["kubectl", "-n", "authentik", "get", "pods", "-o", "json"], timeout=4)
+            if cluster_reachable
+            else subprocess.CompletedProcess([], 1, "", "")
+        )
+        auth_pods: list[dict[str, Any]] = []
+        if auth_pods_proc.returncode == 0:
+            try:
+                auth_pods = (json.loads(auth_pods_proc.stdout) or {}).get("items") or []
+            except Exception:
+                auth_pods = []
+
+        svc_names: set[str] = set()
+        cron_names: set[str] = set()
+        secret_names: set[str] = set()
+        if cluster_reachable:
+            svcs_proc = self._quick_cmd(
+                ["kubectl", "-n", self.ns, "get", "svc", "-o", "jsonpath={.items[*].metadata.name}"],
+                timeout=4,
+            )
+            if svcs_proc.returncode == 0:
+                svc_names = set(svcs_proc.stdout.split())
+            cron_proc = self._quick_cmd(
+                ["kubectl", "-n", self.ns, "get", "cronjob", "-o", "jsonpath={.items[*].metadata.name}"],
+                timeout=4,
+            )
+            if cron_proc.returncode == 0:
+                cron_names = set(cron_proc.stdout.split())
+            sec_proc = self._quick_cmd(
+                ["kubectl", "-n", self.ns, "get", "secret", "-o", "jsonpath={.items[*].metadata.name}"],
+                timeout=4,
+            )
+            if sec_proc.returncode == 0:
+                secret_names = set(sec_proc.stdout.split())
+
+        all_pods = pods_items + auth_pods
+        ready_pods = sum(1 for p in all_pods if self._pod_ready(p))
+        unhealthy = []
+        for p in all_pods:
+            if not self._pod_ready(p):
+                meta = p.get("metadata") or {}
+                st = p.get("status") or {}
+                unhealthy.append(
+                    {
+                        "name": meta.get("name", "?"),
+                        "namespace": meta.get("namespace", self.ns),
+                        "phase": st.get("phase", "Unknown"),
+                    }
+                )
+
+        def has_ready_pod(prefix: str, pool: list[dict[str, Any]] | None = None) -> str:
+            target_pool = pool if pool is not None else pods_items
+            matching = [
+                p for p in target_pool if str((p.get("metadata") or {}).get("name", "")).startswith(prefix)
+            ]
+            if not matching:
+                return "disabled"
+            return "up" if all(self._pod_ready(p) for p in matching) else "degraded"
+
+        modules = {
+            "monofs": ("monofs-router" in svc_names) or has_ready_pod("monofs-") != "disabled",
+            "guardian": ("guardiand" in svc_names) or has_ready_pod("guardiand") != "disabled",
+            "doctor": ("doctor-query" in svc_names) or has_ready_pod("doctor-") != "disabled",
+            "lb": ("lb-edge" in svc_names) or has_ready_pod("lb-edge") != "disabled",
+            "atlas": ("atlasd" in svc_names) or has_ready_pod("atlasd") != "disabled",
+            "atlas_gateway": ("atlas-gateway" in svc_names) or has_ready_pod("atlas-gateway") != "disabled",
+            "agent": ("lagent-backend" in svc_names) or has_ready_pod("lagent-") != "disabled",
+            "kestrel": ("kestrel" in svc_names) or has_ready_pod("kestrel") != "disabled",
+            "fcb": ("fcm-bridge" in svc_names) or has_ready_pod("fcm-bridge") != "disabled",
+            "authentik": bool(auth_pods),
+            "valkey": ("valkey" in svc_names) or has_ready_pod("valkey") != "disabled",
+            "otel_collector": ("otel-collector" in svc_names) or has_ready_pod("otel-collector") != "disabled",
+            "legacy_observability": ("grafana" in svc_names) or ("prometheus" in svc_names),
+            "backup": "monofs-backup" in cron_names,
+            "chaos": ("guardian-chaos" in svc_names) or has_ready_pod("guardian-chaos") != "disabled",
+            "runbook_worker": has_ready_pod("guardian-runbook") != "disabled",
+            "pq_secret": "strata-pq" in secret_names,
+        }
+
+        pod_prefix_map = {
+            "guardian": ("guardiand", pods_items),
+            "monofs": ("monofs-", pods_items),
+            "doctor": ("doctor-query", pods_items),
+            "atlas-ui": ("atlasd", pods_items),
+            "atlas": ("atlasd", pods_items),
+            "atlas-gateway": ("atlas-gateway", pods_items),
+            "lb": ("lb-edge", pods_items),
+            "agent-ui": ("lagent-frontend", pods_items),
+            "kestrel": ("kestrel", pods_items),
+            "fcb": ("fcm-bridge", pods_items),
+            "status": ("doctor-status", pods_items),
+            "grafana": ("grafana", pods_items),
+            "prometheus": ("prometheus", pods_items),
+            "authentik": ("authentik", auth_pods),
+        }
+
+        tunnels = self.active_tunnels()
+        services = []
+        for entry in self.gateway_catalog():
+            item = dict(entry)
+            if not cluster_reachable:
+                item["status"] = "offline"
+            else:
+                pref, pool = pod_prefix_map.get(item["id"], ("", pods_items))
+                st = has_ready_pod(pref, pool) if pref else "disabled"
+                if st == "disabled" and modules.get(item["moduleKey"]):
+                    st = "up"
+                item["status"] = st
+            tun = tunnels.get(item["tunnel"])
+            if tun:
+                path_suffix = item.get("tunnelPath", "")
+                item["tunnelUrl"] = f"http://127.0.0.1:{tun['port']}{path_suffix}"
+                item["tunnelActive"] = True
+            else:
+                item["tunnelUrl"] = ""
+                item["tunnelActive"] = False
+            services.append(item)
+
+        host_checks = []
+        missing_hosts = []
+        for h in STRATA_INGRESS_HOSTS:
+            ip = ""
+            resolved = False
+            try:
+                infos = socket.getaddrinfo(h, None, family=socket.AF_INET)
+                if infos:
+                    ip = str(infos[0][4][0])
+                    resolved = True
+            except OSError:
+                resolved = False
+            if not resolved:
+                missing_hosts.append(h)
+            host_checks.append({"host": h, "resolved": resolved, "ip": ip})
+
+        hosts_cmd = (
+            f'echo "127.0.0.1 {" ".join(STRATA_INGRESS_HOSTS)}" | sudo tee -a /etc/hosts'
+        )
+        result = {
+            "checkedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "clusterReachable": cluster_reachable,
+            "context": context or "(no kubectl context)",
+            "namespace": self.ns,
+            "secretName": self.secret_name,
+            "pods": {
+                "total": len(all_pods),
+                "ready": ready_pods,
+                "unhealthy": unhealthy[:12],
+            },
+            "modules": modules,
+            "services": services,
+            "hosts": host_checks,
+            "missingHosts": missing_hosts,
+            "hostsCommand": hosts_cmd,
+            "tunnels": tunnels,
+            "options": self.options_dict(),
+        }
+        with self._gateway_lock:
+            self._gateway_cache = result
+            self._gateway_cache_at = time.monotonic()
+        return result
 
     def preflight(self) -> None:
         self.banner("Preflight")
@@ -4750,28 +6203,56 @@ spec:
 
     def run_selected(self, names: list[str], *, final_pause: bool = True) -> None:
         mapping = {key: (title, fn) for key, title, fn in self.STEPS}
+        self.cancel_event.clear()
         for name in names:
+            if name in self.step_states:
+                self.step_states[name] = "queued"
+        stopped = False
+        for idx, name in enumerate(names):
+            if stopped or self.cancel_event.is_set():
+                self.step_states[name] = "pending"
+                continue
             title, fn = mapping[name]
             self.current_step = name
             self.ui_checks = []
+            self.step_counts[name] = {"ok": 0, "warn": 0, "error": 0}
+            self.step_errors.pop(name, None)
+            with self._log_lock:
+                self.step_logs[name] = []
             self.step_states[name] = "running"
+            started = time.monotonic()
             try:
                 getattr(self, fn)()
                 self.step_states[name] = "done"
+            except StepCancelled:
+                self.step_states[name] = "stopped"
+                self.warn(f"{title} cancelled")
+                stopped = True
+                for rest in names[idx + 1 :]:
+                    if self.step_states.get(rest) == "queued":
+                        self.step_states[rest] = "pending"
             except KeyboardInterrupt:
                 self.step_states[name] = "stopped"
+                for rest in names[idx + 1 :]:
+                    if self.step_states.get(rest) == "queued":
+                        self.step_states[rest] = "pending"
                 raise
             except Exception as exc:
                 self.step_states[name] = "error"
+                self.step_errors[name] = str(exc)
                 self.error(f"{title} failed: {exc}")
                 if self.args.verbose or os.environ.get("STRATA_DEMO_TRACE"):
                     traceback.print_exc()
                 if self.args.stop_on_error:
+                    for rest in names[idx + 1 :]:
+                        if self.step_states.get(rest) == "queued":
+                            self.step_states[rest] = "pending"
                     raise
             finally:
+                self.step_durations[name] = round(time.monotonic() - started, 2)
                 self.show_ui_for(name)
                 self.current_step = None
-        if final_pause:
+        if final_pause and not stopped and not self.cancel_event.is_set():
             self.pause("tour complete — press Enter to exit")
 
     def ensure_preflight(self) -> None:
@@ -4812,6 +6293,12 @@ class LogTee(io.TextIOBase):
                 self.demo.log_lines.append(text)
                 if len(self.demo.log_lines) > 4000:
                     del self.demo.log_lines[: len(self.demo.log_lines) - 4000]
+                step_key = self.demo.current_step
+                if step_key and step_key in self.demo.step_logs:
+                    buf = self.demo.step_logs[step_key]
+                    buf.append(text)
+                    if len(buf) > 2000:
+                        del buf[: len(buf) - 2000]
         return len(text)
 
     def flush(self) -> None:
@@ -4823,7 +6310,7 @@ class LogTee(io.TextIOBase):
 
 
 class DemoWebServer:
-    """Small stdlib-only web UI for the interactive demo."""
+    """Small stdlib-only web UI for the Strata Gateway & Interactive Tour."""
 
     def __init__(self, demo: StrataDemo, host: str, port: int) -> None:
         self.demo = demo
@@ -4839,65 +6326,107 @@ class DemoWebServer:
             def log_message(self, fmt: str, *args: Any) -> None:
                 sys.stderr.write("demo-web: " + (fmt % args) + "\n")
 
+            def _write_bytes(self, code: int, content_type: str, data: bytes) -> None:
+                try:
+                    self.send_response(code)
+                    self.send_header("Content-Type", content_type)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
             def _json(self, code: int, payload: Any) -> None:
-                data = json.dumps(payload).encode()
-                self.send_response(code)
-                self.send_header("Content-Type", "application/json")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+                self._write_bytes(code, "application/json", json.dumps(payload).encode())
 
             def _html(self, code: int, body: str) -> None:
-                data = body.encode()
-                self.send_response(code)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(data)))
-                self.end_headers()
-                self.wfile.write(data)
+                self._write_bytes(code, "text/html; charset=utf-8", body.encode())
 
             def do_GET(self) -> None:
-                if self.path in ("/", "/index.html"):
+                parsed = urllib.parse.urlsplit(self.path)
+                path = parsed.path
+                query = urllib.parse.parse_qs(parsed.query)
+
+                if path in ("/", "/index.html"):
                     self._html(200, DEMO_WEB_HTML)
                     return
-                if self.path == "/api/steps":
+
+                if path == "/api/gateway":
+                    refresh = query.get("refresh", ["0"])[0] in ("1", "true", "yes")
+                    gw = server.demo.probe_gateway(force=refresh)
+                    gw["credentials"] = server.demo.credentials_meta()
+                    gw["presets"] = list(PRESETS.values())
+                    gw["cheatsheet"] = server.demo.cli_cheatsheet()
+                    gw["loopback"] = server.host in ("127.0.0.1", "localhost", "::1")
+                    self._json(200, gw)
+                    return
+
+                if path == "/api/steps":
                     self._json(
                         200,
                         {
+                            "planes": PLANES,
+                            "presets": list(PRESETS.values()),
                             "steps": [
                                 {
-                                    "key": key,
-                                    "title": title,
-                                    "status": server.demo.step_states.get(key, "pending"),
-                                    "ui": server.demo.ui_checks_for(key),
+                                    "index": idx,
+                                    "key": spec.key,
+                                    "title": spec.title,
+                                    "summary": spec.summary,
+                                    "plane": spec.plane,
+                                    "mutates": spec.mutates,
+                                    "estSeconds": spec.est_seconds,
+                                    "tags": list(spec.tags),
+                                    "requires": list(spec.requires),
+                                    "status": server.demo.step_states.get(spec.key, "pending"),
+                                    "duration": server.demo.step_durations.get(spec.key),
+                                    "counts": server.demo.step_counts.get(spec.key, {"ok": 0, "warn": 0, "error": 0}),
+                                    "error": server.demo.step_errors.get(spec.key, ""),
+                                    "ui": server.demo.ui_checks_for(spec.key),
                                 }
-                                for key, title, _ in StrataDemo.STEPS
-                            ]
+                                for idx, spec in enumerate(STEP_SPECS, 1)
+                            ],
                         },
                     )
                     return
-                if self.path == "/api/status":
+
+                if path == "/api/status":
                     with server.lock:
                         running = server.running
                         current = list(server.current)
                         error = server.last_error
+                    step_filter = query.get("step", [""])[0]
                     with server.demo._log_lock:
-                        log_text = "".join(server.demo.log_lines)
+                        if step_filter and step_filter in server.demo.step_logs:
+                            log_text = "".join(server.demo.step_logs[step_filter])
+                        else:
+                            log_text = "".join(server.demo.log_lines)
                     self._json(
                         200,
                         {
                             "running": running,
                             "current": current,
                             "error": error,
-                            "stepStatus": server.demo.step_states,
+                            "stepStatus": dict(server.demo.step_states),
+                            "stepDurations": dict(server.demo.step_durations),
+                            "stepCounts": {k: dict(v) for k, v in server.demo.step_counts.items()},
+                            "stepErrors": dict(server.demo.step_errors),
                             "currentStep": server.demo.current_step,
+                            "preflightDone": bool(server.demo._preflight_done),
+                            "options": server.demo.options_dict(),
+                            "tunnels": server.demo.active_tunnels(),
                             "ui": server.demo.ui_checks,
                             "log": log_text[-80000:],
                         },
                     )
                     return
+
                 self._json(404, {"error": "not found"})
 
             def do_POST(self) -> None:
+                parsed = urllib.parse.urlsplit(self.path)
+                path = parsed.path
                 length = int(self.headers.get("Content-Length", "0") or 0)
                 raw = self.rfile.read(length) if length else b"{}"
                 try:
@@ -4905,12 +6434,33 @@ class DemoWebServer:
                 except Exception:
                     self._json(400, {"error": "invalid JSON"})
                     return
-                if self.path == "/api/run":
+                if not isinstance(body, dict):
+                    self._json(400, {"error": "JSON body must be an object"})
+                    return
+
+                if path == "/api/gateway/refresh":
+                    gw = server.demo.probe_gateway(force=True)
+                    gw["credentials"] = server.demo.credentials_meta()
+                    gw["presets"] = list(PRESETS.values())
+                    gw["cheatsheet"] = server.demo.cli_cheatsheet()
+                    gw["loopback"] = server.host in ("127.0.0.1", "localhost", "::1")
+                    self._json(200, gw)
+                    return
+
+                if path == "/api/run":
+                    if any(k in body for k in ("keep", "verbose", "stopOnError", "chat")):
+                        server.demo.update_options(body)
                     if body.get("all"):
-                        names = [key for key, _, _ in StrataDemo.STEPS]
+                        names = [s.key for s in STEP_SPECS]
+                    elif body.get("preset"):
+                        preset_id = str(body["preset"])
+                        if preset_id not in PRESETS:
+                            self._json(400, {"error": f"unknown preset: {preset_id}"})
+                            return
+                        names = list(PRESETS[preset_id]["steps"])
                     else:
                         names = [str(x) for x in body.get("steps", [])]
-                    valid = {key for key, _, _ in StrataDemo.STEPS}
+                    valid = set(STEP_SPEC_BY_KEY)
                     names = [n for n in names if n in valid]
                     if not names:
                         self._json(400, {"error": "no valid steps selected"})
@@ -4918,14 +6468,103 @@ class DemoWebServer:
                     ok, msg = server.start(names)
                     self._json(200 if ok else 409, {"ok": ok, "message": msg, "steps": names})
                     return
-                if self.path == "/api/cleanup":
+
+                if path == "/api/stop":
+                    server.demo.request_cancel()
+                    self._json(200, {"ok": True, "message": "cancellation requested"})
+                    return
+
+                if path == "/api/preflight":
+                    ok, msg = server.start_preflight()
+                    self._json(200 if ok else 409, {"ok": ok, "message": msg})
+                    return
+
+                if path == "/api/cleanup":
                     ok, msg = server.start(["cleanup"])
                     self._json(200 if ok else 409, {"ok": ok, "message": msg})
                     return
+
+                if path == "/api/options":
+                    opts = server.demo.update_options(body)
+                    self._json(200, {"ok": True, "options": opts})
+                    return
+
+                if path == "/api/log/clear":
+                    step_key = str(body.get("step") or "")
+                    with server.demo._log_lock:
+                        if step_key and step_key in server.demo.step_logs:
+                            server.demo.step_logs[step_key].clear()
+                        else:
+                            server.demo.log_lines.clear()
+                            for buf in server.demo.step_logs.values():
+                                buf.clear()
+                    self._json(200, {"ok": True})
+                    return
+
+                if path == "/api/tunnel":
+                    action = str(body.get("action") or "start")
+                    service = str(body.get("service") or "")
+                    try:
+                        if action == "stop":
+                            info = server.demo.stop_tunnel(service)
+                        else:
+                            info = server.demo.start_tunnel(service)
+                        self._json(200, {"ok": True, "tunnel": info, "tunnels": server.demo.active_tunnels()})
+                    except Exception as exc:
+                        self._json(400, {"ok": False, "error": str(exc)})
+                    return
+
+                if path == "/api/credentials/reveal":
+                    if server.host not in ("127.0.0.1", "localhost", "::1"):
+                        self._json(
+                            403,
+                            {
+                                "error": "Credential reveal is disabled when bound to a non-loopback host; "
+                                "use --host 127.0.0.1 or run the kubectl command locally."
+                            },
+                        )
+                        return
+                    cred_id = str(body.get("id") or "")
+                    try:
+                        res = server.demo.reveal_credential(cred_id)
+                        self._json(200, {"ok": True, **res})
+                    except ValueError as exc:
+                        self._json(400, {"ok": False, "error": str(exc)})
+                    except Exception as exc:
+                        self._json(500, {"ok": False, "error": str(exc)})
+                    return
+
                 self._json(404, {"error": "not found"})
 
         self.httpd = http.server.ThreadingHTTPServer((host, port), Handler)
         self.httpd.daemon_threads = True
+
+    def start_preflight(self) -> tuple[bool, str]:
+        with self.lock:
+            if self.running:
+                return False, "a demo operation is already running"
+            self.running = True
+            self.current = ["preflight"]
+            self.last_error = ""
+        self.demo.auto = True
+        self.demo.cancel_event.clear()
+
+        def worker() -> None:
+            try:
+                with contextlib.redirect_stdout(LogTee(sys.stdout, self.demo)):
+                    self.demo._preflight_done = False
+                    self.demo.ensure_preflight()
+            except Exception as exc:
+                self.last_error = str(exc)
+                with contextlib.redirect_stdout(LogTee(sys.stdout, self.demo)):
+                    self.demo.error(f"preflight failed: {exc}")
+            finally:
+                with self.lock:
+                    self.running = False
+                    self.current = []
+
+        threading.Thread(target=worker, name="strata-demo-preflight", daemon=True).start()
+        return True, "preflight started"
 
     def start(self, names: list[str]) -> tuple[bool, str]:
         with self.lock:
@@ -4940,7 +6579,7 @@ class DemoWebServer:
             try:
                 with contextlib.redirect_stdout(LogTee(sys.stdout, self.demo)):
                     self.demo.ensure_preflight()
-                    self.demo.run_selected(names)
+                    self.demo.run_selected(names, final_pause=False)
             except Exception as exc:
                 self.last_error = str(exc)
                 with contextlib.redirect_stdout(LogTee(sys.stdout, self.demo)):
@@ -4962,79 +6601,498 @@ DEMO_WEB_HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Strata Guided Demo</title>
+<title>Strata Gateway &amp; Interactive Tour</title>
 <style>
-  :root { color-scheme: dark; }
+  :root {
+    color-scheme: dark;
+    --bg: #080d1a;
+    --surface: #0f1629;
+    --surface-2: #151f38;
+    --surface-3: #1b2847;
+    --border: #253459;
+    --border-hi: #3b538c;
+    --text: #e2e9ff;
+    --muted: #8fa1cc;
+    --accent: #66b3ff;
+    --accent-bg: #17345e;
+    --green: #3ddc97;
+    --green-bg: #113a2d;
+    --amber: #f5b942;
+    --amber-bg: #3d2e11;
+    --red: #ff7b7b;
+    --red-bg: #47181d;
+    --purple: #b892ff;
+    --purple-bg: #2c1e52;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.5 ui-sans-serif, system-ui, sans-serif; background: #0b1020; color: #dbe4ff; }
-  header { padding: 18px 24px; border-bottom: 1px solid #263252; background: #101833; position: sticky; top: 0; z-index: 2; }
-  h1 { margin: 0 0 4px; font-size: 20px; }
-  header p { margin: 0; color: #91a0c9; }
-  .wrap { display: grid; grid-template-columns: minmax(360px, 1fr) minmax(420px, 1.25fr); gap: 16px; padding: 16px 24px 32px; }
-  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-  button { background: #1b2a55; color: #dbe4ff; border: 1px solid #3c5595; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-weight: 600; }
-  button:hover:not(:disabled) { background: #243a73; }
-  button:disabled { opacity: .45; cursor: not-allowed; }
-  button.run { background: #173f35; border-color: #2b8a6d; }
-  button.all { background: #4a2a67; border-color: #8b5ac2; }
-  button.cleanup { background: #4a2525; border-color: #a34d4d; }
-  .step { background: #121c3a; border: 1px solid #263252; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
-  .step h3 { margin: 0 0 4px; font-size: 15px; }
-  .step .key { color: #8ea1d6; font-family: ui-monospace, monospace; font-size: 12px; }
-  .badge { display: inline-block; border-radius: 999px; padding: 1px 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; margin-left: 6px; }
-  .pending { background: #293350; color: #a9b7dc; }
-  .running { background: #3a3170; color: #d8c8ff; }
-  .done { background: #174a38; color: #9df2ce; }
-  .error { background: #5b2020; color: #ffb3b3; }
-  .stopped { background: #5b4a20; color: #ffe0a3; }
-  .ui { margin-top: 8px; border-top: 1px dashed #2d3c68; padding-top: 8px; }
-  .ui a { color: #80c7ff; word-break: break-all; }
-  .ui ul { margin: 4px 0 6px 18px; padding: 0; color: #aab8df; }
-  .ui h4 { margin: 6px 0 2px; font-size: 12px; color: #d4c1ff; }
-  .panel { background: #0f1630; border: 1px solid #263252; border-radius: 10px; padding: 12px; position: sticky; top: 92px; height: calc(100vh - 112px); display: flex; flex-direction: column; }
-  .panel h2 { margin: 0 0 8px; font-size: 15px; }
-  .ui-live { max-height: 30vh; overflow: auto; border: 1px solid #263252; border-radius: 8px; padding: 8px; margin-bottom: 8px; background: #0b1228; }
-  .ui-live:empty { display: none; }
-  pre { flex: 1; overflow: auto; margin: 0; padding: 10px; background: #080d1d; border: 1px solid #263252; border-radius: 8px; color: #cfe0ff; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; }
-  .err { color: #ff9b9b; margin-bottom: 6px; white-space: pre-wrap; }
-  a { color: #80c7ff; }
-  .hint { color: #93a3cc; fontSize: 12px; }
+  body {
+    margin: 0;
+    font: 13.5px/1.5 ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: var(--mono); font-size: 12px; background: var(--surface-3); padding: 1px 5px; border-radius: 4px; }
+
+  /* Header & Nav */
+  header {
+    position: sticky; top: 0; z-index: 20;
+    background: rgba(11, 17, 34, 0.96);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand-mark {
+    width: 34px; height: 34px; border-radius: 9px;
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+    display: grid; place-items: center; font-weight: 800; font-size: 16px; color: #fff;
+    box-shadow: 0 2px 12px rgba(64, 120, 255, 0.35);
+  }
+  .brand h1 { margin: 0; font-size: 17px; letter-spacing: -0.01em; }
+  .brand p { margin: 0; font-size: 12px; color: var(--muted); }
+  .nav-tabs { display: flex; gap: 6px; background: var(--surface); padding: 4px; border-radius: 10px; border: 1px solid var(--border); }
+  .tab-btn {
+    background: transparent; border: none; color: var(--muted);
+    padding: 6px 14px; border-radius: 7px; font-weight: 600; cursor: pointer; font-size: 13px;
+  }
+  .tab-btn.active { background: var(--accent-bg); color: #fff; }
+  .tab-btn:hover:not(.active) { color: var(--text); background: var(--surface-2); }
+  .header-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+  /* Pills & Badges */
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.up, .dot.done { background: var(--green); }
+  .dot.degraded, .dot.stopped { background: var(--amber); }
+  .dot.offline, .dot.error { background: var(--red); }
+  .dot.disabled, .dot.pending { background: #64748b; }
+  .dot.running, .dot.queued { background: var(--purple); }
+
+  .badge {
+    display: inline-block; border-radius: 999px; padding: 1px 8px;
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.02em;
+  }
+  .badge.pending { background: #1e293b; color: #94a3b8; }
+  .badge.queued { background: #26254a; color: #c4b5fd; }
+  .badge.running { background: var(--purple-bg); color: #ddd6fe; }
+  .badge.done, .badge.up { background: var(--green-bg); color: #9df2ce; }
+  .badge.error, .badge.offline { background: var(--red-bg); color: #ffb3b3; }
+  .badge.stopped, .badge.degraded { background: var(--amber-bg); color: #fde68a; }
+  .badge.disabled { background: #1e293b; color: #94a3b8; }
+  .badge.ro { background: #122a40; color: #7dd3fc; }
+  .badge.rw { background: #332214; color: #fdba74; }
+
+  /* Buttons & Inputs */
+  button {
+    background: var(--surface-3); color: var(--text);
+    border: 1px solid var(--border-hi); border-radius: 8px;
+    padding: 6px 12px; cursor: pointer; font-weight: 600; font-size: 12.5px;
+    transition: background .12s, border-color .12s;
+  }
+  button:hover:not(:disabled) { background: #243661; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  button.primary { background: #1a4780; border-color: #3b82f6; color: #fff; }
+  button.primary:hover:not(:disabled) { background: #22599e; }
+  button.run { background: #144437; border-color: #2b8a6d; color: #d1fae5; }
+  button.run:hover:not(:disabled) { background: #195948; }
+  button.all { background: #3b2461; border-color: #7c4dcc; color: #ede9fe; }
+  button.all:hover:not(:disabled) { background: #4c2f7d; }
+  button.stop { background: #6b1d24; border-color: #dc2626; color: #fee2e2; }
+  button.stop:hover:not(:disabled) { background: #88242d; }
+  button.cleanup { background: #472125; border-color: #9f3e43; color: #fecaca; }
+  button.sm { padding: 4px 9px; font-size: 11.5px; border-radius: 6px; }
+  button.ghost { background: transparent; border-color: var(--border); color: var(--muted); }
+  button.ghost:hover:not(:disabled) { color: var(--text); background: var(--surface-2); }
+
+  input[type="text"], input[type="search"] {
+    background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; font-size: 13px; outline: none;
+  }
+  input[type="text"]:focus, input[type="search"]:focus { border-color: var(--accent); }
+
+  /* Layout */
+  .container { max-width: 1520px; margin: 0 auto; padding: 16px 20px 36px; }
+  .hidden { display: none !important; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 14px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(auto-fill, minmax(295px, 1fr)); gap: 12px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+  }
+  .card h2, .card h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .muted { color: var(--muted); }
+  .hint { color: var(--muted); font-size: 12px; }
+  .section-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    margin: 20px 0 10px; flex-wrap: wrap;
+  }
+  .section-head h2 { margin: 0; font-size: 15.5px; }
+
+  /* Launchpad Cards */
+  .svc-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 11px; padding: 13px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  }
+  .svc-card:hover { border-color: var(--border-hi); }
+  .svc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .svc-title { font-weight: 700; font-size: 14px; }
+  .svc-plane { font-size: 11px; color: var(--purple); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .svc-desc { font-size: 12.5px; color: var(--muted); margin: 4px 0; }
+  .svc-meta { font-size: 11.5px; color: var(--muted); font-family: var(--mono); word-break: break-all; }
+  .svc-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+  .module-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    font-size: 11.5px; padding: 2px 8px; border-radius: 6px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted);
+  }
+  .chip.on { border-color: #21614b; background: var(--green-bg); color: #9df2ce; }
+
+  .cred-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 7px 0; border-bottom: 1px solid rgba(37, 52, 89, 0.55); flex-wrap: wrap;
+  }
+  .cred-row:last-child { border-bottom: none; }
+  .cred-val { font-family: var(--mono); font-size: 12px; color: #fde68a; background: var(--bg); padding: 2px 7px; border-radius: 5px; border: 1px solid var(--border); max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Tour Layout */
+  .tour-toolbar {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px;
+    margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .btn-group { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+  .toggles { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .toggles label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  .progress-wrap { height: 7px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, #2563eb, #10b981); transition: width .25s ease; }
+
+  .tour-split { display: grid; grid-template-columns: minmax(360px, 0.95fr) minmax(440px, 1.3fr); gap: 14px; align-items: start; }
+  @media (max-width: 980px) {
+    .tour-split { grid-template-columns: 1fr; }
+    .inspector { position: static !important; height: auto !important; }
+  }
+  .filter-bar { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .filter-pill {
+    background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+    padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }
+  .filter-pill.active { background: var(--accent-bg); border-color: var(--accent); color: #fff; }
+
+  .step-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 8px; cursor: pointer; transition: border-color .12s, background .12s;
+  }
+  .step-card:hover { border-color: var(--border-hi); }
+  .step-card.selected { border-color: var(--accent); background: #131d38; }
+  .step-card.is-running { border-color: var(--purple); }
+  .step-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .step-left { display: flex; align-items: flex-start; gap: 9px; min-width: 0; }
+  .step-title { font-weight: 700; font-size: 13.5px; line-height: 1.35; }
+  .step-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .step-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); }
+  .counts { display: inline-flex; gap: 6px; font-family: var(--mono); font-size: 11px; }
+  .c-ok { color: var(--green); }
+  .c-warn { color: var(--amber); }
+  .c-err { color: var(--red); }
+
+  /* Right Inspector */
+  .inspector {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 13px;
+    position: sticky; top: 76px; height: calc(100vh - 94px); display: flex; flex-direction: column; gap: 10px;
+  }
+  .insp-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; border-bottom: 1px solid var(--border); padding-bottom: 9px; }
+  .insp-head h2 { margin: 0 0 3px; font-size: 15.5px; }
+  .ui-box {
+    max-height: 29vh; overflow: auto; background: var(--bg);
+    border: 1px solid var(--border); border-radius: 9px; padding: 10px;
+  }
+  .ui-guide { margin-bottom: 10px; }
+  .ui-guide:last-child { margin-bottom: 0; }
+  .ui-guide-title { font-weight: 700; font-size: 12.5px; color: var(--purple); margin-bottom: 3px; display: flex; justify-content: space-between; gap: 8px; }
+  .chk-item { display: flex; align-items: flex-start; gap: 7px; font-size: 12.5px; color: #c8d5f5; margin: 4px 0; cursor: pointer; }
+  .chk-item input { margin-top: 3px; }
+  .chk-item.checked span { text-decoration: line-through; color: var(--muted); }
+
+  .term-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .term {
+    flex: 1; overflow: auto; margin: 0; padding: 10px 12px;
+    background: #050914; border: 1px solid var(--border); border-radius: 9px;
+    color: #d6e2ff; font: 12px/1.48 var(--mono); white-space: pre-wrap; word-break: break-word;
+  }
+  .ansi-b { font-weight: 700; }
+  .ansi-d { color: #7e8fb8; }
+  .ansi-red { color: #ff8585; }
+  .ansi-green { color: #4ade80; }
+  .ansi-yellow { color: #facc15; }
+  .ansi-blue { color: #60a5fa; }
+  .ansi-magenta { color: #e879f9; }
+  .ansi-cyan { color: #38bdf8; }
+
+  .err-banner {
+    background: var(--red-bg); border: 1px solid #8a2c32; color: #fecaca;
+    border-radius: 8px; padding: 7px 10px; font-size: 12px; white-space: pre-wrap;
+  }
+  .err-banner:empty { display: none; }
+
+  /* CLI table */
+  .cmd-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 8px 0; border-bottom: 1px solid rgba(37, 52, 89, 0.5); flex-wrap: wrap;
+  }
+  .cmd-row:last-child { border-bottom: none; }
+  .cmd-code {
+    font-family: var(--mono); font-size: 12px; color: #bae6fd; background: #060b17;
+    border: 1px solid var(--border); border-radius: 6px; padding: 5px 9px; flex: 1; min-width: 240px; overflow-x: auto;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; z-index: 50;
+    background: var(--surface-3); border: 1px solid var(--accent); color: #fff;
+    padding: 9px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); opacity: 0; transform: translateY(8px);
+    transition: opacity .18s, transform .18s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
 </style>
 </head>
 <body>
 <header>
-  <h1>Strata Guided Demo</h1>
-  <p>Interactive tour of Doctor, Guardian, MonoFS, Atlas, Kestrel, FCB and P0 SRE features. Each step lists what to check in the real UIs.</p>
-</header>
-<div class="wrap">
-  <div>
-    <div class="toolbar">
-      <button class="all" onclick="runAll()">Run all steps</button>
-      <button class="cleanup" onclick="cleanup()">Cleanup demo resources</button>
-      <button onclick="refresh(true)">Refresh</button>
-      <span class="hint" id="runstate"></span>
+  <div class="brand">
+    <div class="brand-mark">S</div>
+    <div>
+      <h1>Strata Gateway</h1>
+      <p id="hdrSub">Connecting six infrastructure planes · Launchpad, Guided Tour &amp; CLI</p>
     </div>
-    <div id="steps"></div>
   </div>
-  <div class="panel">
-    <h2>Live output</h2>
-    <div class="ui-live" id="liveUi"></div>
-    <div class="err" id="err"></div>
-    <pre id="log"></pre>
+  <nav class="nav-tabs" aria-label="Gateway sections">
+    <button class="tab-btn active" id="tabBtn-launchpad" data-keep="1" onclick="switchTab('launchpad')">Launchpad</button>
+    <button class="tab-btn" id="tabBtn-tour" data-keep="1" onclick="switchTab('tour')">Guided Tour</button>
+    <button class="tab-btn" id="tabBtn-cli" data-keep="1" onclick="switchTab('cli')">CLI &amp; Testing</button>
+  </nav>
+  <div class="header-meta">
+    <span class="pill" id="ctxPill"><span class="dot disabled"></span><span>checking cluster…</span></span>
+    <span class="pill" id="runPill"><span class="dot pending"></span><span id="runstate">idle</span></span>
+    <button class="sm" data-keep="1" onclick="refreshGateway(true)">Refresh</button>
   </div>
+</header>
+
+<div class="container">
+  <!-- LAUNCHPAD TAB -->
+  <section id="view-launchpad" class="view">
+    <div class="grid-2">
+      <div class="card">
+        <h3>
+          <span>Cluster &amp; Modules</span>
+          <span class="badge pending" id="clusterBadge">probing</span>
+        </h3>
+        <div id="clusterSummary" class="hint">Checking kubectl context, pods, and enabled Strata planes…</div>
+        <div class="module-chips" id="moduleChips"></div>
+      </div>
+
+      <div class="card">
+        <h3>
+          <span>Local Hostnames (<code>/etc/hosts</code>)</span>
+          <span class="badge pending" id="hostsBadge">checking</span>
+        </h3>
+        <div id="hostsSummary" class="hint">Checking <code>*.strata.local</code> DNS resolution…</div>
+        <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button class="sm primary" data-keep="1" id="copyHostsBtn" onclick="copyHostsCmd()">Copy /etc/hosts command</button>
+          <span class="hint" id="hostsHint"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-head">
+      <h2>Curated Journeys</h2>
+      <span class="hint">Pick a focused path or launch the full guided tour</span>
+    </div>
+    <div class="grid-3" id="presetGrid"></div>
+
+    <div class="section-head">
+      <h2>Six-Plane Service Directory</h2>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <input type="search" id="svcSearch" placeholder="Filter services…" oninput="renderLaunchpad()" style="width:200px">
+      </div>
+    </div>
+    <div class="grid-3" id="serviceGrid"></div>
+
+    <div class="section-head">
+      <h2>Credentials &amp; API Tokens</h2>
+      <span class="hint" id="credGuardHint">Secrets stay masked until revealed</span>
+    </div>
+    <div class="card" id="credCard"></div>
+  </section>
+
+  <!-- GUIDED TOUR TAB -->
+  <section id="view-tour" class="view hidden">
+    <div class="tour-toolbar">
+      <div class="toolbar-row">
+        <div class="btn-group">
+          <button class="run" id="btnRunSel" onclick="runSelected()">Run selected (<span id="selCount">0</span>)</button>
+          <button class="all" id="btnRunAll" onclick="runAll()">Run all steps</button>
+          <button class="stop hidden" id="btnStop" data-keep="1" onclick="stopRun()">Stop</button>
+          <button id="btnPreflight" onclick="runPreflight()">Preflight</button>
+          <button class="cleanup" id="btnCleanup" onclick="cleanup()">Cleanup demo</button>
+        </div>
+        <div class="toggles">
+          <label><input type="checkbox" id="optKeep" onchange="syncOptions()"> Keep demo partition</label>
+          <label><input type="checkbox" id="optVerbose" onchange="syncOptions()"> Verbose output</label>
+          <label><input type="checkbox" id="optStopErr" onchange="syncOptions()"> Stop on error</label>
+          <label><input type="checkbox" id="optChat" onchange="syncOptions()"> Agent chat</label>
+        </div>
+      </div>
+      <div class="toolbar-row">
+        <div style="flex:1; min-width:220px;">
+          <div class="progress-wrap"><div class="progress-bar" id="tourProgressBar"></div></div>
+        </div>
+        <span class="hint" id="tourProgressText">0 / 0 done</span>
+      </div>
+    </div>
+
+    <div class="tour-split">
+      <div>
+        <div class="toolbar-row" style="margin-bottom:8px;">
+          <input type="search" id="stepSearch" placeholder="Search steps (/)…" oninput="renderStepList()" style="flex:1; min-width:180px">
+          <div class="btn-group">
+            <button class="sm ghost" data-keep="1" onclick="selectVisibleSteps(true)">Select visible</button>
+            <button class="sm ghost" data-keep="1" onclick="selectVisibleSteps(false)">Clear</button>
+          </div>
+        </div>
+        <div class="filter-bar" id="planeFilters"></div>
+        <div id="steps"></div>
+      </div>
+
+      <div class="inspector">
+        <div class="insp-head">
+          <div>
+            <h2 id="inspTitle">Select a step</h2>
+            <div class="hint" id="inspMeta"></div>
+          </div>
+          <div class="btn-group">
+            <button class="sm run" id="inspRunBtn" onclick="runInspected()">Run step</button>
+          </div>
+        </div>
+        <div class="hint" id="inspSummary"></div>
+        <div class="ui-box" id="inspUi"></div>
+        <div class="err-banner" id="err"></div>
+        <div class="term-bar">
+          <div class="btn-group">
+            <button class="sm" data-keep="1" id="logScopeStep" onclick="setLogScope('step')">Step log</button>
+            <button class="sm ghost" data-keep="1" id="logScopeAll" onclick="setLogScope('all')">All output</button>
+            <label class="hint" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="optFollow" checked onchange="onFollowChange()"> Follow running
+            </label>
+            <label class="hint" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+              <input type="checkbox" id="optScroll" checked> Auto-scroll
+            </label>
+          </div>
+          <div class="btn-group">
+            <input type="search" id="logFilter" placeholder="Filter output…" oninput="renderLog()" style="width:140px;padding:4px 8px;font-size:12px">
+            <button class="sm ghost" data-keep="1" onclick="copyLog()">Copy</button>
+            <button class="sm ghost" data-keep="1" onclick="clearLog()">Clear</button>
+          </div>
+        </div>
+        <pre class="term" id="log"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- CLI & TESTING TAB -->
+  <section id="view-cli" class="view hidden">
+    <div class="grid-2">
+      <div class="card">
+        <h3><span>Active Local Port-Forwards</span><span class="badge pending" id="tunnelCountBadge">0 active</span></h3>
+        <div id="tunnelsList" class="hint">No active tunnels. Start one from the Launchpad tab.</div>
+      </div>
+      <div class="card">
+        <h3><span>Cluster Lifecycle</span></h3>
+        <div id="cliLifecycle"></div>
+      </div>
+    </div>
+    <div class="section-head"><h2>Plane CLIs &amp; Security Tools</h2></div>
+    <div class="card" id="cliPlanes"></div>
+    <div class="section-head"><h2>Automated E2E &amp; Load Testing</h2></div>
+    <div class="card" id="cliTesting"></div>
+  </section>
 </div>
+
+<div class="toast" id="toast"></div>
+
 <script>
+const CHECKS_STORAGE_KEY = 'strata-gateway-checks-v1';
+let activeTab = 'launchpad';
+let gatewayData = null;
 let stepsData = [];
+let presetsData = [];
+let planesList = [];
+let stepStatus = {};
+let stepDurations = {};
+let stepCounts = {};
+let stepErrors = {};
+let activeTunnels = {};
+let selectedStepKeys = new Set();
+let inspectedKey = '';
+let activePlane = 'All';
+let logScope = 'step';
+let rawLogText = '';
 let busy = false;
-let localStatus = {};
+let revealedCreds = {};
+let checkedMap = loadCheckedMap();
+let renderedStepKeysSig = '';
+
+function loadCheckedMap() {
+  try {
+    return JSON.parse(localStorage.getItem(CHECKS_STORAGE_KEY) || '{}') || {};
+  } catch (_) {
+    return {};
+  }
+}
+function saveCheckedMap() {
+  try {
+    localStorage.setItem(CHECKS_STORAGE_KEY, JSON.stringify(checkedMap));
+  } catch (_) {}
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+async function copyText(txt, label) {
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast('Copied ' + (label || 'to clipboard'));
+  } catch (_) {
+    toast('Copy failed — select and copy manually');
+  }
+}
+
 function el(tag, attrs, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k === 'class') node.className = v;
     else if (k === 'onclick') node.onclick = v;
+    else if (k === 'onchange') node.onchange = v;
+    else if (k === 'checked') node.checked = !!v;
+    else if (k === 'disabled') node.disabled = !!v;
     else if (k === 'href') node.href = v;
     else if (k === 'target') node.target = v;
     else if (k === 'rel') node.rel = v;
+    else if (k === 'type') node.type = v;
     else node.setAttribute(k, v);
   }
   for (const c of children) {
@@ -5043,75 +7101,651 @@ function el(tag, attrs, ...children) {
   }
   return node;
 }
-function renderUi(container, items) {
-  container.innerHTML = '';
-  for (const item of items || []) {
-    container.appendChild(el('h4', {}, item.title || ''));
-    container.appendChild(el('div', {}, el('a', { href: item.url, target: '_blank', rel: 'noreferrer' }, item.url)));
-    const ul = el('ul');
-    for (const c of item.checks || []) ul.appendChild(el('li', {}, c));
-    container.appendChild(ul);
-  }
+
+function stripAnsi(str) {
+  return String(str || '').replace(/\x1b\[[0-9;]*m/g, '');
 }
-function renderSteps() {
-  const root = document.getElementById('steps');
-  root.innerHTML = '';
-  for (const step of stepsData) {
-    const status = localStatus[step.key] || step.status || 'pending';
-    const card = el('div', { class: 'step' });
-    const h = el('h3', {}, step.title, el('span', { class: 'badge ' + status }, status));
-    card.appendChild(h);
-    card.appendChild(el('div', { class: 'key' }, step.key));
-    card.appendChild(el('div', { style: 'margin-top:8px' },
-      el('button', { class: 'run', onclick: () => runSteps([step.key]) }, 'Run step')));
-    if ((step.ui || []).length) {
-      const ui = el('div', { class: 'ui' });
-      renderUi(ui, step.ui);
-      card.appendChild(ui);
+
+function escHtml(str) {
+  return str.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function renderAnsiHtml(text) {
+  const re = /\x1b\[([0-9;]*)m/g;
+  let out = '';
+  let last = 0;
+  let openSpans = 0;
+  const codeMap = {
+    '1': 'ansi-b',
+    '2': 'ansi-d',
+    '31': 'ansi-red',
+    '32': 'ansi-green',
+    '33': 'ansi-yellow',
+    '34': 'ansi-blue',
+    '35': 'ansi-magenta',
+    '36': 'ansi-cyan',
+  };
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (m.index > last) {
+      out += escHtml(text.slice(last, m.index));
     }
-    root.appendChild(card);
-  }
-}
-async function refresh(force) {
-  try {
-    const sr = await fetch('/api/steps');
-    if (sr.ok) {
-      const data = await sr.json();
-      const newData = data.steps || [];
-      if (force || JSON.stringify(newData.map(s => s.key + ':' + s.status)) !== JSON.stringify(stepsData.map(s => s.key + ':' + s.status))) {
-        stepsData = newData;
-        renderSteps();
-      } else {
-        stepsData = newData;
+    const codes = (m[1] || '0').split(';');
+    for (const c of codes) {
+      if (c === '0' || c === '') {
+        while (openSpans > 0) {
+          out += '</span>';
+          openSpans--;
+        }
+      } else if (codeMap[c]) {
+        out += '<span class="' + codeMap[c] + '">';
+        openSpans++;
       }
     }
-    const st = await fetch('/api/status');
+    last = re.lastIndex;
+  }
+  if (last < text.length) out += escHtml(text.slice(last));
+  while (openSpans > 0) {
+    out += '</span>';
+    openSpans--;
+  }
+  return out;
+}
+
+function switchTab(tab) {
+  activeTab = tab;
+  for (const name of ['launchpad', 'tour', 'cli']) {
+    document.getElementById('view-' + name).classList.toggle('hidden', name !== tab);
+    document.getElementById('tabBtn-' + name).classList.toggle('active', name === tab);
+  }
+  if (tab === 'tour') {
+    renderInspector();
+    renderLog();
+  }
+}
+
+function renderLaunchpad() {
+  if (!gatewayData) return;
+  const g = gatewayData;
+
+  const ctxPill = document.getElementById('ctxPill');
+  ctxPill.innerHTML = '';
+  ctxPill.appendChild(el('span', { class: 'dot ' + (g.clusterReachable ? 'up' : 'offline') }));
+  ctxPill.appendChild(document.createTextNode((g.context || 'offline') + ' · ns:' + g.namespace));
+
+  const cBadge = document.getElementById('clusterBadge');
+  cBadge.className = 'badge ' + (g.clusterReachable ? 'up' : 'offline');
+  cBadge.textContent = g.clusterReachable ? ((g.pods.ready || 0) + '/' + (g.pods.total || 0) + ' pods ready') : 'cluster unreachable';
+
+  const cSum = document.getElementById('clusterSummary');
+  if (g.clusterReachable) {
+    const bad = (g.pods.unhealthy || []).map(p => p.name + ' (' + p.phase + ')').join(', ');
+    cSum.textContent = bad ? ('Unhealthy pods: ' + bad) : 'All pods across ' + g.namespace + ' and authentik are healthy.';
+  } else {
+    cSum.textContent = 'kubectl could not reach a running cluster. Start one with ./bin/strata up or check KUBECONFIG.';
+  }
+
+  const chips = document.getElementById('moduleChips');
+  chips.innerHTML = '';
+  for (const [k, on] of Object.entries(g.modules || {})) {
+    chips.appendChild(el('span', { class: 'chip ' + (on ? 'on' : '') }, k.replace(/_/g, '-')));
+  }
+
+  const missing = g.missingHosts || [];
+  const hBadge = document.getElementById('hostsBadge');
+  hBadge.className = 'badge ' + (missing.length === 0 ? 'up' : 'degraded');
+  hBadge.textContent = missing.length === 0 ? 'all resolved' : (missing.length + ' missing');
+  document.getElementById('hostsSummary').textContent = missing.length === 0
+    ? 'All *.strata.local ingress hostnames resolve locally.'
+    : 'Unresolved hostnames: ' + missing.slice(0, 5).join(', ') + (missing.length > 5 ? '…' : '') + '. You can still open any UI with a Local Tunnel below.';
+  document.getElementById('hostsHint').textContent = missing.length ? 'Run in terminal to enable *.strata.local URLs' : 'Ingress DNS ready';
+
+  // Presets
+  const pGrid = document.getElementById('presetGrid');
+  pGrid.innerHTML = '';
+  for (const p of g.presets || []) {
+    const card = el('div', { class: 'svc-card' });
+    card.appendChild(el('div', {},
+      el('div', { class: 'svc-top' },
+        el('div', { class: 'svc-title' }, p.name),
+        el('span', { class: 'badge pending' }, p.est || '')
+      ),
+      el('div', { class: 'svc-desc' }, p.description),
+      el('div', { class: 'hint' }, (p.steps || []).length + ' steps: ' + (p.steps || []).slice(0, 5).join(', ') + ((p.steps || []).length > 5 ? '…' : ''))
+    ));
+    card.appendChild(el('div', { class: 'svc-actions' },
+      el('button', { class: 'run sm', onclick: () => launchPreset(p.id) }, 'Start Journey ▶'),
+      el('button', { class: 'sm ghost', 'data-keep': '1', onclick: () => previewPreset(p.id) }, 'Select in Tour')
+    ));
+    pGrid.appendChild(card);
+  }
+
+  // Services
+  const q = (document.getElementById('svcSearch').value || '').trim().toLowerCase();
+  const sGrid = document.getElementById('serviceGrid');
+  sGrid.innerHTML = '';
+  for (const svc of g.services || []) {
+    if (q && !(svc.name + ' ' + svc.plane + ' ' + svc.description + ' ' + svc.url).toLowerCase().includes(q)) continue;
+    const tun = activeTunnels[svc.tunnel];
+    const tunUrl = tun ? (tun.url + (svc.tunnelPath && !tun.url.endsWith(svc.tunnelPath) ? svc.tunnelPath : '')) : (svc.tunnelUrl || '');
+    const card = el('div', { class: 'svc-card' });
+    const top = el('div', {},
+      el('div', { class: 'svc-top' },
+        el('div', {},
+          el('div', { class: 'svc-plane' }, svc.plane),
+          el('div', { class: 'svc-title' }, svc.name)
+        ),
+        el('span', { class: 'badge ' + (svc.status || 'disabled') }, svc.status || 'disabled')
+      ),
+      el('div', { class: 'svc-desc' }, svc.description),
+      el('div', { class: 'svc-meta' }, 'Auth: ' + svc.auth + '\nTarget: ' + svc.service)
+    );
+    const acts = el('div', { class: 'svc-actions' },
+      el('a', { href: svc.url, target: '_blank', rel: 'noreferrer' },
+        el('button', { class: 'sm primary', type: 'button', 'data-keep': '1' }, 'Open ↗')
+      )
+    );
+    if (tunUrl) {
+      acts.appendChild(el('a', { href: tunUrl, target: '_blank', rel: 'noreferrer' },
+        el('button', { class: 'sm run', type: 'button', 'data-keep': '1' }, 'Tunnel :' + tun.port + ' ↗')
+      ));
+      acts.appendChild(el('button', { class: 'sm ghost', onclick: () => toggleTunnel(svc.tunnel, 'stop') }, 'Stop'));
+    } else {
+      acts.appendChild(el('button', { class: 'sm', onclick: () => toggleTunnel(svc.tunnel, 'start') }, 'Local Tunnel'));
+    }
+    card.appendChild(top);
+    card.appendChild(acts);
+    sGrid.appendChild(card);
+  }
+
+  // Credentials
+  const cCard = document.getElementById('credCard');
+  cCard.innerHTML = '';
+  document.getElementById('credGuardHint').textContent = g.loopback
+    ? 'Secrets stay masked until revealed locally'
+    : 'Reveal disabled on non-loopback host; copy kubectl commands instead';
+  for (const cred of g.credentials || []) {
+    const rev = revealedCreds[cred.id];
+    const row = el('div', { class: 'cred-row' });
+    row.appendChild(el('div', {},
+      el('div', { style: 'font-weight:600;' }, cred.label + ' ', el('span', { class: 'hint' }, '(' + cred.username + ')')),
+      el('div', { class: 'hint', style: 'font-family:var(--mono);' }, cred.secretRef)
+    ));
+    const right = el('div', { class: 'btn-group' });
+    if (rev) {
+      right.appendChild(el('span', { class: 'cred-val' }, rev.value));
+      right.appendChild(el('button', { class: 'sm run', onclick: () => copyText(rev.value, cred.label) }, 'Copy'));
+      right.appendChild(el('button', { class: 'sm ghost', onclick: () => { delete revealedCreds[cred.id]; renderLaunchpad(); } }, 'Hide'));
+    } else {
+      if (g.loopback) {
+        right.appendChild(el('button', { class: 'sm', onclick: () => revealCred(cred.id) }, 'Reveal'));
+      }
+      right.appendChild(el('button', { class: 'sm ghost', onclick: () => copyText(cred.command, 'kubectl command') }, 'Copy CLI'));
+    }
+    row.appendChild(right);
+    cCard.appendChild(row);
+  }
+}
+
+function renderCliTab() {
+  if (!gatewayData) return;
+  const cs = gatewayData.cheatsheet || {};
+  const renderList = (id, items) => {
+    const box = document.getElementById(id);
+    box.innerHTML = '';
+    for (const item of items || []) {
+      box.appendChild(el('div', { class: 'cmd-row' },
+        el('div', { style: 'min-width:190px;font-weight:600;font-size:12.5px;' }, item.label),
+        el('div', { class: 'cmd-code' }, item.cmd),
+        el('button', { class: 'sm ghost', onclick: () => copyText(item.cmd, item.label) }, 'Copy')
+      ));
+    }
+  };
+  renderList('cliLifecycle', cs.lifecycle);
+  renderList('cliPlanes', cs.planes);
+  renderList('cliTesting', cs.testing);
+
+  const tList = document.getElementById('tunnelsList');
+  const entries = Object.values(activeTunnels || {});
+  document.getElementById('tunnelCountBadge').textContent = entries.length + ' active';
+  document.getElementById('tunnelCountBadge').className = 'badge ' + (entries.length ? 'up' : 'pending');
+  tList.innerHTML = '';
+  if (!entries.length) {
+    tList.textContent = 'No active tunnels. Start one from any service card in the Launchpad.';
+    return;
+  }
+  for (const t of entries) {
+    tList.appendChild(el('div', { class: 'cmd-row' },
+      el('div', { style: 'font-weight:600;' }, t.service),
+      el('a', { href: t.url, target: '_blank', rel: 'noreferrer', style: 'font-family:var(--mono);font-size:12px;' }, t.url),
+      el('button', { class: 'sm cleanup', onclick: () => toggleTunnel(t.service, 'stop') }, 'Stop')
+    ));
+  }
+}
+
+function renderPlaneFilters() {
+  const bar = document.getElementById('planeFilters');
+  bar.innerHTML = '';
+  const allPlanes = ['All', ...planesList];
+  for (const p of allPlanes) {
+    const btn = el('button', {
+      class: 'filter-pill ' + (activePlane === p ? 'active' : ''),
+      'data-keep': '1',
+      onclick: () => { activePlane = p; renderedStepKeysSig = ''; renderStepList(); renderPlaneFilters(); }
+    }, p);
+    bar.appendChild(btn);
+  }
+}
+
+function visibleSteps() {
+  const q = (document.getElementById('stepSearch').value || '').trim().toLowerCase();
+  return stepsData.filter(s => {
+    if (activePlane !== 'All' && s.plane !== activePlane) return false;
+    if (q && !(s.key + ' ' + s.title + ' ' + s.summary + ' ' + (s.tags || []).join(' ')).toLowerCase().includes(q)) return false;
+    return true;
+  });
+}
+
+function updateSelectedCount() {
+  document.getElementById('selCount').textContent = String(selectedStepKeys.size);
+  document.getElementById('btnRunSel').disabled = busy || selectedStepKeys.size === 0;
+}
+
+function renderStepList() {
+  const list = visibleSteps();
+  const sig = list.map(s => s.key).join(',');
+  const root = document.getElementById('steps');
+  if (sig !== renderedStepKeysSig) {
+    root.innerHTML = '';
+    renderedStepKeysSig = sig;
+    for (const s of list) {
+      const cb = el('input', {
+        type: 'checkbox',
+        checked: selectedStepKeys.has(s.key),
+        onclick: (ev) => ev.stopPropagation(),
+        onchange: (ev) => {
+          if (ev.target.checked) selectedStepKeys.add(s.key);
+          else selectedStepKeys.delete(s.key);
+          updateSelectedCount();
+        }
+      });
+      cb.dataset.stepCb = s.key;
+      const runBtn = el('button', {
+        class: 'sm run',
+        onclick: (ev) => { ev.stopPropagation(); runSteps([s.key]); }
+      }, '▶');
+      runBtn.dataset.stepRun = s.key;
+
+      const card = el('div', {
+        class: 'step-card',
+        onclick: () => { inspectedKey = s.key; document.getElementById('optFollow').checked = false; renderStepList(); renderInspector(); fetchLog(); }
+      },
+        el('div', { class: 'step-head' },
+          el('div', { class: 'step-left' },
+            cb,
+            el('div', {},
+              el('div', { class: 'step-title' }, s.index + '. ' + s.title),
+              el('div', { class: 'step-sub' }, s.summary)
+            )
+          ),
+          runBtn
+        ),
+        el('div', { class: 'step-foot' },
+          el('div', { style: 'display:flex;gap:5px;align-items:center;flex-wrap:wrap;' },
+            el('span', { class: 'badge ' + (s.mutates ? 'rw' : 'ro') }, s.mutates ? 'writes demo' : 'read-only'),
+            el('span', { class: 'badge pending', 'data-step-badge': s.key }, 'pending'),
+            el('span', { class: 'hint' }, s.plane + ' · ~' + s.estSeconds + 's')
+          ),
+          el('div', { class: 'counts', 'data-step-counts': s.key })
+        )
+      );
+      card.dataset.stepCard = s.key;
+      root.appendChild(card);
+    }
+  }
+  updateStepCardsInPlace();
+}
+
+function updateStepCardsInPlace() {
+  for (const s of stepsData) {
+    const card = document.querySelector('[data-step-card="' + s.key + '"]');
+    if (!card) continue;
+    const st = stepStatus[s.key] || s.status || 'pending';
+    card.classList.toggle('selected', s.key === inspectedKey);
+    card.classList.toggle('is-running', st === 'running');
+    const cb = card.querySelector('[data-step-cb]');
+    if (cb) cb.checked = selectedStepKeys.has(s.key);
+    const badge = card.querySelector('[data-step-badge]');
+    if (badge) {
+      badge.className = 'badge ' + st;
+      badge.textContent = st;
+    }
+    const runBtn = card.querySelector('[data-step-run]');
+    if (runBtn) runBtn.disabled = busy;
+    const cBox = card.querySelector('[data-step-counts]');
+    if (cBox) {
+      cBox.innerHTML = '';
+      const dur = stepDurations[s.key];
+      const cnt = stepCounts[s.key] || { ok: 0, warn: 0, error: 0 };
+      if (dur !== undefined) cBox.appendChild(el('span', {}, dur + 's'));
+      if (cnt.ok) cBox.appendChild(el('span', { class: 'c-ok' }, '✓' + cnt.ok));
+      if (cnt.warn) cBox.appendChild(el('span', { class: 'c-warn' }, '!' + cnt.warn));
+      if (cnt.error) cBox.appendChild(el('span', { class: 'c-err' }, '✗' + cnt.error));
+    }
+  }
+  const doneCount = stepsData.filter(s => (stepStatus[s.key] || s.status) === 'done').length;
+  const total = stepsData.length || 1;
+  document.getElementById('tourProgressBar').style.width = Math.round((doneCount / total) * 100) + '%';
+  document.getElementById('tourProgressText').textContent = doneCount + ' / ' + stepsData.length + ' done';
+  updateSelectedCount();
+}
+
+function renderInspector() {
+  const s = stepsData.find(x => x.key === inspectedKey) || stepsData[0];
+  if (!s) return;
+  inspectedKey = s.key;
+  const st = stepStatus[s.key] || s.status || 'pending';
+  document.getElementById('inspTitle').textContent = s.index + '. ' + s.title;
+  const metaParts = [s.key, s.plane, s.mutates ? 'writes ephemeral demo state' : 'read-only', '~' + s.estSeconds + 's', 'status: ' + st];
+  if ((s.requires || []).length) metaParts.push('requires: ' + s.requires.join(', '));
+  document.getElementById('inspMeta').textContent = metaParts.join(' · ');
+  document.getElementById('inspSummary').textContent = s.summary;
+  document.getElementById('inspRunBtn').disabled = busy;
+
+  const uiBox = document.getElementById('inspUi');
+  uiBox.innerHTML = '';
+  const guides = s.ui || [];
+  if (!guides.length) {
+    uiBox.appendChild(el('div', { class: 'hint' }, 'No UI checks defined for this step.'));
+  } else {
+    for (let gi = 0; gi < guides.length; gi++) {
+      const g = guides[gi];
+      const box = el('div', { class: 'ui-guide' });
+      const totalC = (g.checks || []).length;
+      let doneC = 0;
+      (g.checks || []).forEach((_, ci) => { if (checkedMap[s.key + ':' + gi + ':' + ci]) doneC++; });
+      box.appendChild(el('div', { class: 'ui-guide-title' },
+        el('span', {}, g.title || 'Check in UI'),
+        el('span', { class: 'hint' }, doneC + '/' + totalC + ' verified')
+      ));
+      box.appendChild(el('div', { style: 'margin-bottom:4px;' },
+        el('a', { href: g.url, target: '_blank', rel: 'noreferrer' }, g.url + ' ↗')
+      ));
+      (g.checks || []).forEach((txt, ci) => {
+        const cid = s.key + ':' + gi + ':' + ci;
+        const isChk = !!checkedMap[cid];
+        const lbl = el('label', { class: 'chk-item' + (isChk ? ' checked' : '') },
+          el('input', {
+            type: 'checkbox',
+            checked: isChk,
+            onchange: (ev) => {
+              checkedMap[cid] = ev.target.checked;
+              saveCheckedMap();
+              renderInspector();
+            }
+          }),
+          el('span', {}, txt)
+        );
+        box.appendChild(lbl);
+      });
+      uiBox.appendChild(box);
+    }
+  }
+}
+
+function setLogScope(scope) {
+  logScope = scope;
+  document.getElementById('logScopeStep').className = scope === 'step' ? 'sm' : 'sm ghost';
+  document.getElementById('logScopeAll').className = scope === 'all' ? 'sm' : 'sm ghost';
+  fetchLog();
+}
+
+function renderLog() {
+  const pre = document.getElementById('log');
+  const needle = (document.getElementById('logFilter').value || '').trim().toLowerCase();
+  let txt = rawLogText || '';
+  if (needle) {
+    txt = txt.split('\n').filter(line => stripAnsi(line).toLowerCase().includes(needle)).join('\n');
+  }
+  pre.innerHTML = txt ? renderAnsiHtml(txt) : '<span class="ansi-d">No output yet for this view. Click Run step to execute.</span>';
+  if (document.getElementById('optScroll').checked) {
+    pre.scrollTop = pre.scrollHeight;
+  }
+}
+
+function onFollowChange() {
+  if (document.getElementById('optFollow').checked) refreshStatus();
+}
+
+async function fetchLog() {
+  const qs = (logScope === 'step' && inspectedKey) ? ('?step=' + encodeURIComponent(inspectedKey)) : '';
+  const st = await fetch('/api/status' + qs);
+  if (!st.ok) return;
+  const s = await st.json();
+  rawLogText = s.log || '';
+  renderLog();
+}
+
+async function refreshGateway(force) {
+  try {
+    const res = await fetch(force ? '/api/gateway/refresh' : '/api/gateway', {
+      method: force ? 'POST' : 'GET',
+      headers: force ? { 'Content-Type': 'application/json' } : {},
+      body: force ? '{}' : undefined
+    });
+    if (res.ok) {
+      gatewayData = await res.json();
+      activeTunnels = gatewayData.tunnels || {};
+      applyOptionsUI(gatewayData.options);
+      renderLaunchpad();
+      renderCliTab();
+    }
+  } catch (err) {
+    toast('Gateway probe error: ' + err);
+  }
+}
+
+function applyOptionsUI(opts) {
+  if (!opts) return;
+  document.getElementById('optKeep').checked = !!opts.keep;
+  document.getElementById('optVerbose').checked = !!opts.verbose;
+  document.getElementById('optStopErr').checked = !!opts.stopOnError;
+  document.getElementById('optChat').checked = !!opts.chat;
+}
+
+async function loadSteps() {
+  const sr = await fetch('/api/steps');
+  if (!sr.ok) return;
+  const data = await sr.json();
+  stepsData = data.steps || [];
+  planesList = data.planes || [];
+  presetsData = data.presets || [];
+  if (!inspectedKey && stepsData.length) inspectedKey = stepsData[0].key;
+  renderPlaneFilters();
+  renderStepList();
+  renderInspector();
+}
+
+async function refreshStatus() {
+  try {
+    const follow = document.getElementById('optFollow').checked;
+    const qs = (logScope === 'step' && inspectedKey) ? ('?step=' + encodeURIComponent(inspectedKey)) : '';
+    const st = await fetch('/api/status' + qs);
+    if (!st.ok) return;
     const s = await st.json();
-    localStatus = s.stepStatus || {};
+    stepStatus = s.stepStatus || {};
+    stepDurations = s.stepDurations || {};
+    stepCounts = s.stepCounts || {};
+    stepErrors = s.stepErrors || {};
+    activeTunnels = s.tunnels || {};
     busy = !!s.running;
-    document.querySelectorAll('button').forEach(b => { if (b.dataset.keep !== '1') b.disabled = busy; });
+
+    if (follow && s.currentStep && s.currentStep !== inspectedKey) {
+      inspectedKey = s.currentStep;
+      renderInspector();
+      const qs2 = '?step=' + encodeURIComponent(inspectedKey);
+      const st2 = await fetch('/api/status' + qs2);
+      if (st2.ok) {
+        const s2 = await st2.json();
+        rawLogText = s2.log || '';
+      }
+    } else {
+      rawLogText = s.log || '';
+    }
+
+    const runPill = document.getElementById('runPill');
+    runPill.querySelector('.dot').className = 'dot ' + (busy ? 'running' : 'pending');
     document.getElementById('runstate').textContent = busy ? ('running: ' + (s.current || []).join(', ')) : 'idle';
-    document.getElementById('err').textContent = s.error || '';
-    document.getElementById('log').textContent = s.log || '';
-    const log = document.getElementById('log');
-    log.scrollTop = log.scrollHeight;
-    renderUi(document.getElementById('liveUi'), s.ui || []);
-    renderSteps();
+    document.getElementById('btnStop').classList.toggle('hidden', !busy);
+    document.getElementById('btnRunAll').disabled = busy;
+    document.getElementById('btnPreflight').disabled = busy;
+    document.getElementById('btnCleanup').disabled = busy;
+    document.getElementById('err').textContent = s.error || (stepErrors[inspectedKey] || '');
+    applyOptionsUI(s.options);
+    updateStepCardsInPlace();
+    renderInspector();
+    renderLog();
+    if (activeTab === 'launchpad') renderLaunchpad();
+    if (activeTab === 'cli') renderCliTab();
   } catch (err) {
     document.getElementById('err').textContent = String(err);
   }
 }
+
 async function post(path, body) {
-  const res = await fetch(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {}) });
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {})
+  });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) alert(data.message || data.error || ('HTTP ' + res.status));
-  await refresh(true);
+  if (!res.ok) toast(data.message || data.error || ('HTTP ' + res.status));
+  return { ok: res.ok, data };
 }
-function runSteps(names) { post('/api/run', {steps: names}); }
-function runAll() { post('/api/run', {all: true}); }
-function cleanup() { post('/api/cleanup', {}); }
-refresh(true);
-setInterval(() => refresh(false), 1200);
+
+function getSelectedOptions() {
+  return {
+    keep: document.getElementById('optKeep').checked,
+    verbose: document.getElementById('optVerbose').checked,
+    stopOnError: document.getElementById('optStopErr').checked,
+    chat: document.getElementById('optChat').checked
+  };
+}
+
+async function syncOptions() {
+  await post('/api/options', getSelectedOptions());
+  toast('Run options updated');
+}
+
+async function runSteps(names) {
+  const r = await post('/api/run', { steps: names, ...getSelectedOptions() });
+  if (r.ok) {
+    inspectedKey = names[0];
+    document.getElementById('optFollow').checked = true;
+    switchTab('tour');
+    await refreshStatus();
+  }
+}
+function runSelected() {
+  const ordered = stepsData.map(s => s.key).filter(k => selectedStepKeys.has(k));
+  if (ordered.length) runSteps(ordered);
+}
+function runInspected() {
+  if (inspectedKey) runSteps([inspectedKey]);
+}
+async function runAll() {
+  const r = await post('/api/run', { all: true, ...getSelectedOptions() });
+  if (r.ok) {
+    document.getElementById('optFollow').checked = true;
+    switchTab('tour');
+    await refreshStatus();
+  }
+}
+async function launchPreset(presetId) {
+  const p = (gatewayData && gatewayData.presets || []).find(x => x.id === presetId);
+  if (p) selectedStepKeys = new Set(p.steps || []);
+  const r = await post('/api/run', { preset: presetId, ...getSelectedOptions() });
+  if (r.ok) {
+    if (p && (p.steps || []).length) inspectedKey = p.steps[0];
+    document.getElementById('optFollow').checked = true;
+    switchTab('tour');
+    renderStepList();
+    await refreshStatus();
+  }
+}
+function previewPreset(presetId) {
+  const p = (gatewayData && gatewayData.presets || []).find(x => x.id === presetId);
+  if (!p) return;
+  selectedStepKeys = new Set(p.steps || []);
+  if ((p.steps || []).length) inspectedKey = p.steps[0];
+  switchTab('tour');
+  renderStepList();
+  renderInspector();
+  toast('Selected ' + p.name + ' (' + selectedStepKeys.size + ' steps)');
+}
+function selectVisibleSteps(flag) {
+  for (const s of visibleSteps()) {
+    if (flag) selectedStepKeys.add(s.key);
+    else selectedStepKeys.delete(s.key);
+  }
+  updateStepCardsInPlace();
+}
+async function stopRun() {
+  const r = await post('/api/stop', {});
+  if (r.ok) toast('Stopping current step…');
+}
+async function runPreflight() {
+  const r = await post('/api/preflight', {});
+  if (r.ok) {
+    toast('Preflight started');
+    setLogScope('all');
+  }
+}
+async function cleanup() {
+  await runSteps(['cleanup']);
+}
+async function clearLog() {
+  await post('/api/log/clear', { step: logScope === 'step' ? inspectedKey : '' });
+  rawLogText = '';
+  renderLog();
+}
+function copyLog() {
+  copyText(stripAnsi(rawLogText), 'terminal output');
+}
+function copyHostsCmd() {
+  if (gatewayData && gatewayData.hostsCommand) copyText(gatewayData.hostsCommand, '/etc/hosts command');
+}
+async function toggleTunnel(service, action) {
+  toast((action === 'stop' ? 'Stopping ' : 'Starting ') + service + ' tunnel…');
+  const r = await post('/api/tunnel', { service, action });
+  if (r.ok) {
+    activeTunnels = r.data.tunnels || {};
+    renderLaunchpad();
+    renderCliTab();
+    toast(action === 'stop' ? ('Stopped ' + service + ' tunnel') : ('Tunnel ready: ' + r.data.tunnel.url));
+  }
+}
+async function revealCred(id) {
+  const r = await post('/api/credentials/reveal', { id });
+  if (r.ok) {
+    revealedCreds[id] = r.data;
+    renderLaunchpad();
+  }
+}
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === '/' && activeTab === 'tour' && document.activeElement.tagName !== 'INPUT') {
+    ev.preventDefault();
+    document.getElementById('stepSearch').focus();
+  }
+});
+
+(async function init() {
+  await Promise.all([loadSteps(), refreshGateway(false)]);
+  await refreshStatus();
+  setInterval(refreshStatus, 1200);
+  setInterval(() => { if (activeTab === 'launchpad') refreshGateway(false); }, 15000);
+})();
 </script>
 </body>
 </html>
@@ -5120,7 +7754,7 @@ setInterval(() => refresh(false), 1200);
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Guided Strata feature tour (interactive by default).",
+        description="Strata Gateway & guided interactive feature tour.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=__doc__,
     )
@@ -5128,12 +7762,29 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--secret-name", default="strata-secrets", help="shared Secret name")
     parser.add_argument("--all", action="store_true", help="run every feature step")
     parser.add_argument(
+        "--preset",
+        choices=list(PRESETS.keys()),
+        help="run a curated journey preset (e.g. quick, sre, security, capacity, readonly)",
+    )
+    parser.add_argument(
         "--step",
         action="append",
-        choices=[key for key, _, _ in StrataDemo.STEPS],
+        choices=[s.key for s in STEP_SPECS],
         help="run only this step (repeatable)",
     )
-    parser.add_argument("--list", action="store_true", help="list steps and exit")
+    parser.add_argument("--list", action="store_true", help="list steps and presets and exit")
+    parser.add_argument(
+        "--gateway",
+        "--urls",
+        action="store_true",
+        dest="gateway",
+        help="print Strata plane URLs, cluster status, and /etc/hosts diagnostics and exit",
+    )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="check cluster, module, and /etc/hosts readiness and exit (0 if reachable)",
+    )
     parser.add_argument("--yes", action="store_true", help="do not pause between sub-steps")
     parser.add_argument("--keep", action="store_true", help="keep the demo partition at the end")
     parser.add_argument(
@@ -5148,17 +7799,115 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--web",
         action="store_true",
-        help="start the interactive browser dashboard (default when no step is selected)",
+        help="start the interactive browser Gateway (default when no step is selected)",
     )
     parser.add_argument(
         "--cli",
         action="store_true",
-        help="use the terminal menu instead of the web dashboard",
+        help="use the terminal menu instead of the web Gateway",
     )
     parser.add_argument("--host", default="127.0.0.1", help="web dashboard bind address")
     parser.add_argument("--port", type=int, default=19099, help="web dashboard port")
     parser.add_argument("--no-open", action="store_true", help="do not open a browser automatically")
     return parser.parse_args()
+
+
+def print_step_list() -> None:
+    print(f"{Color.BOLD}Strata Gateway — Tour Steps ({len(STEP_SPECS)}){Color.RESET}\n")
+    idx_by_key = {s.key: i for i, s in enumerate(STEP_SPECS, 1)}
+    for plane in PLANES:
+        group = [s for s in STEP_SPECS if s.plane == plane]
+        if not group:
+            continue
+        print(f"{Color.CYAN}{Color.BOLD}{plane}{Color.RESET}")
+        for spec in group:
+            mode = f"{Color.GREEN}RO{Color.RESET}" if not spec.mutates else f"{Color.YELLOW}RW{Color.RESET}"
+            print(
+                f"  {idx_by_key[spec.key]:2d}. {spec.key:12} [{mode}] ~{spec.est_seconds:3d}s  {spec.title}"
+            )
+        print()
+    print(f"{Color.BOLD}Curated Presets (--preset <name>):{Color.RESET}")
+    for pid, p in PRESETS.items():
+        print(f"  {pid:10} ({p['est']:>6}, {len(p['steps']):2d} steps)  {p['description']}")
+    print("\nUse --step <key> (repeatable), --preset <name>, --gateway, or --all.")
+
+
+def print_gateway_summary(demo: StrataDemo, *, check_mode: bool = False) -> bool:
+    gw = demo.probe_gateway(force=True)
+    reachable = bool(gw.get("clusterReachable"))
+    pods = gw.get("pods") or {}
+    print(f"\n{Color.BOLD}{Color.CYAN}Strata Gateway Summary{Color.RESET}")
+    print(f"  Context:    {gw.get('context')}")
+    print(f"  Namespace:  {gw.get('namespace')}")
+    status_str = (
+        f"{Color.GREEN}reachable ({pods.get('ready', 0)}/{pods.get('total', 0)} pods ready){Color.RESET}"
+        if reachable
+        else f"{Color.RED}unreachable{Color.RESET}"
+    )
+    print(f"  Cluster:    {status_str}")
+    missing = gw.get("missingHosts") or []
+    if missing:
+        print(f"  /etc/hosts: {Color.YELLOW}{len(missing)} *.strata.local host(s) missing{Color.RESET}")
+    else:
+        print(f"  /etc/hosts: {Color.GREEN}all {len(STRATA_INGRESS_HOSTS)} hostnames resolved{Color.RESET}")
+
+    print(f"\n{Color.BOLD}Six-Plane UIs & APIs:{Color.RESET}")
+    for svc in gw.get("services") or []:
+        st = svc.get("status", "disabled")
+        color = Color.GREEN if st == "up" else (Color.YELLOW if st == "degraded" else Color.DIM)
+        print(f"  [{color}{st:8}{Color.RESET}] {svc['name']:22} {svc['url']:38} ({svc['auth']})")
+
+    print(f"\n{Color.BOLD}Credentials:{Color.RESET}")
+    for cred in demo.credentials_meta():
+        print(f"  {cred['label']:34} {Color.DIM}{cred['command']}{Color.RESET}")
+
+    if missing and not check_mode:
+        print(f"\n{Color.BOLD}Add missing hostnames to /etc/hosts:{Color.RESET}")
+        print(f"  {gw.get('hostsCommand')}")
+
+    if check_mode:
+        unhealthy = pods.get("unhealthy") or []
+        if unhealthy:
+            print(f"\n{Color.YELLOW}Unhealthy pods:{Color.RESET}")
+            for p in unhealthy:
+                print(f"  - {p['namespace']}/{p['name']} ({p['phase']})")
+    return reachable
+
+
+def parse_cli_selection(choice: str) -> tuple[str, list[str]]:
+    raw = choice.strip().lower()
+    if raw in ("q", "quit", ""):
+        return "quit", []
+    if raw in ("g", "gateway", "urls"):
+        return "gateway", []
+    if raw in ("c", "cleanup"):
+        return "run", ["cleanup"]
+    if raw in ("a", "all"):
+        return "run", [s.key for s in STEP_SPECS]
+    if raw.startswith(("p ", "preset ")):
+        pname = raw.split(None, 1)[1].strip()
+        if pname in PRESETS:
+            return "run", list(PRESETS[pname]["steps"])
+        return "invalid", []
+
+    tokens = [t.strip() for t in raw.split(",") if t.strip()]
+    selected: list[str] = []
+    for tok in tokens:
+        if tok in STEP_SPEC_BY_KEY:
+            if tok not in selected:
+                selected.append(tok)
+            continue
+        try:
+            idx = int(tok) - 1
+            if 0 <= idx < len(STEP_SPECS):
+                key = STEP_SPECS[idx].key
+                if key not in selected:
+                    selected.append(key)
+                continue
+        except ValueError:
+            pass
+        return "invalid", []
+    return ("run", selected) if selected else ("invalid", [])
 
 
 def main() -> int:
@@ -5169,22 +7918,26 @@ def main() -> int:
             setattr(Color, name, "")
 
     if args.list:
-        print("Strata demo steps:\n")
-        for i, (key, title, _) in enumerate(StrataDemo.STEPS, 1):
-            print(f"  {i}. {key:9} {title}")
-        print("\nUse --step <key> (repeatable) or --all; run with no step for the web menu.")
+        print_step_list()
         return 0
 
-    if not args.all and not args.step and not args.cli and not args.web:
+    if not args.all and not args.step and not args.preset and not args.cli and not args.web and not args.gateway and not args.check:
         args.web = True
 
     demo = StrataDemo(args)
     try:
-        if args.web and not args.all and not args.step:
+        if args.gateway or args.check:
+            ok = print_gateway_summary(demo, check_mode=args.check)
+            return 0 if (not args.check or ok) else 1
+
+        if args.web and not args.all and not args.step and not args.preset:
             server = DemoWebServer(demo, args.host, args.port)
             url = f"http://{args.host}:{args.port}/"
-            print(f"Strata demo dashboard: {url}")
-            print("Select steps in the browser. Press Ctrl+C to stop.")
+            print(f"{Color.BOLD}{Color.CYAN}Strata Gateway dashboard:{Color.RESET} {url}")
+            print(f"Namespace: {args.namespace} · Secret: {args.secret_name}")
+            print("Tip: use Launchpad to open any UI/tunnel, or switch to Guided Tour.")
+            print("CLI alternatives: --gateway | --check | --cli | --preset quick | --list")
+            print("Press Ctrl+C to stop.")
             if not args.no_open:
                 try:
                     webbrowser.open(url)
@@ -5192,42 +7945,57 @@ def main() -> int:
                     pass
             server.serve_forever()
             return 0
+
         demo.ensure_preflight()
         if args.all:
-            selected = [key for key, _, _ in StrataDemo.STEPS]
+            selected = [s.key for s in STEP_SPECS]
             demo.run_selected(selected)
+            return 0
+        if args.preset:
+            demo.run_selected(list(PRESETS[args.preset]["steps"]))
             return 0
         if args.step:
             demo.run_selected(args.step)
             return 0
+
         # Terminal menu: keep the session alive after every step and return
         # to the menu until the user explicitly quits.
-        valid_keys = {key for key, _, _ in StrataDemo.STEPS}
+        idx_by_key = {s.key: i for i, s in enumerate(STEP_SPECS, 1)}
+        status_sym = {
+            "pending": f"{Color.DIM}·{Color.RESET}",
+            "queued": f"{Color.DIM}…{Color.RESET}",
+            "running": f"{Color.CYAN}▶{Color.RESET}",
+            "done": f"{Color.GREEN}✓{Color.RESET}",
+            "error": f"{Color.RED}✗{Color.RESET}",
+            "stopped": f"{Color.YELLOW}!{Color.RESET}",
+        }
         while True:
-            print(f"\n{Color.BOLD}Select a feature:{Color.RESET}")
-            for i, (key, title, _) in enumerate(StrataDemo.STEPS, 1):
-                print(f"  {i}. {title}")
-            print("  a. run every step")
-            print("  q. quit")
+            print(f"\n{Color.BOLD}Strata Gateway — Select feature(s):{Color.RESET}")
+            for plane in PLANES:
+                group = [s for s in STEP_SPECS if s.plane == plane]
+                if not group:
+                    continue
+                print(f"  {Color.CYAN}{plane}{Color.RESET}")
+                for s in group:
+                    sym = status_sym.get(demo.step_states.get(s.key, "pending"), "·")
+                    print(f"    {idx_by_key[s.key]:2d}. [{sym}] {s.key:12} {s.title}")
+            print(
+                f"\n  Presets: {', '.join(PRESETS)}  (run with: p <name>)"
+            )
+            print("  Commands: [1-24 | key | 1,3,5]  p <preset>  g (gateway URLs)  c (cleanup)  a (all)  q (quit)")
             try:
-                choice = input(f"\nChoice [1-{len(StrataDemo.STEPS)}/a/q]: ").strip().lower()
+                choice = input(f"\nChoice [1-{len(STEP_SPECS)}/p <preset>/g/c/a/q]: ")
             except EOFError:
                 break
-            if choice in ("q", "quit", ""):
+            action, selected = parse_cli_selection(choice)
+            if action == "quit":
                 break
-            if choice in ("a", "all"):
-                selected = [key for key, _, _ in StrataDemo.STEPS]
-            elif choice in valid_keys:
-                selected = [choice]
-            else:
-                try:
-                    index = int(choice) - 1
-                    if index < 0 or index >= len(StrataDemo.STEPS):
-                        raise IndexError
-                    selected = [StrataDemo.STEPS[index][0]]
-                except Exception:
-                    print("invalid choice")
-                    continue
+            if action == "gateway":
+                print_gateway_summary(demo)
+                continue
+            if action == "invalid":
+                print("invalid choice")
+                continue
             try:
                 demo.run_selected(selected, final_pause=False)
             except KeyboardInterrupt:

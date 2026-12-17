@@ -41,10 +41,12 @@ if [ -f "$ROOT/.strata/dev.env" ]; then
 fi
 if command -v kubectl >/dev/null 2>&1; then
   if secret_json="$(kubectl -n strata get secret strata-secrets -o json 2>/dev/null)"; then
-    while IFS= read -r line; do
-      [ -n "$line" ] || continue
-      export "${line%%=*}=${line#*=}"
-    done < <(printf '%s' "$secret_json" | jq -r '.data | to_entries[] | "\(.key)=\(.value | @base64d)"' 2>/dev/null || true)
+    # NUL-delimited key/value records keep multiline secret values (e.g. JSON
+    # service-account keys) intact instead of treating each line as KEY=VALUE.
+    while IFS= read -r -d '' key && IFS= read -r -d '' value; do
+      [ -n "$key" ] || continue
+      export "$key=$value"
+    done < <(printf '%s' "$secret_json" | jq -j '.data | to_entries[] | .key, "\u0000", (.value | @base64d), "\u0000"' 2>/dev/null || true)
   fi
   if prom_json="$(kubectl -n strata get secret strata-prometheus-auth -o json 2>/dev/null)"; then
     PROM_USER="$(printf '%s' "$prom_json" | jq -r '.data.username // empty' | base64 -d 2>/dev/null || echo admin)"
