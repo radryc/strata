@@ -22,6 +22,7 @@
 {{- $generated = append $generated "doctor" -}}
 {{- if .Values.lb.enabled }}{{ $generated = append $generated "lb" }}{{ end -}}
 {{- if .Values.agent.enabled }}{{ $generated = append $generated "agent" }}{{ end -}}
+{{- if .Values.fcb.enabled }}{{ $generated = append $generated "fcm-bridge" }}{{ end -}}
 {{- if .Values.kestrel.enabled }}{{ $generated = append $generated "kestrel" }}{{ end -}}
 {{- if .Values.backup.enabled }}{{ $generated = append $generated "backup" }}{{ end -}}
 {{- if .Values.chaos.enabled }}{{ $generated = append $generated "chaos" }}{{ end -}}
