@@ -181,15 +181,27 @@ doctor:
     # Deliver alerts to configured receivers (Kestrel/FCB/webhook). Receivers
     # are opt-in per partition, so enabling delivery does not page by itself.
     deliveryEnabled: "true"
-    defaultReceiver: ""
+    defaultReceiver: fcb
     fcb:
-      enabled: "false"
+      enabled: "true"
+      # Empty defaults to http://fcm-bridge.<namespace>.svc.cluster.local:8080/webhook
       backendUrl: ""
-      defaultTopic: ""
+      defaultTopic: doctor-alerts
       timeout: 10s
 
 lb:
   enabled: true
+  host: lb.strata.local
+  # <port>.lb.strata.local ingress hostnames that route through lb-edge.
+  portHosts:
+    - 3000
+    - 8080
+    - 8082
+    - 8083
+    - 8090
+    - 9090
+    - 18080
+    - 28088
   # Guardian's Traffic inventory reads this registry. Empty uses the chart's
   # lb-edge Service (http://lb-edge.<namespace>.svc.cluster.local:18081).
   registryUrl: ""
@@ -361,6 +373,18 @@ agent:
     # Any OpenAI-compatible endpoint. The agent starts even if it is down.
     baseUrl: http://host.docker.internal:11434
     model: llama3.1
+
+fcb:
+  # FCB (fcm-bridge) mobile notification receiver / on-call console.
+  enabled: true
+  host: fcb.strata.local
+  externalPort: 8082
+  storageClassName: ""
+  storageSize: 1Gi
+  defaultTopic: doctor-alerts
+  # GCP service-account JSON for FCM HTTP v1. Passed with
+  # --set-file fcb.serviceAccountJson=path/to/service-account.json.
+  serviceAccountJson: ""
 
 prometheusBasicAuth:
   # The chart protects the Prometheus ingress with nginx basic auth. Empty

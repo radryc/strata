@@ -1,0 +1,107 @@
+{{- if .Values.fcb.enabled }}
+---
+# FCB (fcm-bridge): Doctor's built-in mobile notification receiver and on-call
+# console. The Service annotations register external port {{ .Values.fcb.externalPort | default 8082 }}
+# with LB Edge; the console is also exposed at http://{{ .Values.fcb.host | default "fcb.strata.local" }}/.
+apiVersion: v1
+kind: Service
+metadata:
+  name: fcm-bridge
+  namespace: {{ .Release.Namespace }}
+  labels: { app: fcm-bridge }
+  annotations:
+    guardian.intent/expose: "true"
+    guardian.intent/account: {{ .Release.Namespace | quote }}
+    guardian.intent/service-name: "fcb"
+    guardian.intent/external-port: "{{ .Values.fcb.externalPort | default 8082 }}"
+spec:
+  selector: { app: fcm-bridge }
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: fcm-bridge
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: fcm-bridge
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app: fcm-bridge }
+  template:
+    metadata:
+      labels: { app: fcm-bridge }
+    spec:
+      containers:
+        - name: fcm-bridge
+          image: {{ .Values.images.registry }}/fcm-bridge:{{ .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            - name: PORT
+              value: "8080"
+            - name: GCP_PROJECT_ID
+              value: strata-gcp-dev
+            - name: FCM_TOPIC
+              value: {{ .Values.fcb.defaultTopic | default "doctor-alerts" | quote }}
+            - name: FCM_SERVICE_ACCOUNT_JSON
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: FCM_SERVICE_ACCOUNT_JSON }
+            - name: DOCTOR_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET }
+            - name: DOCTOR_ACK_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_SENTINEL_FCB_WEBHOOK_SECRET }
+            - name: DOCTOR_ACK_WEBHOOK_URL
+              value: http://doctor-sentinel.{{ .Release.Namespace }}.svc.cluster.local:18082/v1/alerts/intake/fcb/ack
+            - name: ONCALL_STORE_PATH
+              value: /data/oncall-state.json
+            - name: FCB_SESSION_DIR
+              value: /data/sessions
+            - name: CALENDAR_SYNC_INTERVAL
+              value: 15m
+            - name: FCB_OIDC_ISSUER
+              value: {{ .Values.auth.oidc.issuer | quote }}
+            - name: FCB_OIDC_AUDIENCE
+              value: {{ .Values.auth.oidc.audience | quote }}
+            - name: FCB_OIDC_CLIENT_ID
+              value: {{ .Values.auth.oidc.clientId | quote }}
+            - name: FCB_OIDC_CLIENT_SECRET
+              value: {{ .Values.auth.oidc.clientSecret | quote }}
+            - name: FCB_OIDC_REDIRECT_URL
+              value: {{ printf "http://%s/auth/callback" (.Values.fcb.host | default "fcb.strata.local") | quote }}
+            - name: FCB_OIDC_AUTH_URL
+              value: {{ .Values.auth.oidc.authUrl | quote }}
+            - name: FCB_OIDC_END_SESSION_URL
+              value: {{ .Values.auth.oidc.endSessionUrl | quote }}
+            - name: FCB_OIDC_REQUIRE_LOGIN
+              value: "true"
+            - name: FCB_ADMIN_GROUPS
+              value: "authentik Admins,sre,platform-admins"
+            - name: STRATA_TLS_PQC
+              value: "{{ .Values.tls.pqc }}"
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: fcm-bridge-data }
+{{- end }}

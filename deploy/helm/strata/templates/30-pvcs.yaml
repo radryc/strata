@@ -22,6 +22,26 @@ spec:
     requests:
       storage: {{ .Values.kestrel.storageSize }}
 {{- end }}
+{{- if .Values.fcb.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: fcm-bridge-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: fcm-bridge
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- if .Values.fcb.storageClassName }}
+  storageClassName: {{ .Values.fcb.storageClassName | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.fcb.storageSize }}
+{{- end }}
 {{- if .Values.backup.enabled }}
 ---
 apiVersion: v1

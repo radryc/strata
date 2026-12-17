@@ -111,6 +111,14 @@ data:
             - matching_mode: strict
               url: "http://kestrel.strata.local/auth/callback"
             - matching_mode: strict
+              url: "http://fcb.strata.local/auth/callback"
+            - matching_mode: strict
+              url: "http://localhost:8082/auth/callback"
+            - matching_mode: strict
+              url: "http://127.0.0.1:8082/auth/callback"
+            - matching_mode: strict
+              url: "http://lb.strata.local/auth/callback"
+            - matching_mode: strict
               url: "http://monofs.strata.local/auth/callback"
             - matching_mode: strict
               url: "http://guardian.strata.local/auth/callback"

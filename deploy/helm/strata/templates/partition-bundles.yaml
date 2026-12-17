@@ -82,6 +82,19 @@ Guardian, secrets, ingress).
 ) }}
 {{- end }}
 
+{{- if .Values.fcb.enabled }}
+{{ include "strata.partitionBundle" (dict
+  "name" "fcm-bridge"
+  "role" "notifications"
+  "root" .
+  "namespace" $ns
+  "payloadNamespace" $ns
+  "probes" (list
+    (dict "name" "fcm-bridge" "type" "http" "url" (printf "http://fcm-bridge.%s.svc.cluster.local:8080/healthz" $ns))
+  )
+) }}
+{{- end }}
+
 {{- if .Values.kestrel.enabled }}
 {{ include "strata.partitionBundle" (dict
   "name" "kestrel"

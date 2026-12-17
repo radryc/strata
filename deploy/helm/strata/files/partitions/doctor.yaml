@@ -327,7 +327,7 @@ spec:
             - name: DOCTOR_SENTINEL_FCB_ENABLED
               value: "{{ .Values.doctor.sentinel.fcb.enabled }}"
             - name: DOCTOR_SENTINEL_FCB_BACKEND_URL
-              value: "{{ .Values.doctor.sentinel.fcb.backendUrl }}"
+              value: "{{ .Values.doctor.sentinel.fcb.backendUrl | default (printf "http://fcm-bridge.%s.svc.cluster.local:8080/webhook" .Release.Namespace) }}"
             - name: DOCTOR_SENTINEL_FCB_DEFAULT_TOPIC
               value: "{{ .Values.doctor.sentinel.fcb.defaultTopic }}"
             - name: DOCTOR_SENTINEL_FCB_TIMEOUT
