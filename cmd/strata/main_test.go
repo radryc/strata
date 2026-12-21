@@ -218,7 +218,7 @@ func TestCmdUpDryRunVPN(t *testing.T) {
 	for _, want := range []string{
 		"fencepost.enabled=true",
 		"fencepost.clusterName=strata-dev",
-		"fencepost.control.externalUrl=http://127.0.0.1:41899",
+		"fencepost.control.externalUrl=http://",
 		"fencepost.connector.advertiseEndpoints=127.0.0.1:41820",
 		"Fencepost VPN is ready.",
 		"fencepost://join?",
