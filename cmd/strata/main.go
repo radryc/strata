@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	neturl "net/url"
 	"os"
 	"os/exec"
@@ -382,7 +383,18 @@ func cmdUp(args []string) error {
 			"--set", "fencepost.control.externalUrl="+fencepostURL,
 		)
 		if t.cluster == "kind" || t.cluster == "k3d" {
-			helmArgs = append(helmArgs, "--set", "fencepost.connector.advertiseEndpoints=127.0.0.1:41820")
+			advertiseHost := ""
+			if parsed, perr := neturl.Parse(fencepostURL); perr == nil {
+				advertiseHost = parsed.Hostname()
+			}
+			if advertiseHost == "" || advertiseHost == "127.0.0.1" || strings.EqualFold(advertiseHost, "localhost") {
+				if parsed, perr := neturl.Parse(defaultFencepostControlURL()); perr == nil {
+					advertiseHost = parsed.Hostname()
+				}
+			}
+			if advertiseHost != "" {
+				helmArgs = append(helmArgs, "--set", "fencepost.connector.advertiseEndpoints="+net.JoinHostPort(advertiseHost, "41820"))
+			}
 		}
 	}
 	if strings.TrimSpace(*atlasMonofsRouter) != "" {
