@@ -241,3 +241,23 @@ func TestCmdUpVPNExistingRequiresURL(t *testing.T) {
 		t.Fatalf("expected --fencepost-url requirement, got %v", err)
 	}
 }
+
+func TestCmdStatusDryRunVPN(t *testing.T) {
+	out, err := captureStdout(t, func() error {
+		return cmdStatus([]string{"--dry-run", "--vpn"})
+	})
+	if err != nil {
+		t.Fatalf("cmdStatus --vpn dry-run: %v", err)
+	}
+	for _, want := range []string{
+		"Fencepost VPN is ready.",
+		"http://127.0.0.1:41899",
+		"fencepost://join?",
+		"fencepost-setup.exe",
+		"fencepost-setup.sh",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("status --vpn output missing %q:\n%s", want, out)
+		}
+	}
+}

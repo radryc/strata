@@ -162,6 +162,12 @@ Up flags:
   --fencepost-cluster-name string
                           Strata cluster label for the connector (default: --name)
 
+Status flags:
+  --cluster string        kind | k3d | existing
+  --name string           kind/k3d cluster name (default "strata-dev")
+  --vpn                   show Fencepost VPN join link, control URL, and client setup
+  --fencepost-url string  override the control URL shown in the join link
+
 Down flags:
   --cluster string        kind | k3d | existing
   --name string           cluster name (scopes --delete-cluster to one cluster)
@@ -532,6 +538,8 @@ func cmdStatus(args []string) error {
 	addCommon(fs, &c)
 	cluster := fs.String("cluster", "kind", "kind | k3d | existing")
 	name := fs.String("name", "strata-dev", "kind/k3d cluster name")
+	vpn := fs.Bool("vpn", false, "show Fencepost VPN join link, control URL, and client setup")
+	fencepostURLFlag := fs.String("fencepost-url", "", "override the Fencepost control URL shown in the join link")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -539,7 +547,60 @@ func cmdStatus(args []string) error {
 	if err != nil {
 		return err
 	}
-	return printStatus(c.namespace, t, c.dryRun)
+	if err := printStatus(c.namespace, t, c.dryRun); err != nil {
+		return err
+	}
+	if *vpn {
+		return printFencepostStatus(c.namespace, t, strings.TrimRight(strings.TrimSpace(*fencepostURLFlag), "/"), c.dryRun)
+	}
+	return nil
+}
+
+func printFencepostStatus(namespace string, t target, externalURLOverride string, dryRun bool) error {
+	if dryRun {
+		url := externalURLOverride
+		if url == "" {
+			url = "http://127.0.0.1:41899"
+		}
+		return printFencepostInstructions(namespace, t, url, t.name, true)
+	}
+	args := []string{"get", "values", "strata", "--namespace", namespace, "--output", "json"}
+	args = append(args, t.helmFlags()...)
+	out, err := exec.Command("helm", args...).Output()
+	if err != nil {
+		return fmt.Errorf("read Fencepost VPN settings from Helm release: %w", err)
+	}
+	var values struct {
+		Fencepost struct {
+			Enabled     bool   `json:"enabled"`
+			ClusterName string `json:"clusterName"`
+			Control     struct {
+				ExternalURL string `json:"externalUrl"`
+			} `json:"control"`
+		} `json:"fencepost"`
+	}
+	if err := json.Unmarshal(out, &values); err != nil {
+		return fmt.Errorf("decode Helm release values: %w", err)
+	}
+	if !values.Fencepost.Enabled {
+		return fmt.Errorf("Fencepost VPN is not enabled in release %q; install it with: strata up --vpn", "strata")
+	}
+	url := externalURLOverride
+	if url == "" {
+		url = strings.TrimRight(strings.TrimSpace(values.Fencepost.Control.ExternalURL), "/")
+	}
+	if url == "" {
+		if t.cluster == "kind" || t.cluster == "k3d" {
+			url = "http://127.0.0.1:41899"
+		} else {
+			return fmt.Errorf("no external control URL recorded for --vpn; pass --fencepost-url <reachable-url>")
+		}
+	}
+	cluster := values.Fencepost.ClusterName
+	if cluster == "" {
+		cluster = t.name
+	}
+	return printFencepostInstructions(namespace, t, url, cluster, false)
 }
 
 func printStatus(namespace string, t target, dryRun bool) error {
