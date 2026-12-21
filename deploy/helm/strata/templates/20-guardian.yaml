@@ -207,7 +207,7 @@ spec:
             - name: GUARDIAN_ALLOW_UNPOLICED_MUTATIONS
               value: {{ (default dict .Values.guardian).allowUnpolicedMutations | default false | quote }}
             - name: GUARDIAN_ALLOW_UNSAFE_WORKLOADS
-              value: {{ (default dict .Values.guardian).allowUnsafeWorkloads | default false | quote }}
+              value: {{ include "strata.allowUnsafeWorkloads" . | quote }}
             - name: GUARDIAN_ALLOW_UNKEYED_ARCHIVE
               value: "true"
           ports:
@@ -300,7 +300,7 @@ spec:
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" . }}, key: DOCTOR_INGEST_AUTH_TOKEN }
             - name: GUARDIAN_ALLOW_UNSAFE_WORKLOADS
-              value: {{ (default dict .Values.guardian).allowUnsafeWorkloads | default false | quote }}
+              value: {{ include "strata.allowUnsafeWorkloads" . | quote }}
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: "1", memory: 512Mi }
@@ -365,7 +365,7 @@ spec:
               valueFrom:
                 secretKeyRef: { name: {{ include "strata.secretName" $ }}, key: DOCTOR_INGEST_AUTH_TOKEN }
             - name: GUARDIAN_ALLOW_UNSAFE_WORKLOADS
-              value: {{ (default dict $.Values.guardian).allowUnsafeWorkloads | default false | quote }}
+              value: {{ include "strata.allowUnsafeWorkloads" $ | quote }}
           resources:
             requests: { cpu: 100m, memory: 128Mi }
             limits: { cpu: "1", memory: 512Mi }

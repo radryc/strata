@@ -112,6 +112,8 @@ if [ -d "$WORKSPACE/fencepost" ]; then
     -t "$REGISTRY/fencepost-control:$TAG" "$WORKSPACE/fencepost"
   build "fencepost-connector" -f "$WORKSPACE/fencepost/deploy/docker/connector.Dockerfile" \
     -t "$REGISTRY/fencepost-connector:$TAG" "$WORKSPACE/fencepost"
+  build "fencepost-console" -f "$WORKSPACE/fencepost/deploy/docker/console.Dockerfile" \
+    -t "$REGISTRY/fencepost-console:$TAG" "$WORKSPACE/fencepost"
 elif [ "${STRATA_SKIP_BUILD:-0}" = "1" ]; then
   echo "warning: no sibling fencepost checkout; fencepost images will not be built/loaded" >&2
 else
@@ -145,7 +147,7 @@ IMAGES=(
   guardiand guardian-pusher-k8s guardian-chaos guardian-runbook
   doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost
   lb-edge fcm-bridge kestrel k8s-top s3-emulator lagent-frontend lagent-backend lagent-sandbox lagent-monofs-mounter strata-bootstrap
-  atlasd atlas-agent atlas-gateway fencepost-control fencepost-connector
+  atlasd atlas-agent atlas-gateway fencepost-control fencepost-connector fencepost-console
 )
 
 LOAD_IMAGES=()

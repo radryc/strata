@@ -44,9 +44,11 @@ password: password
 email:    admin@example.com
 ```
 
-`admin@example.com` is granted admin across the platform partitions by the
-repo-managed access policy in `../access/base.yaml`; publish that policy to
-enforce it.
+On a fresh Helm install with no published policy, the chart seeds a minimal
+fail-closed policy at `/.access/envs/dev.yaml` that grants `admin@example.com`
+platform admin (and never overwrites an existing policy). Publish the
+repo-managed policy from `../access/base.yaml` to add real user and group
+grants.
 
 ### Access policy repository
 

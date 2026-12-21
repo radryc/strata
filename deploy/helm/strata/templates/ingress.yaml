@@ -191,6 +191,47 @@ spec:
                   number: {{ $port }}
     {{- end }}
 {{- end }}
+{{- $fp := .Values.fencepost | default dict }}
+{{- $fpConsole := $fp.console | default dict }}
+{{- $fpConsoleEnabled := true }}
+{{- if hasKey $fpConsole "enabled" }}{{ $fpConsoleEnabled = $fpConsole.enabled }}{{ end }}
+{{- if and ($fp.enabled | default false) $fpConsoleEnabled }}
+{{- $fencepostHost := $fpConsole.host | default "fencepost.strata.local" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: strata-fencepost
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ $fencepostHost | quote }}
+      secretName: {{ required "ingress.tls.secretName is required when TLS is enabled" .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ $fencepostHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: fencepost-console
+                port:
+                  number: 8080
+{{- end }}
 {{- if .Values.atlas.enabled }}
 {{- if .Values.atlas.host }}
 ---

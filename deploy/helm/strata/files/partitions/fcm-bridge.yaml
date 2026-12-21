@@ -38,6 +38,19 @@ spec:
     metadata:
       labels: { app: fcm-bridge }
     spec:
+      {{- if .Values.authentik.enabled }}
+      # fcm-bridge fetches OIDC discovery at startup and exits if the IdP is
+      # unreachable. Wait for Authentik's Service to have a ready endpoint so
+      # first-boot migrations do not send FCB into CrashLoopBackOff.
+      initContainers:
+        - name: wait-authentik
+          image: {{ .Values.images.registry }}/strata-bootstrap:{{ .Values.images.bootstrapTag | default .Values.images.tag }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - until nc -z authentik.authentik.svc.cluster.local 9000; do echo waiting for authentik; sleep 2; done
+      {{- end }}
       containers:
         - name: fcm-bridge
           image: {{ .Values.images.registry }}/fcm-bridge:{{ .Values.images.tag }}
@@ -46,7 +59,7 @@ spec:
             - name: PORT
               value: "8080"
             - name: GCP_PROJECT_ID
-              value: strata-gcp-dev
+              value: {{ (.Values.fcb.projectId | default "strata-gcp-dev") | quote }}
             - name: FCM_TOPIC
               value: {{ .Values.fcb.defaultTopic | default "doctor-alerts" | quote }}
             - name: FCM_SERVICE_ACCOUNT_JSON

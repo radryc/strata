@@ -60,6 +60,33 @@ func TestCmdUpDryRunWiresAtlas(t *testing.T) {
 	}
 }
 
+func TestCmdUpDryRunWiresFCBGCPProject(t *testing.T) {
+	out, err := captureStdout(t, func() error {
+		return cmdUp([]string{
+			"--dry-run", "--skip-cluster",
+			"--gcp-project", "my-gcp-project",
+			"--values", "custom.yaml",
+		})
+	})
+	if err != nil {
+		t.Fatalf("cmdUp dry-run: %v", err)
+	}
+	if !strings.Contains(out, "fcb.projectId=my-gcp-project") {
+		t.Fatalf("dry-run output missing fcb.projectId override:\n%s", out)
+	}
+
+	t.Setenv("STRATA_FCB_GCP_PROJECT_ID", "env-gcp-project")
+	out, err = captureStdout(t, func() error {
+		return cmdUp([]string{"--dry-run", "--skip-cluster", "--values", "custom.yaml"})
+	})
+	if err != nil {
+		t.Fatalf("cmdUp dry-run env: %v", err)
+	}
+	if !strings.Contains(out, "fcb.projectId=env-gcp-project") {
+		t.Fatalf("dry-run output missing env fcb.projectId override:\n%s", out)
+	}
+}
+
 func TestCmdUpDryRunDisablesAtlas(t *testing.T) {
 	out, err := captureStdout(t, func() error {
 		return cmdUp([]string{"--dry-run", "--skip-cluster", "--atlas=false"})

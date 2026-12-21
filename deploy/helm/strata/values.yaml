@@ -46,7 +46,9 @@ guardian:
   allowUnpolicedMutations: false
   # Allow privileged containers, added capabilities, host namespaces, host
   # mounts, and secret mounts in Guardian workloads. Leave false; opt in only
-  # for trusted platform assets that genuinely need them.
+  # for trusted platform assets that genuinely need them. The Agent terminal
+  # fuse-sidecar mount mode is an implicit opt-in because its FUSE mounter is
+  # privileged.
   allowUnsafeWorkloads: false
   # Identity of this cluster's Kubernetes pusher and Guardian target cluster.
   # The clusterName must match the Atlas CapacityPool kubernetes.clusterName
@@ -205,6 +207,9 @@ lb:
   # Guardian's Traffic inventory reads this registry. Empty uses the chart's
   # lb-edge Service (http://lb-edge.<namespace>.svc.cluster.local:18081).
   registryUrl: ""
+  # When Fencepost VPN is enabled, LB Edge shows per-route VPN DNS names
+  # (<port>.<suffix> and <service>.<suffix>) in its dashboard and API.
+  vpnDnsSuffix: lb.strata.local
   drainStore: kvs
   # node-a is the Raft bootstrap/forwarding member; it forwards KVS calls to
   # the current leader. The monofs-server alias Service also targets node-a.
@@ -392,6 +397,8 @@ fcb:
   storageClassName: ""
   storageSize: 1Gi
   defaultTopic: doctor-alerts
+  # GCP/Firebase project used for FCM HTTP v1 notification delivery.
+  projectId: strata-gcp-dev
   # GCP service-account JSON for FCM HTTP v1. Passed with
   # --set-file fcb.serviceAccountJson=path/to/service-account.json.
   serviceAccountJson: ""
@@ -486,8 +493,18 @@ partitions:
     # partitions regardless of this flag.
     enabled: true
 
+access:
+  # Seed a fail-closed access policy at /.access/envs/dev.yaml when the store
+  # does not already contain one. Existing policies (including policies
+  # published from the external access repository) are never overwritten.
+  # The policy grants the Authentik bootstrap account (authentik.bootstrapEmail)
+  # and configured admin groups platform admin so the default admin login can
+  # use Guardian and Doctor while policy enforcement is enabled.
+  seedDefaultPolicy: true
+
 auth:
-  # Browser SSO for the MonoFS and Doctor UIs through Authentik.
+  # Browser SSO for the Strata UIs (MonoFS, Doctor, Guardian, Kestrel,
+  # Fencepost) through Authentik.
   oidc:
     enabled: true
     issuer: http://authentik.authentik.svc.cluster.local:9000/application/o/monofs/
@@ -503,22 +520,34 @@ auth:
     monofsRedirectURL: http://monofs.strata.local/auth/callback
     doctorRedirectURL: http://doctor.strata.local/auth/callback
     guardianRedirectURL: http://guardian.strata.local/auth/callback
+    fencepostRedirectURL: http://fencepost.strata.local/auth/callback
+    # Post-logout target; Authentik validates this against redirect_uris.
+    fencepostLogoutRedirectURL: http://fencepost.strata.local/
     authUrl: http://authentik.strata.local/application/o/authorize/
     tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
     endSessionUrl: http://authentik.strata.local/application/o/monofs/end-session/
 
-# Optional built-in Fencepost P2P mesh VPN + MagicDNS + Strata connector.
+# Optional built-in Fencepost P2P mesh VPN + MeshDNS + Strata connector.
 # Enabled by `strata up --vpn`; keeps the control plane, connector, and a
 # long-lived bootstrap invite in-cluster so clients only need one join link.
 fencepost:
   enabled: false
   clusterName: strata-dev
+  console:
+    enabled: true
+    # Empty uses images.registry/fencepost-console:images.tag.
+    image: ""
+    # Ingress/MeshDNS host for the static web console and control API proxy.
+    host: fencepost.strata.local
   control:
     # Empty uses images.registry/fencepost-control:images.tag.
     image: ""
     # URL clients use to reach fencepost-control for enrollment/heartbeats.
     # For local kind/k3d this is the mapped NodePort (default 127.0.0.1:41899).
     externalUrl: ""
+    # OIDC emails/usernames granted platform admin on fencepost-control when
+    # auth.oidc.enabled=true. Empty defaults to authentik.bootstrapEmail.
+    platformAdmins: ""
     nodePort: 30099
     storageSize: 1Gi
     storageClassName: ""

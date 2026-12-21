@@ -1,0 +1,84 @@
+{{- if eq (include "strata.seedDefaultAccessPolicy" .) "true" }}
+{{- $adminEmail := .Values.authentik.bootstrapEmail | default "admin@example.com" -}}
+{{- $adminGroups := .Values.guardian.adminGroups | default "authentik Admins,strata-admins,strata-admin" -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: strata-default-access-policy
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: strata
+    app.kubernetes.io/instance: {{ .Release.Name }}
+data:
+  default.yaml: |
+    version: 1
+    defaults:
+      partitions: deny
+      logs: deny
+      traces: deny
+      metrics: deny
+      sql: deny
+      monofs: deny
+      audit: deny
+    users:
+      {{ $adminEmail | quote }}:
+        partitions: ["*"]
+        logs: ["*"]
+        traces: ["*"]
+        metrics: ["*"]
+        sql: ["*"]
+        monofs: ["*"]
+        audit: ["*"]
+        role: admin
+    groups:
+{{- range (splitList "," $adminGroups) }}
+{{- $group := trim . }}
+{{- if $group }}
+      {{ $group | quote }}:
+        partitions: ["*"]
+        logs: ["*"]
+        traces: ["*"]
+        metrics: ["*"]
+        sql: ["*"]
+        monofs: ["*"]
+        audit: ["*"]
+        role: admin
+{{- end }}
+{{- end }}
+    clients:
+      guardiand:
+        partitions: ["*"]
+        logs: ["*"]
+        traces: ["*"]
+        metrics: ["*"]
+        sql: ["*"]
+        monofs: ["*"]
+        audit: ["*"]
+        role: admin
+      doctor:
+        partitions: ["*"]
+        logs: ["*"]
+        traces: ["*"]
+        metrics: ["*"]
+        sql: ["*"]
+        monofs: ["*"]
+        audit: ["*"]
+        role: admin
+      monofs:
+        partitions: ["*"]
+        logs: ["*"]
+        traces: ["*"]
+        metrics: ["*"]
+        sql: ["*"]
+        monofs: ["*"]
+        role: admin
+      break-glass-admin:
+        partitions: ["*"]
+        logs: ["*"]
+        traces: ["*"]
+        metrics: ["*"]
+        sql: ["*"]
+        monofs: ["*"]
+        audit: ["*"]
+        role: admin
+{{- end }}

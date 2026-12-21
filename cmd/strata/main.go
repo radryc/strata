@@ -79,6 +79,15 @@ func resolveFCBServiceAccount() string {
 	return ""
 }
 
+func envFirstNonEmpty(keys ...string) string {
+	for _, key := range keys {
+		if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
 // resolveOIDCClientSecret returns the existing OIDC client secret from the
 // Helm release if present, otherwise a fresh high-entropy random value.
 func resolveOIDCClientSecret(namespace string, t target) (string, error) {
@@ -162,6 +171,9 @@ Up flags:
                           http://127.0.0.1:41899 for local kind/k3d)
   --fencepost-cluster-name string
                           Strata cluster label for the connector (default: --name)
+  --gcp-project string    GCP/Firebase project ID for FCB/FCM notifications
+                          (env: STRATA_FCB_GCP_PROJECT_ID or GCP_PROJECT_ID;
+                          default: chart fcb.projectId, strata-gcp-dev)
 
 Status flags:
   --cluster string        kind | k3d | existing
@@ -267,6 +279,7 @@ func cmdUp(args []string) error {
 	vpnEnabled := fs.Bool("vpn", false, "deploy Fencepost VPN control plane + connector and print a join link")
 	fencepostURLFlag := fs.String("fencepost-url", "", "external Fencepost control-plane URL (default http://127.0.0.1:41899 for local kind/k3d)")
 	fencepostClusterFlag := fs.String("fencepost-cluster-name", "", "Strata cluster label for the Fencepost connector (default --name)")
+	gcpProjectFlag := fs.String("gcp-project", envFirstNonEmpty("STRATA_FCB_GCP_PROJECT_ID", "GCP_PROJECT_ID"), "GCP/Firebase project ID for FCB FCM notifications (default chart value)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -372,6 +385,9 @@ func cmdUp(args []string) error {
 		helmArgs = append(helmArgs, "--set-file", "fcb.serviceAccountJson="+fcbSA)
 	} else {
 		fmt.Println("note: no FCB service-account JSON found; set STRATA_FCB_SERVICE_ACCOUNT_JSON to enable FCM delivery (console still starts)")
+	}
+	if project := strings.TrimSpace(*gcpProjectFlag); project != "" {
+		helmArgs = append(helmArgs, "--set", "fcb.projectId="+project)
 	}
 	if *pqRequireCommitSig {
 		helmArgs = append(helmArgs, "--set", "monofs.pqRequireCommitSig=true")
@@ -482,7 +498,7 @@ func cmdUp(args []string) error {
 
 	fmt.Println("\nStrata installed.")
 	if !*vpnEnabled && t.cluster == "kind" {
-		hosts := "guardian.strata.local monofs.strata.local doctor.strata.local agent.strata.local lb.strata.local fcb.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local 3000.lb.strata.local 8080.lb.strata.local 8082.lb.strata.local 8083.lb.strata.local 8090.lb.strata.local 9090.lb.strata.local 18080.lb.strata.local 28088.lb.strata.local"
+		hosts := "guardian.strata.local monofs.strata.local doctor.strata.local agent.strata.local lb.strata.local fcb.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local fencepost.strata.local 3000.lb.strata.local 8080.lb.strata.local 8082.lb.strata.local 8083.lb.strata.local 8090.lb.strata.local 9090.lb.strata.local 18080.lb.strata.local 28088.lb.strata.local"
 		if *atlasEnabled {
 			hosts += " atlas.strata.local"
 			if *atlasGateway {
@@ -613,7 +629,7 @@ func printFencepostAccessSummary(namespace string, t target, controlURL, cluster
 	fmt.Println("  Install Fencepost, then join:")
 	fmt.Println("    Linux:   ./fencepost-setup.sh   (paste the join link)  OR  sudo apt/dnf install ./fencepost_*")
 	fmt.Println("    Windows: fencepost-setup.exe as Administrator (paste the join link)")
-	fmt.Println("  After joining, open http://guardian.strata.local — MagicDNS handles all *.strata.local names.")
+	fmt.Println("  After joining, open http://guardian.strata.local — MeshDNS handles all *.strata.local names.")
 	fmt.Println()
 	fmt.Println("  URLs (after joining VPN):")
 	fmt.Println("    Guardian UI/API       http://guardian.strata.local")
@@ -622,6 +638,7 @@ func printFencepostAccessSummary(namespace string, t target, controlURL, cluster
 	fmt.Println("    Kestrel               http://kestrel.strata.local     (Authentik SSO)")
 	fmt.Println("    Agent                 http://agent.strata.local       (Authentik OIDC)")
 	fmt.Println("    FCB console           http://fcb.strata.local         (Authentik SSO)")
+	fmt.Println("    Fencepost Console     http://fencepost.strata.local   (Admin token below)")
 	fmt.Println("    LB Edge dashboard     http://lb.strata.local")
 	fmt.Println("    Grafana               http://grafana.strata.local")
 	fmt.Println("    Prometheus            http://prometheus.strata.local")
