@@ -62,6 +62,8 @@ jobs:
           - { name: doctor-status,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-status",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: doctor-cost,        repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-cost",     contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: lb-edge,            repo: lb,       path: lb,       context: lb,       file: Dockerfile,       contexts: "kvs=kvs\nmonofs=monofs" }
+          - { name: fencepost-control,  repo: fencepost, path: fencepost, context: fencepost, file: deploy/docker/control.Dockerfile }
+          - { name: fencepost-connector, repo: fencepost, path: fencepost, context: fencepost, file: deploy/docker/connector.Dockerfile }
           - { name: lagent-frontend,    repo: agent,    path: agent,    context: agent/frontend, file: Dockerfile }
           - { name: kestrel,            repo: kestrel,  path: kestrel,  context: kestrel,  file: Dockerfile }
           - { name: k8s-top,            repo: k8s-top,  path: k8s-top,  context: k8s-top,  file: Dockerfile }

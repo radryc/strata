@@ -12,9 +12,11 @@ package main
 
 import (
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -153,6 +155,12 @@ Up flags:
   --tls-pqc string        post-quantum TLS 1.3 key-exchange policy: off | preferred | required (default "preferred")
   --pq-require-commit-sig
                           reject MonoFS source pushes without a valid hybrid Ed25519+ML-DSA-65 signature (default false)
+  --vpn                   also deploy Fencepost (control plane + connector +
+                          bootstrap invite) and print a ready "fencepost join" link
+  --fencepost-url string  external control-plane URL for --vpn clients (default
+                          http://127.0.0.1:41899 for local kind/k3d)
+  --fencepost-cluster-name string
+                          Strata cluster label for the connector (default: --name)
 
 Down flags:
   --cluster string        kind | k3d | existing
@@ -249,6 +257,9 @@ func cmdUp(args []string) error {
 	guardianCluster := fs.String("guardian-cluster", "", "Guardian target cluster name")
 	tlsPQC := fs.String("tls-pqc", "preferred", "post-quantum TLS policy: off | preferred | required")
 	pqRequireCommitSig := fs.Bool("pq-require-commit-sig", false, "require hybrid Ed25519+ML-DSA-65 commit signatures")
+	vpnEnabled := fs.Bool("vpn", false, "deploy Fencepost VPN control plane + connector and print a join link")
+	fencepostURLFlag := fs.String("fencepost-url", "", "external Fencepost control-plane URL (default http://127.0.0.1:41899 for local kind/k3d)")
+	fencepostClusterFlag := fs.String("fencepost-cluster-name", "", "Strata cluster label for the Fencepost connector (default --name)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -264,6 +275,19 @@ func cmdUp(args []string) error {
 	t, err := newTarget(*cluster, *name, c.kubeconfig)
 	if err != nil {
 		return err
+	}
+	fencepostCluster := strings.TrimSpace(*fencepostClusterFlag)
+	if fencepostCluster == "" {
+		fencepostCluster = *name
+	}
+	fencepostURL := strings.TrimRight(strings.TrimSpace(*fencepostURLFlag), "/")
+	if *vpnEnabled && fencepostURL == "" {
+		switch t.cluster {
+		case "kind", "k3d":
+			fencepostURL = "http://127.0.0.1:41899"
+		default:
+			return fmt.Errorf("--fencepost-url is required with --vpn on --cluster=%s (use a reachable external control URL)", t.cluster)
+		}
 	}
 	class := *ingressClass
 	if class == "" {
@@ -344,6 +368,16 @@ func cmdUp(args []string) error {
 	}
 	if *pqRequireCommitSig {
 		helmArgs = append(helmArgs, "--set", "monofs.pqRequireCommitSig=true")
+	}
+	if *vpnEnabled {
+		helmArgs = append(helmArgs,
+			"--set", "fencepost.enabled=true",
+			"--set", "fencepost.clusterName="+fencepostCluster,
+			"--set", "fencepost.control.externalUrl="+fencepostURL,
+		)
+		if t.cluster == "kind" || t.cluster == "k3d" {
+			helmArgs = append(helmArgs, "--set", "fencepost.connector.advertiseEndpoints=127.0.0.1:41820")
+		}
 	}
 	if strings.TrimSpace(*atlasMonofsRouter) != "" {
 		helmArgs = append(helmArgs, "--set", "atlas.monofsRouter="+strings.TrimSpace(*atlasMonofsRouter))
@@ -429,7 +463,12 @@ func cmdUp(args []string) error {
 	}
 
 	fmt.Println("\nStrata installed.")
-	if t.cluster == "kind" {
+	if *vpnEnabled {
+		if err := printFencepostInstructions(c.namespace, t, fencepostURL, fencepostCluster, c.dryRun); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: could not read Fencepost invite token: %v\n", err)
+			fmt.Printf("Fencepost control URL: %s (read invite token with: kubectl -n %s get secret fencepost-secrets -o jsonpath='{.data.FENCEPOST_INVITE_TOKEN}' | base64 -d)\n", fencepostURL, c.namespace)
+		}
+	} else if t.cluster == "kind" {
 		hosts := "guardian.strata.local monofs.strata.local doctor.strata.local agent.strata.local lb.strata.local fcb.strata.local grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local 3000.lb.strata.local 8080.lb.strata.local 8082.lb.strata.local 8083.lb.strata.local 8090.lb.strata.local 9090.lb.strata.local 18080.lb.strata.local 28088.lb.strata.local"
 		if *atlasEnabled {
 			hosts += " atlas.strata.local"
@@ -440,6 +479,51 @@ func cmdUp(args []string) error {
 		fmt.Printf("Add to /etc/hosts: 127.0.0.1 %s\n", hosts)
 	}
 	return printStatus(c.namespace, t, c.dryRun)
+}
+
+func fencepostInviteToken(namespace string, t target, dryRun bool) (string, error) {
+	if dryRun {
+		return "<invite-token>", nil
+	}
+	args := []string{"-n", namespace, "get", "secret", "fencepost-secrets", "-o", "jsonpath={.data.FENCEPOST_INVITE_TOKEN}"}
+	args = append(args, t.kubectlFlags()...)
+	out, err := exec.Command("kubectl", args...).Output()
+	if err != nil {
+		return "", err
+	}
+	encoded := strings.TrimSpace(string(out))
+	if encoded == "" {
+		return "", fmt.Errorf("FENCEPOST_INVITE_TOKEN is empty in secret %s/fencepost-secrets", namespace)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(decoded)), nil
+}
+
+func printFencepostInstructions(namespace string, t target, controlURL, clusterName string, dryRun bool) error {
+	token, err := fencepostInviteToken(namespace, t, dryRun)
+	if err != nil {
+		return err
+	}
+	q := url.Values{}
+	q.Set("control", controlURL)
+	q.Set("token", token)
+	q.Set("tenant", "default")
+	link := "fencepost://join?" + q.Encode()
+	fmt.Println()
+	fmt.Println("Fencepost VPN is ready.")
+	fmt.Printf("  Cluster:     %s\n", clusterName)
+	fmt.Printf("  Control URL: %s\n", controlURL)
+	fmt.Printf("  Join link:   %s\n", link)
+	fmt.Println()
+	fmt.Println("One-step client setup:")
+	fmt.Println("  Linux:   run ./fencepost-setup.sh and paste the join link when prompted")
+	fmt.Println("           (or: sudo apt install ./fencepost_linux_amd64.deb && sudo fencepost join '<join-link>')")
+	fmt.Println("  Windows: run fencepost-setup.exe as Administrator and paste the join link when prompted")
+	fmt.Println("  Then open http://guardian.strata.local (MagicDNS, no /etc/hosts or port-forward).")
+	return nil
 }
 
 func cmdStatus(args []string) error {

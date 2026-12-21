@@ -207,3 +207,37 @@ func TestCmdUpDryRunWiresPQCFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestCmdUpDryRunVPN(t *testing.T) {
+	out, err := captureStdout(t, func() error {
+		return cmdUp([]string{"--dry-run", "--skip-cluster", "--vpn"})
+	})
+	if err != nil {
+		t.Fatalf("cmdUp --vpn dry-run: %v", err)
+	}
+	for _, want := range []string{
+		"fencepost.enabled=true",
+		"fencepost.clusterName=strata-dev",
+		"fencepost.control.externalUrl=http://127.0.0.1:41899",
+		"fencepost.connector.advertiseEndpoints=127.0.0.1:41820",
+		"Fencepost VPN is ready.",
+		"fencepost://join?",
+		"fencepost-setup.exe",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("vpn dry-run output missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "Add to /etc/hosts") {
+		t.Fatalf("--vpn should skip the legacy /etc/hosts banner:\n%s", out)
+	}
+}
+
+func TestCmdUpVPNExistingRequiresURL(t *testing.T) {
+	_, err := captureStdout(t, func() error {
+		return cmdUp([]string{"--dry-run", "--skip-cluster", "--cluster", "existing", "--vpn"})
+	})
+	if err == nil || !strings.Contains(err.Error(), "--fencepost-url is required") {
+		t.Fatalf("expected --fencepost-url requirement, got %v", err)
+	}
+}

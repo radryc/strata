@@ -107,6 +107,16 @@ elif [ "${STRATA_SKIP_BUILD:-0}" = "1" ] && docker image inspect "$REGISTRY/fcm-
 else
   echo "warning: missing sibling checkout: $WORKSPACE/notfify/fcm-bridge; skipping fcm-bridge image" >&2
 fi
+if [ -d "$WORKSPACE/fencepost" ]; then
+  build "fencepost-control" -f "$WORKSPACE/fencepost/deploy/docker/control.Dockerfile" \
+    -t "$REGISTRY/fencepost-control:$TAG" "$WORKSPACE/fencepost"
+  build "fencepost-connector" -f "$WORKSPACE/fencepost/deploy/docker/connector.Dockerfile" \
+    -t "$REGISTRY/fencepost-connector:$TAG" "$WORKSPACE/fencepost"
+elif [ "${STRATA_SKIP_BUILD:-0}" = "1" ]; then
+  echo "warning: no sibling fencepost checkout; fencepost images will not be built/loaded" >&2
+else
+  echo "warning: no sibling fencepost checkout at $WORKSPACE/fencepost; skipping fencepost images" >&2
+fi
 build "kestrel" -t "$REGISTRY/kestrel:$TAG" "$WORKSPACE/kestrel"
 build "k8s-top" -t "$REGISTRY/k8s-top:$TAG" "$WORKSPACE/k8s-top"
 build "s3-emulator" -f "$ROOT/deploy/s3-emulator/Dockerfile" \
@@ -135,7 +145,7 @@ IMAGES=(
   guardiand guardian-pusher-k8s guardian-chaos guardian-runbook
   doctor-ingest doctor-query doctor-rules doctor-sentinel doctor-oncall doctor-status doctor-cost
   lb-edge fcm-bridge kestrel k8s-top s3-emulator lagent-frontend lagent-backend lagent-sandbox lagent-monofs-mounter strata-bootstrap
-  atlasd atlas-agent atlas-gateway
+  atlasd atlas-agent atlas-gateway fencepost-control fencepost-connector
 )
 
 LOAD_IMAGES=()

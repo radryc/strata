@@ -507,6 +507,36 @@ auth:
     tokenUrl: http://authentik.authentik.svc.cluster.local:9000/application/o/token/
     endSessionUrl: http://authentik.strata.local/application/o/monofs/end-session/
 
+# Optional built-in Fencepost P2P mesh VPN + MagicDNS + Strata connector.
+# Enabled by `strata up --vpn`; keeps the control plane, connector, and a
+# long-lived bootstrap invite in-cluster so clients only need one join link.
+fencepost:
+  enabled: false
+  clusterName: strata-dev
+  control:
+    # Empty uses images.registry/fencepost-control:images.tag.
+    image: ""
+    # URL clients use to reach fencepost-control for enrollment/heartbeats.
+    # For local kind/k3d this is the mapped NodePort (default 127.0.0.1:41899).
+    externalUrl: ""
+    nodePort: 30099
+    storageSize: 1Gi
+    storageClassName: ""
+  connector:
+    # Empty uses images.registry/fencepost-connector:images.tag.
+    image: ""
+    # UDP NodePort Service for direct same-host/kind traffic.
+    discoNodePort: 31820
+    # Extra reachable UDP endpoints published by the connector, e.g.
+    # 127.0.0.1:41820 for a kind cluster with extraPortMappings.
+    advertiseEndpoints: ""
+    # Empty auto-detects ingress/traefik and lb-edge in the release namespace.
+    ingressHost: ""
+    lbRegistryUrl: ""
+    lbDialTarget: ""
+    storageSize: 1Gi
+    storageClassName: ""
+
 secrets:
   # Set existingSecret to use a Secret you manage (recommended in production).
   # When set, the chart does not create one.
