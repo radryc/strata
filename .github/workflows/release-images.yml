@@ -62,6 +62,9 @@ jobs:
           - { name: doctor-status,      repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-status",   contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: doctor-cost,        repo: doctor,   path: doctor,   context: doctor,   file: Dockerfile,       build-args: "DOCTOR_SERVICE=doctor-cost",     contexts: "monofs=monofs\nprefetcher=prefetcher" }
           - { name: lb-edge,            repo: lb,       path: lb,       context: lb,       file: Dockerfile,       contexts: "kvs=kvs\nmonofs=monofs" }
+          - { name: fencepost-control,  repo: fencepost, path: fencepost, context: fencepost, file: deploy/docker/control.Dockerfile }
+          - { name: fencepost-connector, repo: fencepost, path: fencepost, context: fencepost, file: deploy/docker/connector.Dockerfile }
+          - { name: fencepost-console,  repo: fencepost, path: fencepost, context: fencepost, file: deploy/docker/console.Dockerfile }
           - { name: lagent-frontend,    repo: agent,    path: agent,    context: agent/frontend, file: Dockerfile }
           - { name: kestrel,            repo: kestrel,  path: kestrel,  context: kestrel,  file: Dockerfile }
           - { name: k8s-top,            repo: k8s-top,  path: k8s-top,  context: k8s-top,  file: Dockerfile }
@@ -153,6 +156,28 @@ jobs:
           tags: |
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/lagent-backend:${{ env.TAG }}
             ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/lagent-backend:latest
+      - name: Build and push lagent-sandbox
+        uses: docker/build-push-action@v6
+        with:
+          context: agent/sandbox
+          file: agent/sandbox/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/lagent-sandbox:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/lagent-sandbox:latest
+      - name: Build and push lagent-monofs-mounter
+        uses: docker/build-push-action@v6
+        with:
+          context: agent/sandbox
+          file: agent/sandbox/Dockerfile.mounter
+          build-args: |
+            MONOFS_CLIENT_IMAGE=${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/monofs-client:${{ env.TAG }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/lagent-monofs-mounter:${{ env.TAG }}
+            ${{ env.REGISTRY }}/${{ github.repository_owner }}/strata/lagent-monofs-mounter:latest
 
   bootstrap:
     name: strata-bootstrap

@@ -68,9 +68,13 @@ flowchart LR
 ```bash
 git clone https://github.com/radryc/strata.git
 cd strata
-make strata            # builds ./bin/strata
-./bin/strata up        # kind cluster; add --cluster k3d for k3s parity
+make strata-up        # checks/offers to install prerequisites, builds, then runs strata up
 ```
+
+`make strata-up` first checks the host tools (`go`, `docker`, `kubectl`, `helm`,
+`kind`) and offers to download and install anything missing before building
+`./bin/strata` and running `./bin/strata up`. Use `make deps-check` for a
+report-only check or `make deps` to run just the check/install step.
 
 `strata up` creates the `strata-dev` cluster, installs `ingress-nginx`, deploys
 the Helm chart, and enables Atlas capacity management by default. Add the local
@@ -79,6 +83,7 @@ hostnames to `/etc/hosts`:
 ```bash
 echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
   grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
+  fencepost.strata.local \
   atlas.strata.local atlas-gateway.strata.local" \
   | sudo tee -a /etc/hosts
 ```
@@ -92,10 +97,11 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 | <http://doctor.strata.local/atlas> | Doctor UI | Authentik SSO |
 | <http://atlas.strata.local> | Atlas API | `ATLAS_TOKEN` / OIDC |
 | <http://kestrel.strata.local> | Kestrel | Authentik SSO |
-| <http://guardian.strata.local> | Guardian UI | Direct |
+| <http://guardian.strata.local> | Guardian UI | Authentik SSO |
+| <http://fencepost.strata.local> | Fencepost VPN console | Authentik SSO (or `FENCEPOST_ADMIN_TOKEN` break-glass) |
 | <http://grafana.strata.local> | Grafana | `admin` / `GRAFANA_ADMIN_PASSWORD` |
 
-Log in once at Authentik, then open MonoFS, Doctor, or Kestrel. On first boot
+Log in once at Authentik, then open MonoFS, Doctor, Kestrel, Guardian, or Fencepost. On first boot
 Authentik migrations can take 1–2 minutes.
 
 ### Try the guided tour

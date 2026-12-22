@@ -19,6 +19,27 @@ strata-pq
 {{- end -}}
 
 {{/*
+Whether Guardian should allow privileged workloads. Operators can opt in via
+guardian.allowUnsafeWorkloads. The built-in Agent terminal fuse-sidecar mode
+also requires a privileged FUSE mounter, so treat that mount mode as an
+implicit opt-in. Keep the same answer for guardiand, every Kubernetes pusher
+and the strata-bootstrap partition push Job, otherwise the Agent partition is
+rejected by workload hardening during push or reconcile.
+*/}}
+{{- define "strata.allowUnsafeWorkloads" -}}
+{{- $guardian := default dict .Values.guardian -}}
+{{- $agent := default dict .Values.agent -}}
+{{- $terminal := default dict $agent.terminal -}}
+{{- $mountMode := $terminal.mountMode | default "fuse-sidecar" -}}
+{{- $fuseSidecar := and ($agent.enabled | default false) ($terminal.enabled | default false) (eq $mountMode "fuse-sidecar") -}}
+{{- if or ($guardian.allowUnsafeWorkloads | default false) $fuseSidecar -}}
+true
+{{- else -}}
+false
+{{- end -}}
+{{- end -}}
+
+{{/*
 OpenTelemetry collector addresses. The collector runs in its own `otel`
 namespace so the canonical in-cluster endpoint
 otel-collector.otel.svc.cluster.local:4317 resolves for Atlas, Guardian-managed
@@ -80,6 +101,18 @@ Usage: include "strata.secretValue" (list $root $existing $key $provided)
 {{- $value = randAlphaNum 64 -}}
 {{- end -}}
 {{- $value | b64enc -}}
+{{- end -}}
+
+{{/*
+Whether the post-install Job should seed the default access policy when the
+store does not already contain one. Defaults to true, including for releases
+upgraded with --reuse-values where the access key may not be present.
+*/}}
+{{- define "strata.seedDefaultAccessPolicy" -}}
+{{- $access := default dict .Values.access -}}
+{{- if hasKey $access "seedDefaultPolicy" -}}
+{{- if $access.seedDefaultPolicy -}}true{{- else -}}false{{- end -}}
+{{- else -}}true{{- end -}}
 {{- end -}}
 
 {{/*

@@ -1,11 +1,19 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help strata strata-up strata-status strata-down demo helm-lint helm-template helm-install helm-uninstall e2e-ui e2e-ui-install e2e-ui-full e2e-api-smoke e2e-api e2e-otel e2e-coverage e2e-cleanup e2e-schemas load-smoke load-baseline load-knee load-stress load-spike load-soak load-regression load-composite load-correlate
+CLUSTER ?= kind
+DEPS_ARGS ?=
+
+.PHONY: help deps deps-check go-check strata strata-up strata-status strata-down demo helm-lint helm-template helm-install helm-uninstall e2e-ui e2e-ui-install e2e-ui-full e2e-api-smoke e2e-api e2e-otel e2e-coverage e2e-cleanup e2e-schemas load-smoke load-baseline load-knee load-stress load-spike load-soak load-regression load-composite load-correlate
 
 help:
 	@printf 'Strata — Helm + Guardian install path\n\n'
+	@printf '  make deps           check host tools (go, docker, kubectl, helm, kind/k3d);\n'
+	@printf '                      offer to download and install missing ones\n'
+	@printf '  make deps-check     report missing host tools and exit non-zero\n'
+	@printf '  make deps DEPS_ARGS="-y"  install missing tools without prompting\n'
+	@printf '  make deps CLUSTER=k3d (or existing) checks the matching toolset\n\n'
 	@printf '  make strata         build the strata CLI (bin/strata)\n'
-	@printf '  make strata-up      strata up (kind + ingress + chart)\n'
+	@printf '  make strata-up      check/install deps, then strata up (kind + ingress + chart)\n'
 	@printf '  make strata-status  strata status\n'
 	@printf '  make strata-down    strata down\n'
 	@printf '  make demo           interactive feature tour\n'
@@ -36,10 +44,20 @@ help:
 	@printf '  make load-composite\n'
 	@printf '  make load-correlate RUN=e2e/load/results/<run>\n'
 
-strata:
+deps:
+	./scripts/ensure-deps.sh --cluster $(CLUSTER) $(DEPS_ARGS)
+
+deps-check:
+	./scripts/ensure-deps.sh --check --cluster $(CLUSTER) $(DEPS_ARGS)
+
+go-check:
+	@./scripts/ensure-deps.sh --check --need go $(DEPS_ARGS)
+
+strata: go-check
 	go build -o bin/strata ./cmd/strata
 
-strata-up: strata
+strata-up: deps
+	@$(MAKE) --no-print-directory strata
 	./bin/strata up $(ARGS)
 
 strata-status: strata

@@ -32,6 +32,13 @@ Ingress:
 {{- if .Values.fcb.enabled }}
   http://{{ .Values.fcb.host | default "fcb.strata.local" }} -> fcm-bridge:8080 (FCB on-call console)
 {{- end }}
+{{- $fp := .Values.fencepost | default dict }}
+{{- $fpConsole := $fp.console | default dict }}
+{{- $fpConsoleEnabled := true }}
+{{- if hasKey $fpConsole "enabled" }}{{ $fpConsoleEnabled = $fpConsole.enabled }}{{ end }}
+{{- if and ($fp.enabled | default false) $fpConsoleEnabled }}
+  http://{{ $fpConsole.host | default "fencepost.strata.local" }} -> fencepost-console:8080 (Fencepost VPN console)
+{{- end }}
 {{- if .Values.atlas.enabled }}
   http://{{ .Values.atlas.host }} -> atlasd (Atlas capacity API; Doctor UI at /atlas)
   {{- if .Values.atlas.gatewayEnabled }}

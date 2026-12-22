@@ -4,6 +4,7 @@
 {{- $atlasPoolSetName := .Values.atlas.defaultPoolSet.name | default "default" -}}
 {{- $atlasHomePool := .Values.atlas.defaultPoolSet.homePool | default .Values.atlas.pool | default "aws-eu" -}}
 {{- $atlasURL := .Values.atlas.apiUrl | default (printf "http://atlasd.%s.svc.cluster.local:%v" .Release.Namespace (.Values.atlas.httpPort | default 8088)) -}}
+{{- $seedAccessPolicy := eq (include "strata.seedDefaultAccessPolicy" .) "true" -}}
 {{- $legacyObs := true -}}
 {{- if and (hasKey .Values "legacyObservability") (kindIs "map" .Values.legacyObservability) (kindIs "bool" (index .Values.legacyObservability "enabled")) -}}
 {{- $legacyObs = index .Values.legacyObservability "enabled" -}}
@@ -76,6 +77,8 @@ spec:
               value: {{ .Values.guardian.pusherName | default "k8s-main" | quote }}
             - name: STRATA_GUARDIAN_CLUSTER
               value: {{ .Values.guardian.clusterName | default "prod-aws-eu-1" | quote }}
+            - name: GUARDIAN_ALLOW_UNSAFE_WORKLOADS
+              value: {{ include "strata.allowUnsafeWorkloads" . | quote }}
             - name: STRATA_LEGACY_OBSERVABILITY
               value: {{ $legacyObs | quote }}
             - name: STRATA_PLATFORM_PARTITIONS
@@ -86,6 +89,10 @@ spec:
               value: {{ join " " $generated | quote }}
             - name: STRATA_ATLAS_DEFAULT_POOLSET_ENABLED
               value: {{ $atlasDefaultPoolSet | quote }}
+            - name: STRATA_ACCESS_POLICY_SEED
+              value: {{ $seedAccessPolicy | quote }}
+            - name: STRATA_ACCESS_POLICY_FILE
+              value: /partitions/access/default.yaml
 {{- if $atlasDefaultPoolSet }}
             - name: ATLAS_URL
               value: {{ $atlasURL | quote }}
@@ -121,16 +128,26 @@ spec:
             - name: STRATA_PLATFORM_CAPACITY_VERSION_SKEW
               value: {{ .Values.atlas.defaultPoolSet.versionSkewPolicy | default "strict" | quote }}
 {{- end }}
-{{- if $generated }}
+{{- if or $generated $seedAccessPolicy }}
           volumeMounts:
+{{- if $seedAccessPolicy }}
+            - name: default-access-policy
+              mountPath: /partitions/access
+              readOnly: true
+{{- end }}
 {{- range $generated }}
             - name: partition-{{ . }}
               mountPath: /partitions/generated/{{ . }}
               readOnly: true
 {{- end }}
 {{- end }}
-{{- if $generated }}
+{{- if or $generated $seedAccessPolicy }}
       volumes:
+{{- if $seedAccessPolicy }}
+        - name: default-access-policy
+          configMap:
+            name: strata-default-access-policy
+{{- end }}
 {{- range $generated }}
         - name: partition-{{ . }}
           configMap:

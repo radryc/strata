@@ -129,6 +129,10 @@ data:
             - matching_mode: strict
               url: "http://doctor.strata.local/auth/callback"
             - matching_mode: strict
+              url: {{ .Values.auth.oidc.fencepostRedirectURL | default "http://fencepost.strata.local/auth/callback" | quote }}
+            - matching_mode: strict
+              url: {{ .Values.auth.oidc.fencepostLogoutRedirectURL | default "http://fencepost.strata.local/" | quote }}
+            - matching_mode: strict
               url: "http://grafana.strata.local/login/generic_oauth"
             - matching_mode: strict
               url: "http://localhost:3000/login/generic_oauth"

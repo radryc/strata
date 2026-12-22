@@ -32,9 +32,13 @@ A local `kind` (or `k3d`) cluster running the full platform:
 ```bash
 git clone https://github.com/radryc/strata.git
 cd strata
-make strata
-./bin/strata up
+make strata-up
 ```
+
+`make strata-up` checks the prerequisites above and, if any are missing, asks
+before downloading and installing them. It then builds `./bin/strata` and runs
+`./bin/strata up`. Use `make deps-check` to only report what is missing, or
+`make deps` to check and install without starting the cluster.
 
 `strata up` creates the `strata-dev` kind cluster (binding host ports 80/443),
 installs `ingress-nginx`, deploys the Helm chart, and enables Atlas defaults.
@@ -49,7 +53,7 @@ Add the local hostnames to `/etc/hosts`:
 
 ```bash
 echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
-  agent.strata.local lb.strata.local fcb.strata.local \
+  agent.strata.local lb.strata.local fcb.strata.local fencepost.strata.local \
   grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
   atlas.strata.local atlas-gateway.strata.local \
   3000.lb.strata.local 8080.lb.strata.local 8082.lb.strata.local 8083.lb.strata.local \
@@ -72,6 +76,7 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 | <http://agent.strata.local> | Agent UI | Authentik OIDC / token |
 | <http://lb.strata.local> | LB Edge dashboard | Direct (local) |
 | <http://fcb.strata.local> | FCB on-call console | Authentik SSO |
+| <http://fencepost.strata.local> | Fencepost VPN console | `FENCEPOST_ADMIN_TOKEN` (`strata status --vpn`) |
 | `<port>.lb.strata.local` | App behind LB Edge port | Varies by app |
 | <http://atlas.strata.local> | Atlas API | `ATLAS_TOKEN` / OIDC |
 | <http://grafana.strata.local> | Grafana | `admin` / password from `strata-secrets` |

@@ -427,11 +427,18 @@ For a quick Kestrel smoke test without Authentik, set
 
 ## Access
 
+When no access policy exists yet in the MonoFS store, the chart's post-install
+Job seeds a minimal fail-closed policy at `/.access/envs/dev.yaml`. It grants
+platform admin to the Authentik bootstrap account (`authentik.bootstrapEmail`)
+and the configured Guardian admin groups, and is never overwritten once
+published. Publish a policy from the external access repository to replace it
+with real user grants.
+
 Add the hosts once:
 
 ```bash
 echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
-  agent.strata.local lb.strata.local fcb.strata.local \
+  agent.strata.local lb.strata.local fcb.strata.local fencepost.strata.local \
   grafana.strata.local prometheus.strata.local authentik.strata.local kestrel.strata.local \
   atlas.strata.local atlas-gateway.strata.local \
   3000.lb.strata.local 8080.lb.strata.local 8082.lb.strata.local 8083.lb.strata.local \
@@ -450,6 +457,7 @@ echo "127.0.0.1 guardian.strata.local monofs.strata.local doctor.strata.local \
 | <http://guardian.strata.local> | read-only UI |
 | <http://lb.strata.local> | LB Edge dashboard (registry routes via `lb-edge`) |
 | <http://fcb.strata.local> | FCB on-call console (Authentik SSO) |
+| <http://fencepost.strata.local> | Fencepost VPN console (`FENCEPOST_ADMIN_TOKEN` from `strata status --vpn`) |
 | <http://agent.strata.local> | Agent UI |
 | `<port>.lb.strata.local` | App behind LB Edge external port (e.g. `3000`, `8082`) |
 | <http://grafana.strata.local> | Authentik SSO; local fallback `admin` / `GRAFANA_ADMIN_PASSWORD` |
@@ -492,6 +500,7 @@ See `deploy/helm/strata/values.yaml`. The important knobs:
 | `lb.*` | lb-edge drain store, KVS address, OIDC, `host` (default `lb.strata.local`), and `portHosts` for `<port>.lb.strata.local` ingress rules |
 | `lb.registryUrl` | Registry URL for Guardian's Traffic inventory; empty uses the chart `lb-edge` Service |
 | `fcb.enabled`, `fcb.host`, `fcb.externalPort`, `fcb.storageSize` | FCB (`fcm-bridge`) notification receiver / on-call console partition, ingress host (default `fcb.strata.local`), LB external port (default `8082`), and state PVC size |
+| `fcb.projectId` | GCP/Firebase project ID used by FCM HTTP v1 (default `strata-gcp-dev`). Also settable with `strata up --gcp-project <id>` or `STRATA_FCB_GCP_PROJECT_ID` / `GCP_PROJECT_ID` |
 | `fcb.serviceAccountJson` | FCM HTTP v1 service-account JSON; pass with `--set-file fcb.serviceAccountJson=path/to/sa.json`. Also settable via `STRATA_FCB_SERVICE_ACCOUNT_JSON` for `strata up` |
 | `guardian.requireUiAuth` | Require Guardian UI/API authentication (default `false` for the local chart; set `true` with OIDC in production) |
 | `agent.llm.baseUrl`, `agent.llm.model` | OpenAI-compatible LLM endpoint |

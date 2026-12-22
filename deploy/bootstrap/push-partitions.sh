@@ -25,6 +25,8 @@ PLATFORM_DIR="${STRATA_PLATFORM_DIR:-/partitions/platform}"
 PLATFORM_PARTS="${STRATA_PLATFORM_PARTITIONS:-}"
 GENERATED_DIR="${STRATA_GENERATED_DIR:-/partitions/generated}"
 GENERATED_PARTS="${STRATA_GENERATED_PARTITIONS:-}"
+ACCESS_POLICY_SEED="${STRATA_ACCESS_POLICY_SEED:-false}"
+ACCESS_POLICY_FILE="${STRATA_ACCESS_POLICY_FILE:-/partitions/access/default.yaml}"
 
 export GUARDIAN_MONOFS_ALLOW_PLAINTEXT="${GUARDIAN_MONOFS_ALLOW_PLAINTEXT:-true}"
 export GUARDIAN_ALLOW_UNKEYED_ARCHIVE="${GUARDIAN_ALLOW_UNKEYED_ARCHIVE:-true}"
@@ -199,9 +201,28 @@ seed_atlas_default_poolset() {
   echo "==> seeded Atlas default pool set ${poolset} (${names})"
 }
 
+seed_default_access_policy() {
+  [ "$ACCESS_POLICY_SEED" = "true" ] || return 0
+  if [ ! -f "$ACCESS_POLICY_FILE" ]; then
+    echo "==> skipping default access policy (no policy file at $ACCESS_POLICY_FILE)"
+    return 0
+  fi
+  if gctl store read --path /.access/envs/dev.yaml >/dev/null 2>&1; then
+    echo "==> keeping existing access policy (/.access/envs/dev.yaml)"
+    return 0
+  fi
+  echo "==> publishing default access policy (/.access/envs/dev.yaml)"
+  if ! gctl access publish --file "$ACCESS_POLICY_FILE" --env dev; then
+    echo "error: failed to publish default access policy" >&2
+    exit 1
+  fi
+}
+
 if [ "${STRATA_ATLAS_DEFAULT_POOLSET_ENABLED:-false}" = "true" ]; then
   seed_atlas_default_poolset
 fi
+
+seed_default_access_policy
 
 if [ "$LEGACY_ENABLED" = "true" ]; then
   work="$(new_workdir)"

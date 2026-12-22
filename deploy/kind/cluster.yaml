@@ -14,3 +14,6 @@ nodes:
     extraPortMappings:
       - { containerPort: 80,  hostPort: 80,  protocol: TCP }
       - { containerPort: 443, hostPort: 443, protocol: TCP }
+      # Fencepost control NodePort and connector UDP NodePort (strata up --vpn)
+      - { containerPort: 30099, hostPort: 41899, protocol: TCP }
+      - { containerPort: 31820, hostPort: 41820, protocol: UDP }
